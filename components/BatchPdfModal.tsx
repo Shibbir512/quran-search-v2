@@ -448,7 +448,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
         <footer className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
           <span className="inline-flex items-center gap-1">
             <Download className="w-3.5 h-3.5" />
-            Amiri + Noto Sans Bengali · A4 Portrait
+            AlQuran IndoPak + Noto Sans Bengali · A4 Portrait
           </span>
           <button
             type="button"
