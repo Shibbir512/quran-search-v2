@@ -1,0 +1,6118 @@
+{
+  "edition": {
+    "id": "indopak_15_line",
+    "name": "Indo-Pak 15 Line Mushaf",
+    "lines_per_page": 15,
+    "total_pages": 610,
+    "online_page_range": [
+      1,
+      610
+    ],
+    "print_page_range": [
+      2,
+      611
+    ]
+  },
+  "pages": [
+    {
+      "online_page": 1,
+      "print_page": 2,
+      "start_surah": 1,
+      "start_ayah": 1,
+      "end_surah": 1,
+      "end_ayah": 7,
+      "ayah_range": "1:1-1:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 2,
+      "print_page": 3,
+      "start_surah": 2,
+      "start_ayah": 1,
+      "end_surah": 2,
+      "end_ayah": 4,
+      "ayah_range": "2:1-2:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 3,
+      "print_page": 4,
+      "start_surah": 2,
+      "start_ayah": 5,
+      "end_surah": 2,
+      "end_ayah": 15,
+      "ayah_range": "2:5-2:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 4,
+      "print_page": 5,
+      "start_surah": 2,
+      "start_ayah": 16,
+      "end_surah": 2,
+      "end_ayah": 23,
+      "ayah_range": "2:16-2:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 5,
+      "print_page": 6,
+      "start_surah": 2,
+      "start_ayah": 24,
+      "end_surah": 2,
+      "end_ayah": 29,
+      "ayah_range": "2:24-2:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 6,
+      "print_page": 7,
+      "start_surah": 2,
+      "start_ayah": 30,
+      "end_surah": 2,
+      "end_ayah": 37,
+      "ayah_range": "2:30-2:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 7,
+      "print_page": 8,
+      "start_surah": 2,
+      "start_ayah": 38,
+      "end_surah": 2,
+      "end_ayah": 48,
+      "ayah_range": "2:38-2:48",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 8,
+      "print_page": 9,
+      "start_surah": 2,
+      "start_ayah": 49,
+      "end_surah": 2,
+      "end_ayah": 57,
+      "ayah_range": "2:49-2:57",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 9,
+      "print_page": 10,
+      "start_surah": 2,
+      "start_ayah": 58,
+      "end_surah": 2,
+      "end_ayah": 61,
+      "ayah_range": "2:58-2:61",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 10,
+      "print_page": 11,
+      "start_surah": 2,
+      "start_ayah": 62,
+      "end_surah": 2,
+      "end_ayah": 69,
+      "ayah_range": "2:62-2:69",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 11,
+      "print_page": 12,
+      "start_surah": 2,
+      "start_ayah": 70,
+      "end_surah": 2,
+      "end_ayah": 76,
+      "ayah_range": "2:70-2:76",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 12,
+      "print_page": 13,
+      "start_surah": 2,
+      "start_ayah": 77,
+      "end_surah": 2,
+      "end_ayah": 83,
+      "ayah_range": "2:77-2:83",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 13,
+      "print_page": 14,
+      "start_surah": 2,
+      "start_ayah": 84,
+      "end_surah": 2,
+      "end_ayah": 88,
+      "ayah_range": "2:84-2:88",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 14,
+      "print_page": 15,
+      "start_surah": 2,
+      "start_ayah": 89,
+      "end_surah": 2,
+      "end_ayah": 93,
+      "ayah_range": "2:89-2:93",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 15,
+      "print_page": 16,
+      "start_surah": 2,
+      "start_ayah": 94,
+      "end_surah": 2,
+      "end_ayah": 101,
+      "ayah_range": "2:94-2:101",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 16,
+      "print_page": 17,
+      "start_surah": 2,
+      "start_ayah": 102,
+      "end_surah": 2,
+      "end_ayah": 105,
+      "ayah_range": "2:102-2:105",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 17,
+      "print_page": 18,
+      "start_surah": 2,
+      "start_ayah": 106,
+      "end_surah": 2,
+      "end_ayah": 112,
+      "ayah_range": "2:106-2:112",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 18,
+      "print_page": 19,
+      "start_surah": 2,
+      "start_ayah": 113,
+      "end_surah": 2,
+      "end_ayah": 119,
+      "ayah_range": "2:113-2:119",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 19,
+      "print_page": 20,
+      "start_surah": 2,
+      "start_ayah": 120,
+      "end_surah": 2,
+      "end_ayah": 126,
+      "ayah_range": "2:120-2:126",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 20,
+      "print_page": 21,
+      "start_surah": 2,
+      "start_ayah": 127,
+      "end_surah": 2,
+      "end_ayah": 134,
+      "ayah_range": "2:127-2:134",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 21,
+      "print_page": 22,
+      "start_surah": 2,
+      "start_ayah": 135,
+      "end_surah": 2,
+      "end_ayah": 141,
+      "ayah_range": "2:135-2:141",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 22,
+      "print_page": 23,
+      "start_surah": 2,
+      "start_ayah": 142,
+      "end_surah": 2,
+      "end_ayah": 146,
+      "ayah_range": "2:142-2:146",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 23,
+      "print_page": 24,
+      "start_surah": 2,
+      "start_ayah": 147,
+      "end_surah": 2,
+      "end_ayah": 156,
+      "ayah_range": "2:147-2:156",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 24,
+      "print_page": 25,
+      "start_surah": 2,
+      "start_ayah": 157,
+      "end_surah": 2,
+      "end_ayah": 164,
+      "ayah_range": "2:157-2:164",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 25,
+      "print_page": 26,
+      "start_surah": 2,
+      "start_ayah": 165,
+      "end_surah": 2,
+      "end_ayah": 172,
+      "ayah_range": "2:165-2:172",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 26,
+      "print_page": 27,
+      "start_surah": 2,
+      "start_ayah": 173,
+      "end_surah": 2,
+      "end_ayah": 177,
+      "ayah_range": "2:173-2:177",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 27,
+      "print_page": 28,
+      "start_surah": 2,
+      "start_ayah": 178,
+      "end_surah": 2,
+      "end_ayah": 184,
+      "ayah_range": "2:178-2:184",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 28,
+      "print_page": 29,
+      "start_surah": 2,
+      "start_ayah": 185,
+      "end_surah": 2,
+      "end_ayah": 187,
+      "ayah_range": "2:185-2:187",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 29,
+      "print_page": 30,
+      "start_surah": 2,
+      "start_ayah": 188,
+      "end_surah": 2,
+      "end_ayah": 193,
+      "ayah_range": "2:188-2:193",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 30,
+      "print_page": 31,
+      "start_surah": 2,
+      "start_ayah": 194,
+      "end_surah": 2,
+      "end_ayah": 197,
+      "ayah_range": "2:194-2:197",
+      "verification_status": "auto_fixed_from_next_page"
+    },
+    {
+      "online_page": 31,
+      "print_page": 32,
+      "start_surah": 2,
+      "start_ayah": 198,
+      "end_surah": 2,
+      "end_ayah": 203,
+      "ayah_range": "2:198-2:203",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 32,
+      "print_page": 33,
+      "start_surah": 2,
+      "start_ayah": 204,
+      "end_surah": 2,
+      "end_ayah": 211,
+      "ayah_range": "2:204-2:211",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 33,
+      "print_page": 34,
+      "start_surah": 2,
+      "start_ayah": 212,
+      "end_surah": 2,
+      "end_ayah": 215,
+      "ayah_range": "2:212-2:215",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 34,
+      "print_page": 35,
+      "start_surah": 2,
+      "start_ayah": 216,
+      "end_surah": 2,
+      "end_ayah": 219,
+      "ayah_range": "2:216-2:219",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 35,
+      "print_page": 36,
+      "start_surah": 2,
+      "start_ayah": 220,
+      "end_surah": 2,
+      "end_ayah": 224,
+      "ayah_range": "2:220-2:224",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 36,
+      "print_page": 37,
+      "start_surah": 2,
+      "start_ayah": 225,
+      "end_surah": 2,
+      "end_ayah": 229,
+      "ayah_range": "2:225-2:229",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 37,
+      "print_page": 38,
+      "start_surah": 2,
+      "start_ayah": 230,
+      "end_surah": 2,
+      "end_ayah": 232,
+      "ayah_range": "2:230-2:232",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 38,
+      "print_page": 39,
+      "start_surah": 2,
+      "start_ayah": 233,
+      "end_surah": 2,
+      "end_ayah": 235,
+      "ayah_range": "2:233-2:235",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 39,
+      "print_page": 40,
+      "start_surah": 2,
+      "start_ayah": 236,
+      "end_surah": 2,
+      "end_ayah": 242,
+      "ayah_range": "2:236-2:242",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 40,
+      "print_page": 41,
+      "start_surah": 2,
+      "start_ayah": 243,
+      "end_surah": 2,
+      "end_ayah": 247,
+      "ayah_range": "2:243-2:247",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 41,
+      "print_page": 42,
+      "start_surah": 2,
+      "start_ayah": 248,
+      "end_surah": 2,
+      "end_ayah": 252,
+      "ayah_range": "2:248-2:252",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 42,
+      "print_page": 43,
+      "start_surah": 2,
+      "start_ayah": 253,
+      "end_surah": 2,
+      "end_ayah": 256,
+      "ayah_range": "2:253-2:256",
+      "verification_status": "auto_fixed_duplicate_entry"
+    },
+    {
+      "online_page": 43,
+      "print_page": 44,
+      "start_surah": 2,
+      "start_ayah": 257,
+      "end_surah": 2,
+      "end_ayah": 259,
+      "ayah_range": "2:257-2:259",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 44,
+      "print_page": 45,
+      "start_surah": 2,
+      "start_ayah": 260,
+      "end_surah": 2,
+      "end_ayah": 264,
+      "ayah_range": "2:260-2:264",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 45,
+      "print_page": 46,
+      "start_surah": 2,
+      "start_ayah": 265,
+      "end_surah": 2,
+      "end_ayah": 269,
+      "ayah_range": "2:265-2:269",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 46,
+      "print_page": 47,
+      "start_surah": 2,
+      "start_ayah": 270,
+      "end_surah": 2,
+      "end_ayah": 274,
+      "ayah_range": "2:270-2:274",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 47,
+      "print_page": 48,
+      "start_surah": 2,
+      "start_ayah": 275,
+      "end_surah": 2,
+      "end_ayah": 281,
+      "ayah_range": "2:275-2:281",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 48,
+      "print_page": 49,
+      "start_surah": 2,
+      "start_ayah": 282,
+      "end_surah": 2,
+      "end_ayah": 282,
+      "ayah_range": "2:282-2:282",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 49,
+      "print_page": 50,
+      "start_surah": 2,
+      "start_ayah": 283,
+      "end_surah": 2,
+      "end_ayah": 286,
+      "ayah_range": "2:283-2:286",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 50,
+      "print_page": 51,
+      "start_surah": 3,
+      "start_ayah": 1,
+      "end_surah": 3,
+      "end_ayah": 8,
+      "ayah_range": "3:1-3:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 51,
+      "print_page": 52,
+      "start_surah": 3,
+      "start_ayah": 9,
+      "end_surah": 3,
+      "end_ayah": 15,
+      "ayah_range": "3:9-3:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 52,
+      "print_page": 53,
+      "start_surah": 3,
+      "start_ayah": 16,
+      "end_surah": 3,
+      "end_ayah": 22,
+      "ayah_range": "3:16-3:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 53,
+      "print_page": 54,
+      "start_surah": 3,
+      "start_ayah": 23,
+      "end_surah": 3,
+      "end_ayah": 29,
+      "ayah_range": "3:23-3:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 54,
+      "print_page": 55,
+      "start_surah": 3,
+      "start_ayah": 30,
+      "end_surah": 3,
+      "end_ayah": 37,
+      "ayah_range": "3:30-3:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 55,
+      "print_page": 56,
+      "start_surah": 3,
+      "start_ayah": 38,
+      "end_surah": 3,
+      "end_ayah": 45,
+      "ayah_range": "3:38-3:45",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 56,
+      "print_page": 57,
+      "start_surah": 3,
+      "start_ayah": 46,
+      "end_surah": 3,
+      "end_ayah": 53,
+      "ayah_range": "3:46-3:53",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 57,
+      "print_page": 58,
+      "start_surah": 3,
+      "start_ayah": 54,
+      "end_surah": 3,
+      "end_ayah": 62,
+      "ayah_range": "3:54-3:62",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 58,
+      "print_page": 59,
+      "start_surah": 3,
+      "start_ayah": 63,
+      "end_surah": 3,
+      "end_ayah": 70,
+      "ayah_range": "3:63-3:70",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 59,
+      "print_page": 60,
+      "start_surah": 3,
+      "start_ayah": 71,
+      "end_surah": 3,
+      "end_ayah": 77,
+      "ayah_range": "3:71-3:77",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 60,
+      "print_page": 61,
+      "start_surah": 3,
+      "start_ayah": 78,
+      "end_surah": 3,
+      "end_ayah": 83,
+      "ayah_range": "3:78-3:83",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 61,
+      "print_page": 62,
+      "start_surah": 3,
+      "start_ayah": 84,
+      "end_surah": 3,
+      "end_ayah": 91,
+      "ayah_range": "3:84-3:91",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 62,
+      "print_page": 63,
+      "start_surah": 3,
+      "start_ayah": 92,
+      "end_surah": 3,
+      "end_ayah": 100,
+      "ayah_range": "3:92-3:100",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 63,
+      "print_page": 64,
+      "start_surah": 3,
+      "start_ayah": 101,
+      "end_surah": 3,
+      "end_ayah": 108,
+      "ayah_range": "3:101-3:108",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 64,
+      "print_page": 65,
+      "start_surah": 3,
+      "start_ayah": 109,
+      "end_surah": 3,
+      "end_ayah": 115,
+      "ayah_range": "3:109-3:115",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 65,
+      "print_page": 66,
+      "start_surah": 3,
+      "start_ayah": 116,
+      "end_surah": 3,
+      "end_ayah": 121,
+      "ayah_range": "3:116-3:121",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 66,
+      "print_page": 67,
+      "start_surah": 3,
+      "start_ayah": 122,
+      "end_surah": 3,
+      "end_ayah": 132,
+      "ayah_range": "3:122-3:132",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 67,
+      "print_page": 68,
+      "start_surah": 3,
+      "start_ayah": 133,
+      "end_surah": 3,
+      "end_ayah": 140,
+      "ayah_range": "3:133-3:140",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 68,
+      "print_page": 69,
+      "start_surah": 3,
+      "start_ayah": 141,
+      "end_surah": 3,
+      "end_ayah": 147,
+      "ayah_range": "3:141-3:147",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 69,
+      "print_page": 70,
+      "start_surah": 3,
+      "start_ayah": 148,
+      "end_surah": 3,
+      "end_ayah": 153,
+      "ayah_range": "3:148-3:153",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 70,
+      "print_page": 71,
+      "start_surah": 3,
+      "start_ayah": 154,
+      "end_surah": 3,
+      "end_ayah": 157,
+      "ayah_range": "3:154-3:157",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 71,
+      "print_page": 72,
+      "start_surah": 3,
+      "start_ayah": 158,
+      "end_surah": 3,
+      "end_ayah": 165,
+      "ayah_range": "3:158-3:165",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 72,
+      "print_page": 73,
+      "start_surah": 3,
+      "start_ayah": 166,
+      "end_surah": 3,
+      "end_ayah": 173,
+      "ayah_range": "3:166-3:173",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 73,
+      "print_page": 74,
+      "start_surah": 3,
+      "start_ayah": 174,
+      "end_surah": 3,
+      "end_ayah": 180,
+      "ayah_range": "3:174-3:180",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 74,
+      "print_page": 75,
+      "start_surah": 3,
+      "start_ayah": 181,
+      "end_surah": 3,
+      "end_ayah": 186,
+      "ayah_range": "3:181-3:186",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 75,
+      "print_page": 76,
+      "start_surah": 3,
+      "start_ayah": 187,
+      "end_surah": 3,
+      "end_ayah": 193,
+      "ayah_range": "3:187-3:193",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 76,
+      "print_page": 77,
+      "start_surah": 3,
+      "start_ayah": 194,
+      "end_surah": 3,
+      "end_ayah": 200,
+      "ayah_range": "3:194-3:200",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 77,
+      "print_page": 78,
+      "start_surah": 4,
+      "start_ayah": 1,
+      "end_surah": 4,
+      "end_ayah": 5,
+      "ayah_range": "4:1-4:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 78,
+      "print_page": 79,
+      "start_surah": 4,
+      "start_ayah": 6,
+      "end_surah": 4,
+      "end_ayah": 10,
+      "ayah_range": "4:6-4:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 79,
+      "print_page": 80,
+      "start_surah": 4,
+      "start_ayah": 11,
+      "end_surah": 4,
+      "end_ayah": 12,
+      "ayah_range": "4:11-4:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 80,
+      "print_page": 81,
+      "start_surah": 4,
+      "start_ayah": 13,
+      "end_surah": 4,
+      "end_ayah": 18,
+      "ayah_range": "4:13-4:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 81,
+      "print_page": 82,
+      "start_surah": 4,
+      "start_ayah": 19,
+      "end_surah": 4,
+      "end_ayah": 23,
+      "ayah_range": "4:19-4:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 82,
+      "print_page": 83,
+      "start_surah": 4,
+      "start_ayah": 24,
+      "end_surah": 4,
+      "end_ayah": 28,
+      "ayah_range": "4:24-4:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 83,
+      "print_page": 84,
+      "start_surah": 4,
+      "start_ayah": 29,
+      "end_surah": 4,
+      "end_ayah": 34,
+      "ayah_range": "4:29-4:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 84,
+      "print_page": 85,
+      "start_surah": 4,
+      "start_ayah": 35,
+      "end_surah": 4,
+      "end_ayah": 41,
+      "ayah_range": "4:35-4:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 85,
+      "print_page": 86,
+      "start_surah": 4,
+      "start_ayah": 42,
+      "end_surah": 4,
+      "end_ayah": 46,
+      "ayah_range": "4:42-4:46",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 86,
+      "print_page": 87,
+      "start_surah": 4,
+      "start_ayah": 47,
+      "end_surah": 4,
+      "end_ayah": 54,
+      "ayah_range": "4:47-4:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 87,
+      "print_page": 88,
+      "start_surah": 4,
+      "start_ayah": 55,
+      "end_surah": 4,
+      "end_ayah": 60,
+      "ayah_range": "4:55-4:60",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 88,
+      "print_page": 89,
+      "start_surah": 4,
+      "start_ayah": 61,
+      "end_surah": 4,
+      "end_ayah": 68,
+      "ayah_range": "4:61-4:68",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 89,
+      "print_page": 90,
+      "start_surah": 4,
+      "start_ayah": 69,
+      "end_surah": 4,
+      "end_ayah": 75,
+      "ayah_range": "4:69-4:75",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 90,
+      "print_page": 91,
+      "start_surah": 4,
+      "start_ayah": 76,
+      "end_surah": 4,
+      "end_ayah": 80,
+      "ayah_range": "4:76-4:80",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 91,
+      "print_page": 92,
+      "start_surah": 4,
+      "start_ayah": 81,
+      "end_surah": 4,
+      "end_ayah": 87,
+      "ayah_range": "4:81-4:87",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 92,
+      "print_page": 93,
+      "start_surah": 4,
+      "start_ayah": 88,
+      "end_surah": 4,
+      "end_ayah": 91,
+      "ayah_range": "4:88-4:91",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 93,
+      "print_page": 94,
+      "start_surah": 4,
+      "start_ayah": 92,
+      "end_surah": 4,
+      "end_ayah": 95,
+      "ayah_range": "4:92-4:95",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 94,
+      "print_page": 95,
+      "start_surah": 4,
+      "start_ayah": 96,
+      "end_surah": 4,
+      "end_ayah": 101,
+      "ayah_range": "4:96-4:101",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 95,
+      "print_page": 96,
+      "start_surah": 4,
+      "start_ayah": 102,
+      "end_surah": 4,
+      "end_ayah": 105,
+      "ayah_range": "4:102-4:105",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 96,
+      "print_page": 97,
+      "start_surah": 4,
+      "start_ayah": 106,
+      "end_surah": 4,
+      "end_ayah": 113,
+      "ayah_range": "4:106-4:113",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 97,
+      "print_page": 98,
+      "start_surah": 4,
+      "start_ayah": 114,
+      "end_surah": 4,
+      "end_ayah": 121,
+      "ayah_range": "4:114-4:121",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 98,
+      "print_page": 99,
+      "start_surah": 4,
+      "start_ayah": 122,
+      "end_surah": 4,
+      "end_ayah": 127,
+      "ayah_range": "4:122-4:127",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 99,
+      "print_page": 100,
+      "start_surah": 4,
+      "start_ayah": 128,
+      "end_surah": 4,
+      "end_ayah": 134,
+      "ayah_range": "4:128-4:134",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 100,
+      "print_page": 101,
+      "start_surah": 4,
+      "start_ayah": 135,
+      "end_surah": 4,
+      "end_ayah": 140,
+      "ayah_range": "4:135-4:140",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 101,
+      "print_page": 102,
+      "start_surah": 4,
+      "start_ayah": 141,
+      "end_surah": 4,
+      "end_ayah": 147,
+      "ayah_range": "4:141-4:147",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 102,
+      "print_page": 103,
+      "start_surah": 4,
+      "start_ayah": 148,
+      "end_surah": 4,
+      "end_ayah": 154,
+      "ayah_range": "4:148-4:154",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 103,
+      "print_page": 104,
+      "start_surah": 4,
+      "start_ayah": 155,
+      "end_surah": 4,
+      "end_ayah": 162,
+      "ayah_range": "4:155-4:162",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 104,
+      "print_page": 105,
+      "start_surah": 4,
+      "start_ayah": 163,
+      "end_surah": 4,
+      "end_ayah": 170,
+      "ayah_range": "4:163-4:170",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 105,
+      "print_page": 106,
+      "start_surah": 4,
+      "start_ayah": 171,
+      "end_surah": 4,
+      "end_ayah": 175,
+      "ayah_range": "4:171-4:175",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 106,
+      "print_page": 107,
+      "start_surah": 4,
+      "start_ayah": 176,
+      "end_surah": 5,
+      "end_ayah": 2,
+      "ayah_range": "4:176-5:2",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 107,
+      "print_page": 108,
+      "start_surah": 5,
+      "start_ayah": 3,
+      "end_surah": 5,
+      "end_ayah": 5,
+      "ayah_range": "5:3-5:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 108,
+      "print_page": 109,
+      "start_surah": 5,
+      "start_ayah": 6,
+      "end_surah": 5,
+      "end_ayah": 9,
+      "ayah_range": "5:6-5:9",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 109,
+      "print_page": 110,
+      "start_surah": 5,
+      "start_ayah": 10,
+      "end_surah": 5,
+      "end_ayah": 13,
+      "ayah_range": "5:10-5:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 110,
+      "print_page": 111,
+      "start_surah": 5,
+      "start_ayah": 14,
+      "end_surah": 5,
+      "end_ayah": 17,
+      "ayah_range": "5:14-5:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 111,
+      "print_page": 112,
+      "start_surah": 5,
+      "start_ayah": 18,
+      "end_surah": 5,
+      "end_ayah": 23,
+      "ayah_range": "5:18-5:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 112,
+      "print_page": 113,
+      "start_surah": 5,
+      "start_ayah": 24,
+      "end_surah": 5,
+      "end_ayah": 31,
+      "ayah_range": "5:24-5:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 113,
+      "print_page": 114,
+      "start_surah": 5,
+      "start_ayah": 32,
+      "end_surah": 5,
+      "end_ayah": 36,
+      "ayah_range": "5:32-5:36",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 114,
+      "print_page": 115,
+      "start_surah": 5,
+      "start_ayah": 37,
+      "end_surah": 5,
+      "end_ayah": 41,
+      "ayah_range": "5:37-5:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 115,
+      "print_page": 116,
+      "start_surah": 5,
+      "start_ayah": 42,
+      "end_surah": 5,
+      "end_ayah": 45,
+      "ayah_range": "5:42-5:45",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 116,
+      "print_page": 117,
+      "start_surah": 5,
+      "start_ayah": 46,
+      "end_surah": 5,
+      "end_ayah": 50,
+      "ayah_range": "5:46-5:50",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 117,
+      "print_page": 118,
+      "start_surah": 5,
+      "start_ayah": 51,
+      "end_surah": 5,
+      "end_ayah": 56,
+      "ayah_range": "5:51-5:56",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 118,
+      "print_page": 119,
+      "start_surah": 5,
+      "start_ayah": 57,
+      "end_surah": 5,
+      "end_ayah": 63,
+      "ayah_range": "5:57-5:63",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 119,
+      "print_page": 120,
+      "start_surah": 5,
+      "start_ayah": 64,
+      "end_surah": 5,
+      "end_ayah": 68,
+      "ayah_range": "5:64-5:68",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 120,
+      "print_page": 121,
+      "start_surah": 5,
+      "start_ayah": 69,
+      "end_surah": 5,
+      "end_ayah": 75,
+      "ayah_range": "5:69-5:75",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 121,
+      "print_page": 122,
+      "start_surah": 5,
+      "start_ayah": 76,
+      "end_surah": 5,
+      "end_ayah": 82,
+      "ayah_range": "5:76-5:82",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 122,
+      "print_page": 123,
+      "start_surah": 5,
+      "start_ayah": 83,
+      "end_surah": 5,
+      "end_ayah": 89,
+      "ayah_range": "5:83-5:89",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 123,
+      "print_page": 124,
+      "start_surah": 5,
+      "start_ayah": 90,
+      "end_surah": 5,
+      "end_ayah": 95,
+      "ayah_range": "5:90-5:95",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 124,
+      "print_page": 125,
+      "start_surah": 5,
+      "start_ayah": 96,
+      "end_surah": 5,
+      "end_ayah": 103,
+      "ayah_range": "5:96-5:103",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 125,
+      "print_page": 126,
+      "start_surah": 5,
+      "start_ayah": 104,
+      "end_surah": 5,
+      "end_ayah": 108,
+      "ayah_range": "5:104-5:108",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 126,
+      "print_page": 127,
+      "start_surah": 5,
+      "start_ayah": 109,
+      "end_surah": 5,
+      "end_ayah": 113,
+      "ayah_range": "5:109-5:113",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 127,
+      "print_page": 128,
+      "start_surah": 5,
+      "start_ayah": 114,
+      "end_surah": 5,
+      "end_ayah": 120,
+      "ayah_range": "5:114-5:120",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 128,
+      "print_page": 129,
+      "start_surah": 6,
+      "start_ayah": 1,
+      "end_surah": 6,
+      "end_ayah": 8,
+      "ayah_range": "6:1-6:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 129,
+      "print_page": 130,
+      "start_surah": 6,
+      "start_ayah": 9,
+      "end_surah": 6,
+      "end_ayah": 18,
+      "ayah_range": "6:9-6:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 130,
+      "print_page": 131,
+      "start_surah": 6,
+      "start_ayah": 19,
+      "end_surah": 6,
+      "end_ayah": 26,
+      "ayah_range": "6:19-6:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 131,
+      "print_page": 132,
+      "start_surah": 6,
+      "start_ayah": 27,
+      "end_surah": 6,
+      "end_ayah": 34,
+      "ayah_range": "6:27-6:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 132,
+      "print_page": 133,
+      "start_surah": 6,
+      "start_ayah": 35,
+      "end_surah": 6,
+      "end_ayah": 43,
+      "ayah_range": "6:35-6:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 133,
+      "print_page": 134,
+      "start_surah": 6,
+      "start_ayah": 44,
+      "end_surah": 6,
+      "end_ayah": 51,
+      "ayah_range": "6:44-6:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 134,
+      "print_page": 135,
+      "start_surah": 6,
+      "start_ayah": 52,
+      "end_surah": 6,
+      "end_ayah": 58,
+      "ayah_range": "6:52-6:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 135,
+      "print_page": 136,
+      "start_surah": 6,
+      "start_ayah": 59,
+      "end_surah": 6,
+      "end_ayah": 67,
+      "ayah_range": "6:59-6:67",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 136,
+      "print_page": 137,
+      "start_surah": 6,
+      "start_ayah": 68,
+      "end_surah": 6,
+      "end_ayah": 73,
+      "ayah_range": "6:68-6:73",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 137,
+      "print_page": 138,
+      "start_surah": 6,
+      "start_ayah": 74,
+      "end_surah": 6,
+      "end_ayah": 81,
+      "ayah_range": "6:74-6:81",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 138,
+      "print_page": 139,
+      "start_surah": 6,
+      "start_ayah": 82,
+      "end_surah": 6,
+      "end_ayah": 90,
+      "ayah_range": "6:82-6:90",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 139,
+      "print_page": 140,
+      "start_surah": 6,
+      "start_ayah": 91,
+      "end_surah": 6,
+      "end_ayah": 94,
+      "ayah_range": "6:91-6:94",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 140,
+      "print_page": 141,
+      "start_surah": 6,
+      "start_ayah": 95,
+      "end_surah": 6,
+      "end_ayah": 101,
+      "ayah_range": "6:95-6:101",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 141,
+      "print_page": 142,
+      "start_surah": 6,
+      "start_ayah": 102,
+      "end_surah": 6,
+      "end_ayah": 110,
+      "ayah_range": "6:102-6:110",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 142,
+      "print_page": 143,
+      "start_surah": 6,
+      "start_ayah": 111,
+      "end_surah": 6,
+      "end_ayah": 118,
+      "ayah_range": "6:111-6:118",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 143,
+      "print_page": 144,
+      "start_surah": 6,
+      "start_ayah": 119,
+      "end_surah": 6,
+      "end_ayah": 124,
+      "ayah_range": "6:119-6:124",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 144,
+      "print_page": 145,
+      "start_surah": 6,
+      "start_ayah": 125,
+      "end_surah": 6,
+      "end_ayah": 130,
+      "ayah_range": "6:125-6:130",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 145,
+      "print_page": 146,
+      "start_surah": 6,
+      "start_ayah": 131,
+      "end_surah": 6,
+      "end_ayah": 137,
+      "ayah_range": "6:131-6:137",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 146,
+      "print_page": 147,
+      "start_surah": 6,
+      "start_ayah": 138,
+      "end_surah": 6,
+      "end_ayah": 142,
+      "ayah_range": "6:138-6:142",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 147,
+      "print_page": 148,
+      "start_surah": 6,
+      "start_ayah": 143,
+      "end_surah": 6,
+      "end_ayah": 146,
+      "ayah_range": "6:143-6:146",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 148,
+      "print_page": 149,
+      "start_surah": 6,
+      "start_ayah": 147,
+      "end_surah": 6,
+      "end_ayah": 151,
+      "ayah_range": "6:147-6:151",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 149,
+      "print_page": 150,
+      "start_surah": 6,
+      "start_ayah": 152,
+      "end_surah": 6,
+      "end_ayah": 157,
+      "ayah_range": "6:152-6:157",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 150,
+      "print_page": 151,
+      "start_surah": 6,
+      "start_ayah": 158,
+      "end_surah": 6,
+      "end_ayah": 165,
+      "ayah_range": "6:158-6:165",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 151,
+      "print_page": 152,
+      "start_surah": 7,
+      "start_ayah": 1,
+      "end_surah": 7,
+      "end_ayah": 11,
+      "ayah_range": "7:1-7:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 152,
+      "print_page": 153,
+      "start_surah": 7,
+      "start_ayah": 12,
+      "end_surah": 7,
+      "end_ayah": 22,
+      "ayah_range": "7:12-7:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 153,
+      "print_page": 154,
+      "start_surah": 7,
+      "start_ayah": 23,
+      "end_surah": 7,
+      "end_ayah": 30,
+      "ayah_range": "7:23-7:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 154,
+      "print_page": 155,
+      "start_surah": 7,
+      "start_ayah": 31,
+      "end_surah": 7,
+      "end_ayah": 37,
+      "ayah_range": "7:31-7:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 155,
+      "print_page": 156,
+      "start_surah": 7,
+      "start_ayah": 38,
+      "end_surah": 7,
+      "end_ayah": 43,
+      "ayah_range": "7:38-7:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 156,
+      "print_page": 157,
+      "start_surah": 7,
+      "start_ayah": 44,
+      "end_surah": 7,
+      "end_ayah": 51,
+      "ayah_range": "7:44-7:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 157,
+      "print_page": 158,
+      "start_surah": 7,
+      "start_ayah": 52,
+      "end_surah": 7,
+      "end_ayah": 57,
+      "ayah_range": "7:52-7:57",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 158,
+      "print_page": 159,
+      "start_surah": 7,
+      "start_ayah": 58,
+      "end_surah": 7,
+      "end_ayah": 67,
+      "ayah_range": "7:58-7:67",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 159,
+      "print_page": 160,
+      "start_surah": 7,
+      "start_ayah": 68,
+      "end_surah": 7,
+      "end_ayah": 73,
+      "ayah_range": "7:68-7:73",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 160,
+      "print_page": 161,
+      "start_surah": 7,
+      "start_ayah": 74,
+      "end_surah": 7,
+      "end_ayah": 81,
+      "ayah_range": "7:74-7:81",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 161,
+      "print_page": 162,
+      "start_surah": 7,
+      "start_ayah": 82,
+      "end_surah": 7,
+      "end_ayah": 87,
+      "ayah_range": "7:82-7:87",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 162,
+      "print_page": 163,
+      "start_surah": 7,
+      "start_ayah": 88,
+      "end_surah": 7,
+      "end_ayah": 95,
+      "ayah_range": "7:88-7:95",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 163,
+      "print_page": 164,
+      "start_surah": 7,
+      "start_ayah": 96,
+      "end_surah": 7,
+      "end_ayah": 104,
+      "ayah_range": "7:96-7:104",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 164,
+      "print_page": 165,
+      "start_surah": 7,
+      "start_ayah": 105,
+      "end_surah": 7,
+      "end_ayah": 121,
+      "ayah_range": "7:105-7:121",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 165,
+      "print_page": 166,
+      "start_surah": 7,
+      "start_ayah": 122,
+      "end_surah": 7,
+      "end_ayah": 130,
+      "ayah_range": "7:122-7:130",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 166,
+      "print_page": 167,
+      "start_surah": 7,
+      "start_ayah": 131,
+      "end_surah": 7,
+      "end_ayah": 137,
+      "ayah_range": "7:131-7:137",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 167,
+      "print_page": 168,
+      "start_surah": 7,
+      "start_ayah": 138,
+      "end_surah": 7,
+      "end_ayah": 143,
+      "ayah_range": "7:138-7:143",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 168,
+      "print_page": 169,
+      "start_surah": 7,
+      "start_ayah": 144,
+      "end_surah": 7,
+      "end_ayah": 149,
+      "ayah_range": "7:144-7:149",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 169,
+      "print_page": 170,
+      "start_surah": 7,
+      "start_ayah": 150,
+      "end_surah": 7,
+      "end_ayah": 155,
+      "ayah_range": "7:150-7:155",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 170,
+      "print_page": 171,
+      "start_surah": 7,
+      "start_ayah": 156,
+      "end_surah": 7,
+      "end_ayah": 159,
+      "ayah_range": "7:156-7:159",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 171,
+      "print_page": 172,
+      "start_surah": 7,
+      "start_ayah": 160,
+      "end_surah": 7,
+      "end_ayah": 163,
+      "ayah_range": "7:160-7:163",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 172,
+      "print_page": 173,
+      "start_surah": 7,
+      "start_ayah": 164,
+      "end_surah": 7,
+      "end_ayah": 170,
+      "ayah_range": "7:164-7:170",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 173,
+      "print_page": 174,
+      "start_surah": 7,
+      "start_ayah": 171,
+      "end_surah": 7,
+      "end_ayah": 178,
+      "ayah_range": "7:171-7:178",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 174,
+      "print_page": 175,
+      "start_surah": 7,
+      "start_ayah": 179,
+      "end_surah": 7,
+      "end_ayah": 187,
+      "ayah_range": "7:179-7:187",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 175,
+      "print_page": 176,
+      "start_surah": 7,
+      "start_ayah": 188,
+      "end_surah": 7,
+      "end_ayah": 195,
+      "ayah_range": "7:188-7:195",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 176,
+      "print_page": 177,
+      "start_surah": 7,
+      "start_ayah": 196,
+      "end_surah": 7,
+      "end_ayah": 206,
+      "ayah_range": "7:196-7:206",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 177,
+      "print_page": 178,
+      "start_surah": 8,
+      "start_ayah": 1,
+      "end_surah": 8,
+      "end_ayah": 8,
+      "ayah_range": "8:1-8:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 178,
+      "print_page": 179,
+      "start_surah": 8,
+      "start_ayah": 9,
+      "end_surah": 8,
+      "end_ayah": 16,
+      "ayah_range": "8:9-8:16",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 179,
+      "print_page": 180,
+      "start_surah": 8,
+      "start_ayah": 17,
+      "end_surah": 8,
+      "end_ayah": 25,
+      "ayah_range": "8:17-8:25",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 180,
+      "print_page": 181,
+      "start_surah": 8,
+      "start_ayah": 26,
+      "end_surah": 8,
+      "end_ayah": 33,
+      "ayah_range": "8:26-8:33",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 181,
+      "print_page": 182,
+      "start_surah": 8,
+      "start_ayah": 34,
+      "end_surah": 8,
+      "end_ayah": 40,
+      "ayah_range": "8:34-8:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 182,
+      "print_page": 183,
+      "start_surah": 8,
+      "start_ayah": 41,
+      "end_surah": 8,
+      "end_ayah": 45,
+      "ayah_range": "8:41-8:45",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 183,
+      "print_page": 184,
+      "start_surah": 8,
+      "start_ayah": 46,
+      "end_surah": 8,
+      "end_ayah": 52,
+      "ayah_range": "8:46-8:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 184,
+      "print_page": 185,
+      "start_surah": 8,
+      "start_ayah": 53,
+      "end_surah": 8,
+      "end_ayah": 61,
+      "ayah_range": "8:53-8:61",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 185,
+      "print_page": 186,
+      "start_surah": 8,
+      "start_ayah": 62,
+      "end_surah": 8,
+      "end_ayah": 69,
+      "ayah_range": "8:62-8:69",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 186,
+      "print_page": 187,
+      "start_surah": 8,
+      "start_ayah": 70,
+      "end_surah": 8,
+      "end_ayah": 75,
+      "ayah_range": "8:70-8:75",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 187,
+      "print_page": 188,
+      "start_surah": 9,
+      "start_ayah": 1,
+      "end_surah": 9,
+      "end_ayah": 6,
+      "ayah_range": "9:1-9:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 188,
+      "print_page": 189,
+      "start_surah": 9,
+      "start_ayah": 7,
+      "end_surah": 9,
+      "end_ayah": 13,
+      "ayah_range": "9:7-9:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 189,
+      "print_page": 190,
+      "start_surah": 9,
+      "start_ayah": 14,
+      "end_surah": 9,
+      "end_ayah": 20,
+      "ayah_range": "9:14-9:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 190,
+      "print_page": 191,
+      "start_surah": 9,
+      "start_ayah": 21,
+      "end_surah": 9,
+      "end_ayah": 26,
+      "ayah_range": "9:21-9:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 191,
+      "print_page": 192,
+      "start_surah": 9,
+      "start_ayah": 27,
+      "end_surah": 9,
+      "end_ayah": 31,
+      "ayah_range": "9:27-9:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 192,
+      "print_page": 193,
+      "start_surah": 9,
+      "start_ayah": 32,
+      "end_surah": 9,
+      "end_ayah": 36,
+      "ayah_range": "9:32-9:36",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 193,
+      "print_page": 194,
+      "start_surah": 9,
+      "start_ayah": 37,
+      "end_surah": 9,
+      "end_ayah": 41,
+      "ayah_range": "9:37-9:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 194,
+      "print_page": 195,
+      "start_surah": 9,
+      "start_ayah": 42,
+      "end_surah": 9,
+      "end_ayah": 47,
+      "ayah_range": "9:42-9:47",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 195,
+      "print_page": 196,
+      "start_surah": 9,
+      "start_ayah": 48,
+      "end_surah": 9,
+      "end_ayah": 54,
+      "ayah_range": "9:48-9:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 196,
+      "print_page": 197,
+      "start_surah": 9,
+      "start_ayah": 55,
+      "end_surah": 9,
+      "end_ayah": 61,
+      "ayah_range": "9:55-9:61",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 197,
+      "print_page": 198,
+      "start_surah": 9,
+      "start_ayah": 62,
+      "end_surah": 9,
+      "end_ayah": 68,
+      "ayah_range": "9:62-9:68",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 198,
+      "print_page": 199,
+      "start_surah": 9,
+      "start_ayah": 69,
+      "end_surah": 9,
+      "end_ayah": 72,
+      "ayah_range": "9:69-9:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 199,
+      "print_page": 200,
+      "start_surah": 9,
+      "start_ayah": 73,
+      "end_surah": 9,
+      "end_ayah": 79,
+      "ayah_range": "9:73-9:79",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 200,
+      "print_page": 201,
+      "start_surah": 9,
+      "start_ayah": 80,
+      "end_surah": 9,
+      "end_ayah": 86,
+      "ayah_range": "9:80-9:86",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 201,
+      "print_page": 202,
+      "start_surah": 9,
+      "start_ayah": 87,
+      "end_surah": 9,
+      "end_ayah": 93,
+      "ayah_range": "9:87-9:93",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 202,
+      "print_page": 203,
+      "start_surah": 9,
+      "start_ayah": 94,
+      "end_surah": 9,
+      "end_ayah": 99,
+      "ayah_range": "9:94-9:99",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 203,
+      "print_page": 204,
+      "start_surah": 9,
+      "start_ayah": 100,
+      "end_surah": 9,
+      "end_ayah": 106,
+      "ayah_range": "9:100-9:106",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 204,
+      "print_page": 205,
+      "start_surah": 9,
+      "start_ayah": 107,
+      "end_surah": 9,
+      "end_ayah": 111,
+      "ayah_range": "9:107-9:111",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 205,
+      "print_page": 206,
+      "start_surah": 9,
+      "start_ayah": 112,
+      "end_surah": 9,
+      "end_ayah": 117,
+      "ayah_range": "9:112-9:117",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 206,
+      "print_page": 207,
+      "start_surah": 9,
+      "start_ayah": 118,
+      "end_surah": 9,
+      "end_ayah": 122,
+      "ayah_range": "9:118-9:122",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 207,
+      "print_page": 208,
+      "start_surah": 9,
+      "start_ayah": 123,
+      "end_surah": 9,
+      "end_ayah": 129,
+      "ayah_range": "9:123-9:129",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 208,
+      "print_page": 209,
+      "start_surah": 10,
+      "start_ayah": 1,
+      "end_surah": 10,
+      "end_ayah": 6,
+      "ayah_range": "10:1-10:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 209,
+      "print_page": 210,
+      "start_surah": 10,
+      "start_ayah": 7,
+      "end_surah": 10,
+      "end_ayah": 14,
+      "ayah_range": "10:7-10:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 210,
+      "print_page": 211,
+      "start_surah": 10,
+      "start_ayah": 15,
+      "end_surah": 10,
+      "end_ayah": 20,
+      "ayah_range": "10:15-10:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 211,
+      "print_page": 212,
+      "start_surah": 10,
+      "start_ayah": 21,
+      "end_surah": 10,
+      "end_ayah": 25,
+      "ayah_range": "10:21-10:25",
+      "verification_status": "auto_fixed_duplicate_entry"
+    },
+    {
+      "online_page": 212,
+      "print_page": 213,
+      "start_surah": 10,
+      "start_ayah": 26,
+      "end_surah": 10,
+      "end_ayah": 33,
+      "ayah_range": "10:26-10:33",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 213,
+      "print_page": 214,
+      "start_surah": 10,
+      "start_ayah": 34,
+      "end_surah": 10,
+      "end_ayah": 41,
+      "ayah_range": "10:34-10:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 214,
+      "print_page": 215,
+      "start_surah": 10,
+      "start_ayah": 42,
+      "end_surah": 10,
+      "end_ayah": 52,
+      "ayah_range": "10:42-10:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 215,
+      "print_page": 216,
+      "start_surah": 10,
+      "start_ayah": 53,
+      "end_surah": 10,
+      "end_ayah": 61,
+      "ayah_range": "10:53-10:61",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 216,
+      "print_page": 217,
+      "start_surah": 10,
+      "start_ayah": 62,
+      "end_surah": 10,
+      "end_ayah": 70,
+      "ayah_range": "10:62-10:70",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 217,
+      "print_page": 218,
+      "start_surah": 10,
+      "start_ayah": 71,
+      "end_surah": 10,
+      "end_ayah": 78,
+      "ayah_range": "10:71-10:78",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 218,
+      "print_page": 219,
+      "start_surah": 10,
+      "start_ayah": 79,
+      "end_surah": 10,
+      "end_ayah": 88,
+      "ayah_range": "10:79-10:88",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 219,
+      "print_page": 220,
+      "start_surah": 10,
+      "start_ayah": 89,
+      "end_surah": 10,
+      "end_ayah": 97,
+      "ayah_range": "10:89-10:97",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 220,
+      "print_page": 221,
+      "start_surah": 10,
+      "start_ayah": 98,
+      "end_surah": 10,
+      "end_ayah": 106,
+      "ayah_range": "10:98-10:106",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 221,
+      "print_page": 222,
+      "start_surah": 10,
+      "start_ayah": 107,
+      "end_surah": 11,
+      "end_ayah": 5,
+      "ayah_range": "10:107-11:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 222,
+      "print_page": 223,
+      "start_surah": 11,
+      "start_ayah": 6,
+      "end_surah": 11,
+      "end_ayah": 12,
+      "ayah_range": "11:6-11:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 223,
+      "print_page": 224,
+      "start_surah": 11,
+      "start_ayah": 13,
+      "end_surah": 11,
+      "end_ayah": 19,
+      "ayah_range": "11:13-11:19",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 224,
+      "print_page": 225,
+      "start_surah": 11,
+      "start_ayah": 20,
+      "end_surah": 11,
+      "end_ayah": 28,
+      "ayah_range": "11:20-11:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 225,
+      "print_page": 226,
+      "start_surah": 11,
+      "start_ayah": 29,
+      "end_surah": 11,
+      "end_ayah": 37,
+      "ayah_range": "11:29-11:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 226,
+      "print_page": 227,
+      "start_surah": 11,
+      "start_ayah": 38,
+      "end_surah": 11,
+      "end_ayah": 45,
+      "ayah_range": "11:38-11:45",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 227,
+      "print_page": 228,
+      "start_surah": 11,
+      "start_ayah": 46,
+      "end_surah": 11,
+      "end_ayah": 53,
+      "ayah_range": "11:46-11:53",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 228,
+      "print_page": 229,
+      "start_surah": 11,
+      "start_ayah": 54,
+      "end_surah": 11,
+      "end_ayah": 62,
+      "ayah_range": "11:54-11:62",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 229,
+      "print_page": 230,
+      "start_surah": 11,
+      "start_ayah": 63,
+      "end_surah": 11,
+      "end_ayah": 72,
+      "ayah_range": "11:63-11:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 230,
+      "print_page": 231,
+      "start_surah": 11,
+      "start_ayah": 73,
+      "end_surah": 11,
+      "end_ayah": 81,
+      "ayah_range": "11:73-11:81",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 231,
+      "print_page": 232,
+      "start_surah": 11,
+      "start_ayah": 82,
+      "end_surah": 11,
+      "end_ayah": 88,
+      "ayah_range": "11:82-11:88",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 232,
+      "print_page": 233,
+      "start_surah": 11,
+      "start_ayah": 89,
+      "end_surah": 11,
+      "end_ayah": 97,
+      "ayah_range": "11:89-11:97",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 233,
+      "print_page": 234,
+      "start_surah": 11,
+      "start_ayah": 98,
+      "end_surah": 11,
+      "end_ayah": 108,
+      "ayah_range": "11:98-11:108",
+      "verification_status": "auto_fixed_from_next_page"
+    },
+    {
+      "online_page": 234,
+      "print_page": 235,
+      "start_surah": 11,
+      "start_ayah": 109,
+      "end_surah": 11,
+      "end_ayah": 117,
+      "ayah_range": "11:109-11:117",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 235,
+      "print_page": 236,
+      "start_surah": 11,
+      "start_ayah": 118,
+      "end_surah": 12,
+      "end_ayah": 4,
+      "ayah_range": "11:118-12:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 236,
+      "print_page": 237,
+      "start_surah": 12,
+      "start_ayah": 5,
+      "end_surah": 12,
+      "end_ayah": 14,
+      "ayah_range": "12:5-12:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 237,
+      "print_page": 238,
+      "start_surah": 12,
+      "start_ayah": 15,
+      "end_surah": 12,
+      "end_ayah": 22,
+      "ayah_range": "12:15-12:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 238,
+      "print_page": 239,
+      "start_surah": 12,
+      "start_ayah": 23,
+      "end_surah": 12,
+      "end_ayah": 30,
+      "ayah_range": "12:23-12:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 239,
+      "print_page": 240,
+      "start_surah": 12,
+      "start_ayah": 31,
+      "end_surah": 12,
+      "end_ayah": 37,
+      "ayah_range": "12:31-12:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 240,
+      "print_page": 241,
+      "start_surah": 12,
+      "start_ayah": 38,
+      "end_surah": 12,
+      "end_ayah": 43,
+      "ayah_range": "12:38-12:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 241,
+      "print_page": 242,
+      "start_surah": 12,
+      "start_ayah": 44,
+      "end_surah": 12,
+      "end_ayah": 52,
+      "ayah_range": "12:44-12:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 242,
+      "print_page": 243,
+      "start_surah": 12,
+      "start_ayah": 53,
+      "end_surah": 12,
+      "end_ayah": 63,
+      "ayah_range": "12:53-12:63",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 243,
+      "print_page": 244,
+      "start_surah": 12,
+      "start_ayah": 64,
+      "end_surah": 12,
+      "end_ayah": 69,
+      "ayah_range": "12:64-12:69",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 244,
+      "print_page": 245,
+      "start_surah": 12,
+      "start_ayah": 70,
+      "end_surah": 12,
+      "end_ayah": 78,
+      "ayah_range": "12:70-12:78",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 245,
+      "print_page": 246,
+      "start_surah": 12,
+      "start_ayah": 79,
+      "end_surah": 12,
+      "end_ayah": 86,
+      "ayah_range": "12:79-12:86",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 246,
+      "print_page": 247,
+      "start_surah": 12,
+      "start_ayah": 87,
+      "end_surah": 12,
+      "end_ayah": 95,
+      "ayah_range": "12:87-12:95",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 247,
+      "print_page": 248,
+      "start_surah": 12,
+      "start_ayah": 96,
+      "end_surah": 12,
+      "end_ayah": 102,
+      "ayah_range": "12:96-12:102",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 248,
+      "print_page": 249,
+      "start_surah": 12,
+      "start_ayah": 103,
+      "end_surah": 12,
+      "end_ayah": 111,
+      "ayah_range": "12:103-12:111",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 249,
+      "print_page": 250,
+      "start_surah": 13,
+      "start_ayah": 1,
+      "end_surah": 13,
+      "end_ayah": 5,
+      "ayah_range": "13:1-13:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 250,
+      "print_page": 251,
+      "start_surah": 13,
+      "start_ayah": 6,
+      "end_surah": 13,
+      "end_ayah": 13,
+      "ayah_range": "13:6-13:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 251,
+      "print_page": 252,
+      "start_surah": 13,
+      "start_ayah": 14,
+      "end_surah": 13,
+      "end_ayah": 17,
+      "ayah_range": "13:14-13:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 252,
+      "print_page": 253,
+      "start_surah": 13,
+      "start_ayah": 18,
+      "end_surah": 13,
+      "end_ayah": 26,
+      "ayah_range": "13:18-13:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 253,
+      "print_page": 254,
+      "start_surah": 13,
+      "start_ayah": 27,
+      "end_surah": 13,
+      "end_ayah": 33,
+      "ayah_range": "13:27-13:33",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 254,
+      "print_page": 255,
+      "start_surah": 13,
+      "start_ayah": 34,
+      "end_surah": 13,
+      "end_ayah": 41,
+      "ayah_range": "13:34-13:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 255,
+      "print_page": 256,
+      "start_surah": 13,
+      "start_ayah": 42,
+      "end_surah": 14,
+      "end_ayah": 5,
+      "ayah_range": "13:42-14:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 256,
+      "print_page": 257,
+      "start_surah": 14,
+      "start_ayah": 6,
+      "end_surah": 14,
+      "end_ayah": 10,
+      "ayah_range": "14:6-14:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 257,
+      "print_page": 258,
+      "start_surah": 14,
+      "start_ayah": 11,
+      "end_surah": 14,
+      "end_ayah": 20,
+      "ayah_range": "14:11-14:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 258,
+      "print_page": 259,
+      "start_surah": 14,
+      "start_ayah": 21,
+      "end_surah": 14,
+      "end_ayah": 26,
+      "ayah_range": "14:21-14:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 259,
+      "print_page": 260,
+      "start_surah": 14,
+      "start_ayah": 27,
+      "end_surah": 14,
+      "end_ayah": 35,
+      "ayah_range": "14:27-14:35",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 260,
+      "print_page": 261,
+      "start_surah": 14,
+      "start_ayah": 36,
+      "end_surah": 14,
+      "end_ayah": 43,
+      "ayah_range": "14:36-14:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 261,
+      "print_page": 262,
+      "start_surah": 14,
+      "start_ayah": 44,
+      "end_surah": 15,
+      "end_ayah": 1,
+      "ayah_range": "14:44-15:1",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 262,
+      "print_page": 263,
+      "start_surah": 15,
+      "start_ayah": 2,
+      "end_surah": 15,
+      "end_ayah": 18,
+      "ayah_range": "15:2-15:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 263,
+      "print_page": 264,
+      "start_surah": 15,
+      "start_ayah": 19,
+      "end_surah": 15,
+      "end_ayah": 33,
+      "ayah_range": "15:19-15:33",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 264,
+      "print_page": 265,
+      "start_surah": 15,
+      "start_ayah": 34,
+      "end_surah": 15,
+      "end_ayah": 52,
+      "ayah_range": "15:34-15:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 265,
+      "print_page": 266,
+      "start_surah": 15,
+      "start_ayah": 53,
+      "end_surah": 15,
+      "end_ayah": 72,
+      "ayah_range": "15:53-15:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 266,
+      "print_page": 267,
+      "start_surah": 15,
+      "start_ayah": 73,
+      "end_surah": 15,
+      "end_ayah": 90,
+      "ayah_range": "15:73-15:90",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 267,
+      "print_page": 268,
+      "start_surah": 15,
+      "start_ayah": 91,
+      "end_surah": 16,
+      "end_ayah": 6,
+      "ayah_range": "15:91-16:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 268,
+      "print_page": 269,
+      "start_surah": 16,
+      "start_ayah": 7,
+      "end_surah": 16,
+      "end_ayah": 14,
+      "ayah_range": "16:7-16:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 269,
+      "print_page": 270,
+      "start_surah": 16,
+      "start_ayah": 15,
+      "end_surah": 16,
+      "end_ayah": 26,
+      "ayah_range": "16:15-16:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 270,
+      "print_page": 271,
+      "start_surah": 16,
+      "start_ayah": 27,
+      "end_surah": 16,
+      "end_ayah": 34,
+      "ayah_range": "16:27-16:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 271,
+      "print_page": 272,
+      "start_surah": 16,
+      "start_ayah": 35,
+      "end_surah": 16,
+      "end_ayah": 42,
+      "ayah_range": "16:35-16:42",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 272,
+      "print_page": 273,
+      "start_surah": 16,
+      "start_ayah": 43,
+      "end_surah": 16,
+      "end_ayah": 54,
+      "ayah_range": "16:43-16:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 273,
+      "print_page": 274,
+      "start_surah": 16,
+      "start_ayah": 55,
+      "end_surah": 16,
+      "end_ayah": 64,
+      "ayah_range": "16:55-16:64",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 274,
+      "print_page": 275,
+      "start_surah": 16,
+      "start_ayah": 65,
+      "end_surah": 16,
+      "end_ayah": 72,
+      "ayah_range": "16:65-16:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 275,
+      "print_page": 276,
+      "start_surah": 16,
+      "start_ayah": 73,
+      "end_surah": 16,
+      "end_ayah": 79,
+      "ayah_range": "16:73-16:79",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 276,
+      "print_page": 277,
+      "start_surah": 16,
+      "start_ayah": 80,
+      "end_surah": 16,
+      "end_ayah": 87,
+      "ayah_range": "16:80-16:87",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 277,
+      "print_page": 278,
+      "start_surah": 16,
+      "start_ayah": 88,
+      "end_surah": 16,
+      "end_ayah": 93,
+      "ayah_range": "16:88-16:93",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 278,
+      "print_page": 279,
+      "start_surah": 16,
+      "start_ayah": 94,
+      "end_surah": 16,
+      "end_ayah": 102,
+      "ayah_range": "16:94-16:102",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 279,
+      "print_page": 280,
+      "start_surah": 16,
+      "start_ayah": 103,
+      "end_surah": 16,
+      "end_ayah": 111,
+      "ayah_range": "16:103-16:111",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 280,
+      "print_page": 281,
+      "start_surah": 16,
+      "start_ayah": 112,
+      "end_surah": 16,
+      "end_ayah": 118,
+      "ayah_range": "16:112-16:118",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 281,
+      "print_page": 282,
+      "start_surah": 16,
+      "start_ayah": 119,
+      "end_surah": 16,
+      "end_ayah": 128,
+      "ayah_range": "16:119-16:128",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 282,
+      "print_page": 283,
+      "start_surah": 17,
+      "start_ayah": 1,
+      "end_surah": 17,
+      "end_ayah": 7,
+      "ayah_range": "17:1-17:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 283,
+      "print_page": 284,
+      "start_surah": 17,
+      "start_ayah": 8,
+      "end_surah": 17,
+      "end_ayah": 17,
+      "ayah_range": "17:8-17:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 284,
+      "print_page": 285,
+      "start_surah": 17,
+      "start_ayah": 18,
+      "end_surah": 17,
+      "end_ayah": 29,
+      "ayah_range": "17:18-17:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 285,
+      "print_page": 286,
+      "start_surah": 17,
+      "start_ayah": 30,
+      "end_surah": 17,
+      "end_ayah": 40,
+      "ayah_range": "17:30-17:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 286,
+      "print_page": 287,
+      "start_surah": 17,
+      "start_ayah": 41,
+      "end_surah": 17,
+      "end_ayah": 51,
+      "ayah_range": "17:41-17:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 287,
+      "print_page": 288,
+      "start_surah": 17,
+      "start_ayah": 52,
+      "end_surah": 17,
+      "end_ayah": 60,
+      "ayah_range": "17:52-17:60",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 288,
+      "print_page": 289,
+      "start_surah": 17,
+      "start_ayah": 61,
+      "end_surah": 17,
+      "end_ayah": 69,
+      "ayah_range": "17:61-17:69",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 289,
+      "print_page": 290,
+      "start_surah": 17,
+      "start_ayah": 70,
+      "end_surah": 17,
+      "end_ayah": 80,
+      "ayah_range": "17:70-17:80",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 290,
+      "print_page": 291,
+      "start_surah": 17,
+      "start_ayah": 81,
+      "end_surah": 17,
+      "end_ayah": 92,
+      "ayah_range": "17:81-17:92",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 291,
+      "print_page": 292,
+      "start_surah": 17,
+      "start_ayah": 93,
+      "end_surah": 17,
+      "end_ayah": 100,
+      "ayah_range": "17:93-17:100",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 292,
+      "print_page": 293,
+      "start_surah": 17,
+      "start_ayah": 101,
+      "end_surah": 17,
+      "end_ayah": 111,
+      "ayah_range": "17:101-17:111",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 293,
+      "print_page": 294,
+      "start_surah": 18,
+      "start_ayah": 1,
+      "end_surah": 18,
+      "end_ayah": 11,
+      "ayah_range": "18:1-18:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 294,
+      "print_page": 295,
+      "start_surah": 18,
+      "start_ayah": 12,
+      "end_surah": 18,
+      "end_ayah": 18,
+      "ayah_range": "18:12-18:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 295,
+      "print_page": 296,
+      "start_surah": 18,
+      "start_ayah": 19,
+      "end_surah": 18,
+      "end_ayah": 22,
+      "ayah_range": "18:19-18:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 296,
+      "print_page": 297,
+      "start_surah": 18,
+      "start_ayah": 23,
+      "end_surah": 18,
+      "end_ayah": 29,
+      "ayah_range": "18:23-18:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 297,
+      "print_page": 298,
+      "start_surah": 18,
+      "start_ayah": 30,
+      "end_surah": 18,
+      "end_ayah": 38,
+      "ayah_range": "18:30-18:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 298,
+      "print_page": 299,
+      "start_surah": 18,
+      "start_ayah": 39,
+      "end_surah": 18,
+      "end_ayah": 47,
+      "ayah_range": "18:39-18:47",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 299,
+      "print_page": 300,
+      "start_surah": 18,
+      "start_ayah": 48,
+      "end_surah": 18,
+      "end_ayah": 54,
+      "ayah_range": "18:48-18:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 300,
+      "print_page": 301,
+      "start_surah": 18,
+      "start_ayah": 55,
+      "end_surah": 18,
+      "end_ayah": 62,
+      "ayah_range": "18:55-18:62",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 301,
+      "print_page": 302,
+      "start_surah": 18,
+      "start_ayah": 63,
+      "end_surah": 18,
+      "end_ayah": 74,
+      "ayah_range": "18:63-18:74",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 302,
+      "print_page": 303,
+      "start_surah": 18,
+      "start_ayah": 75,
+      "end_surah": 18,
+      "end_ayah": 83,
+      "ayah_range": "18:75-18:83",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 303,
+      "print_page": 304,
+      "start_surah": 18,
+      "start_ayah": 84,
+      "end_surah": 18,
+      "end_ayah": 96,
+      "ayah_range": "18:84-18:96",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 304,
+      "print_page": 305,
+      "start_surah": 18,
+      "start_ayah": 97,
+      "end_surah": 18,
+      "end_ayah": 109,
+      "ayah_range": "18:97-18:109",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 305,
+      "print_page": 306,
+      "start_surah": 18,
+      "start_ayah": 110,
+      "end_surah": 19,
+      "end_ayah": 11,
+      "ayah_range": "18:110-19:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 306,
+      "print_page": 307,
+      "start_surah": 19,
+      "start_ayah": 12,
+      "end_surah": 19,
+      "end_ayah": 25,
+      "ayah_range": "19:12-19:25",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 307,
+      "print_page": 308,
+      "start_surah": 19,
+      "start_ayah": 26,
+      "end_surah": 19,
+      "end_ayah": 38,
+      "ayah_range": "19:26-19:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 308,
+      "print_page": 309,
+      "start_surah": 19,
+      "start_ayah": 39,
+      "end_surah": 19,
+      "end_ayah": 51,
+      "ayah_range": "19:39-19:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 309,
+      "print_page": 310,
+      "start_surah": 19,
+      "start_ayah": 52,
+      "end_surah": 19,
+      "end_ayah": 63,
+      "ayah_range": "19:52-19:63",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 310,
+      "print_page": 311,
+      "start_surah": 19,
+      "start_ayah": 64,
+      "end_surah": 19,
+      "end_ayah": 75,
+      "ayah_range": "19:64-19:75",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 311,
+      "print_page": 312,
+      "start_surah": 19,
+      "start_ayah": 76,
+      "end_surah": 19,
+      "end_ayah": 95,
+      "ayah_range": "19:76-19:95",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 312,
+      "print_page": 313,
+      "start_surah": 19,
+      "start_ayah": 96,
+      "end_surah": 20,
+      "end_ayah": 12,
+      "ayah_range": "19:96-20:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 313,
+      "print_page": 314,
+      "start_surah": 20,
+      "start_ayah": 13,
+      "end_surah": 20,
+      "end_ayah": 38,
+      "ayah_range": "20:13-20:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 314,
+      "print_page": 315,
+      "start_surah": 20,
+      "start_ayah": 39,
+      "end_surah": 20,
+      "end_ayah": 51,
+      "ayah_range": "20:39-20:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 315,
+      "print_page": 316,
+      "start_surah": 20,
+      "start_ayah": 52,
+      "end_surah": 20,
+      "end_ayah": 65,
+      "ayah_range": "20:52-20:65",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 316,
+      "print_page": 317,
+      "start_surah": 20,
+      "start_ayah": 66,
+      "end_surah": 20,
+      "end_ayah": 76,
+      "ayah_range": "20:66-20:76",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 317,
+      "print_page": 318,
+      "start_surah": 20,
+      "start_ayah": 77,
+      "end_surah": 20,
+      "end_ayah": 86,
+      "ayah_range": "20:77-20:86",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 318,
+      "print_page": 319,
+      "start_surah": 20,
+      "start_ayah": 87,
+      "end_surah": 20,
+      "end_ayah": 97,
+      "ayah_range": "20:87-20:97",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 319,
+      "print_page": 320,
+      "start_surah": 20,
+      "start_ayah": 98,
+      "end_surah": 20,
+      "end_ayah": 113,
+      "ayah_range": "20:98-20:113",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 320,
+      "print_page": 321,
+      "start_surah": 20,
+      "start_ayah": 114,
+      "end_surah": 20,
+      "end_ayah": 126,
+      "ayah_range": "20:114-20:126",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 321,
+      "print_page": 322,
+      "start_surah": 20,
+      "start_ayah": 127,
+      "end_surah": 20,
+      "end_ayah": 135,
+      "ayah_range": "20:127-20:135",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 322,
+      "print_page": 323,
+      "start_surah": 21,
+      "start_ayah": 1,
+      "end_surah": 21,
+      "end_ayah": 11,
+      "ayah_range": "21:1-21:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 323,
+      "print_page": 324,
+      "start_surah": 21,
+      "start_ayah": 12,
+      "end_surah": 21,
+      "end_ayah": 24,
+      "ayah_range": "21:12-21:24",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 324,
+      "print_page": 325,
+      "start_surah": 21,
+      "start_ayah": 25,
+      "end_surah": 21,
+      "end_ayah": 35,
+      "ayah_range": "21:25-21:35",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 325,
+      "print_page": 326,
+      "start_surah": 21,
+      "start_ayah": 36,
+      "end_surah": 21,
+      "end_ayah": 45,
+      "ayah_range": "21:36-21:45",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 326,
+      "print_page": 327,
+      "start_surah": 21,
+      "start_ayah": 46,
+      "end_surah": 21,
+      "end_ayah": 57,
+      "ayah_range": "21:46-21:57",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 327,
+      "print_page": 328,
+      "start_surah": 21,
+      "start_ayah": 58,
+      "end_surah": 21,
+      "end_ayah": 72,
+      "ayah_range": "21:58-21:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 328,
+      "print_page": 329,
+      "start_surah": 21,
+      "start_ayah": 73,
+      "end_surah": 21,
+      "end_ayah": 81,
+      "ayah_range": "21:73-21:81",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 329,
+      "print_page": 330,
+      "start_surah": 21,
+      "start_ayah": 82,
+      "end_surah": 21,
+      "end_ayah": 90,
+      "ayah_range": "21:82-21:90",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 330,
+      "print_page": 331,
+      "start_surah": 21,
+      "start_ayah": 91,
+      "end_surah": 21,
+      "end_ayah": 102,
+      "ayah_range": "21:91-21:102",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 331,
+      "print_page": 332,
+      "start_surah": 21,
+      "start_ayah": 103,
+      "end_surah": 22,
+      "end_ayah": 1,
+      "ayah_range": "21:103-22:1",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 332,
+      "print_page": 333,
+      "start_surah": 22,
+      "start_ayah": 2,
+      "end_surah": 22,
+      "end_ayah": 6,
+      "ayah_range": "22:2-22:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 333,
+      "print_page": 334,
+      "start_surah": 22,
+      "start_ayah": 7,
+      "end_surah": 22,
+      "end_ayah": 15,
+      "ayah_range": "22:7-22:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 334,
+      "print_page": 335,
+      "start_surah": 22,
+      "start_ayah": 16,
+      "end_surah": 22,
+      "end_ayah": 23,
+      "ayah_range": "22:16-22:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 335,
+      "print_page": 336,
+      "start_surah": 22,
+      "start_ayah": 24,
+      "end_surah": 22,
+      "end_ayah": 30,
+      "ayah_range": "22:24-22:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 336,
+      "print_page": 337,
+      "start_surah": 22,
+      "start_ayah": 31,
+      "end_surah": 22,
+      "end_ayah": 37,
+      "ayah_range": "22:31-22:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 337,
+      "print_page": 338,
+      "start_surah": 22,
+      "start_ayah": 38,
+      "end_surah": 22,
+      "end_ayah": 46,
+      "ayah_range": "22:38-22:46",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 338,
+      "print_page": 339,
+      "start_surah": 22,
+      "start_ayah": 47,
+      "end_surah": 22,
+      "end_ayah": 55,
+      "ayah_range": "22:47-22:55",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 339,
+      "print_page": 340,
+      "start_surah": 22,
+      "start_ayah": 56,
+      "end_surah": 22,
+      "end_ayah": 64,
+      "ayah_range": "22:56-22:64",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 340,
+      "print_page": 341,
+      "start_surah": 22,
+      "start_ayah": 65,
+      "end_surah": 22,
+      "end_ayah": 72,
+      "ayah_range": "22:65-22:72",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 341,
+      "print_page": 342,
+      "start_surah": 22,
+      "start_ayah": 73,
+      "end_surah": 22,
+      "end_ayah": 78,
+      "ayah_range": "22:73-22:78",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 342,
+      "print_page": 343,
+      "start_surah": 23,
+      "start_ayah": 1,
+      "end_surah": 23,
+      "end_ayah": 17,
+      "ayah_range": "23:1-23:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 343,
+      "print_page": 344,
+      "start_surah": 23,
+      "start_ayah": 18,
+      "end_surah": 23,
+      "end_ayah": 27,
+      "ayah_range": "23:18-23:27",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 344,
+      "print_page": 345,
+      "start_surah": 23,
+      "start_ayah": 28,
+      "end_surah": 23,
+      "end_ayah": 42,
+      "ayah_range": "23:28-23:42",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 345,
+      "print_page": 346,
+      "start_surah": 23,
+      "start_ayah": 43,
+      "end_surah": 23,
+      "end_ayah": 58,
+      "ayah_range": "23:43-23:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 346,
+      "print_page": 347,
+      "start_surah": 23,
+      "start_ayah": 59,
+      "end_surah": 23,
+      "end_ayah": 74,
+      "ayah_range": "23:59-23:74",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 347,
+      "print_page": 348,
+      "start_surah": 23,
+      "start_ayah": 75,
+      "end_surah": 23,
+      "end_ayah": 89,
+      "ayah_range": "23:75-23:89",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 348,
+      "print_page": 349,
+      "start_surah": 23,
+      "start_ayah": 90,
+      "end_surah": 23,
+      "end_ayah": 104,
+      "ayah_range": "23:90-23:104",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 349,
+      "print_page": 350,
+      "start_surah": 23,
+      "start_ayah": 105,
+      "end_surah": 23,
+      "end_ayah": 118,
+      "ayah_range": "23:105-23:118",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 350,
+      "print_page": 351,
+      "start_surah": 24,
+      "start_ayah": 1,
+      "end_surah": 24,
+      "end_ayah": 7,
+      "ayah_range": "24:1-24:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 351,
+      "print_page": 352,
+      "start_surah": 24,
+      "start_ayah": 8,
+      "end_surah": 24,
+      "end_ayah": 18,
+      "ayah_range": "24:8-24:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 352,
+      "print_page": 353,
+      "start_surah": 24,
+      "start_ayah": 19,
+      "end_surah": 24,
+      "end_ayah": 26,
+      "ayah_range": "24:19-24:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 353,
+      "print_page": 354,
+      "start_surah": 24,
+      "start_ayah": 27,
+      "end_surah": 24,
+      "end_ayah": 31,
+      "ayah_range": "24:27-24:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 354,
+      "print_page": 355,
+      "start_surah": 24,
+      "start_ayah": 32,
+      "end_surah": 24,
+      "end_ayah": 36,
+      "ayah_range": "24:32-24:36",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 355,
+      "print_page": 356,
+      "start_surah": 24,
+      "start_ayah": 37,
+      "end_surah": 24,
+      "end_ayah": 43,
+      "ayah_range": "24:37-24:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 356,
+      "print_page": 357,
+      "start_surah": 24,
+      "start_ayah": 44,
+      "end_surah": 24,
+      "end_ayah": 53,
+      "ayah_range": "24:44-24:53",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 357,
+      "print_page": 358,
+      "start_surah": 24,
+      "start_ayah": 54,
+      "end_surah": 24,
+      "end_ayah": 58,
+      "ayah_range": "24:54-24:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 358,
+      "print_page": 359,
+      "start_surah": 24,
+      "start_ayah": 59,
+      "end_surah": 24,
+      "end_ayah": 61,
+      "ayah_range": "24:59-24:61",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 359,
+      "print_page": 360,
+      "start_surah": 24,
+      "start_ayah": 62,
+      "end_surah": 25,
+      "end_ayah": 2,
+      "ayah_range": "24:62-25:2",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 360,
+      "print_page": 361,
+      "start_surah": 25,
+      "start_ayah": 3,
+      "end_surah": 25,
+      "end_ayah": 11,
+      "ayah_range": "25:3-25:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 361,
+      "print_page": 362,
+      "start_surah": 25,
+      "start_ayah": 12,
+      "end_surah": 25,
+      "end_ayah": 20,
+      "ayah_range": "25:12-25:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 362,
+      "print_page": 363,
+      "start_surah": 25,
+      "start_ayah": 21,
+      "end_surah": 25,
+      "end_ayah": 32,
+      "ayah_range": "25:21-25:32",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 363,
+      "print_page": 364,
+      "start_surah": 25,
+      "start_ayah": 33,
+      "end_surah": 25,
+      "end_ayah": 44,
+      "ayah_range": "25:33-25:44",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 364,
+      "print_page": 365,
+      "start_surah": 25,
+      "start_ayah": 45,
+      "end_surah": 25,
+      "end_ayah": 57,
+      "ayah_range": "25:45-25:57",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 365,
+      "print_page": 366,
+      "start_surah": 25,
+      "start_ayah": 58,
+      "end_surah": 25,
+      "end_ayah": 68,
+      "ayah_range": "25:58-25:68",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 366,
+      "print_page": 367,
+      "start_surah": 25,
+      "start_ayah": 69,
+      "end_surah": 26,
+      "end_ayah": 4,
+      "ayah_range": "25:69-26:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 367,
+      "print_page": 368,
+      "start_surah": 26,
+      "start_ayah": 5,
+      "end_surah": 26,
+      "end_ayah": 23,
+      "ayah_range": "26:5-26:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 368,
+      "print_page": 369,
+      "start_surah": 26,
+      "start_ayah": 24,
+      "end_surah": 26,
+      "end_ayah": 43,
+      "ayah_range": "26:24-26:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 369,
+      "print_page": 370,
+      "start_surah": 26,
+      "start_ayah": 44,
+      "end_surah": 26,
+      "end_ayah": 64,
+      "ayah_range": "26:44-26:64",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 370,
+      "print_page": 371,
+      "start_surah": 26,
+      "start_ayah": 65,
+      "end_surah": 26,
+      "end_ayah": 90,
+      "ayah_range": "26:65-26:90",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 371,
+      "print_page": 372,
+      "start_surah": 26,
+      "start_ayah": 91,
+      "end_surah": 26,
+      "end_ayah": 117,
+      "ayah_range": "26:91-26:117",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 372,
+      "print_page": 373,
+      "start_surah": 26,
+      "start_ayah": 118,
+      "end_surah": 26,
+      "end_ayah": 142,
+      "ayah_range": "26:118-26:142",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 373,
+      "print_page": 374,
+      "start_surah": 26,
+      "start_ayah": 143,
+      "end_surah": 26,
+      "end_ayah": 166,
+      "ayah_range": "26:143-26:166",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 374,
+      "print_page": 375,
+      "start_surah": 26,
+      "start_ayah": 167,
+      "end_surah": 26,
+      "end_ayah": 189,
+      "ayah_range": "26:167-26:189",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 375,
+      "print_page": 376,
+      "start_surah": 26,
+      "start_ayah": 190,
+      "end_surah": 26,
+      "end_ayah": 215,
+      "ayah_range": "26:190-26:215",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 376,
+      "print_page": 377,
+      "start_surah": 26,
+      "start_ayah": 216,
+      "end_surah": 27,
+      "end_ayah": 5,
+      "ayah_range": "26:216-27:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 377,
+      "print_page": 378,
+      "start_surah": 27,
+      "start_ayah": 6,
+      "end_surah": 27,
+      "end_ayah": 16,
+      "ayah_range": "27:6-27:16",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 378,
+      "print_page": 379,
+      "start_surah": 27,
+      "start_ayah": 17,
+      "end_surah": 27,
+      "end_ayah": 26,
+      "ayah_range": "27:17-27:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 379,
+      "print_page": 380,
+      "start_surah": 27,
+      "start_ayah": 27,
+      "end_surah": 27,
+      "end_ayah": 39,
+      "ayah_range": "27:27-27:39",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 380,
+      "print_page": 381,
+      "start_surah": 27,
+      "start_ayah": 40,
+      "end_surah": 27,
+      "end_ayah": 46,
+      "ayah_range": "27:40-27:46",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 381,
+      "print_page": 382,
+      "start_surah": 27,
+      "start_ayah": 47,
+      "end_surah": 27,
+      "end_ayah": 59,
+      "ayah_range": "27:47-27:59",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 382,
+      "print_page": 383,
+      "start_surah": 27,
+      "start_ayah": 60,
+      "end_surah": 27,
+      "end_ayah": 66,
+      "ayah_range": "27:60-27:66",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 383,
+      "print_page": 384,
+      "start_surah": 27,
+      "start_ayah": 67,
+      "end_surah": 27,
+      "end_ayah": 79,
+      "ayah_range": "27:67-27:79",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 384,
+      "print_page": 385,
+      "start_surah": 27,
+      "start_ayah": 80,
+      "end_surah": 27,
+      "end_ayah": 88,
+      "ayah_range": "27:80-27:88",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 385,
+      "print_page": 386,
+      "start_surah": 27,
+      "start_ayah": 89,
+      "end_surah": 28,
+      "end_ayah": 5,
+      "ayah_range": "27:89-28:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 386,
+      "print_page": 387,
+      "start_surah": 28,
+      "start_ayah": 6,
+      "end_surah": 28,
+      "end_ayah": 13,
+      "ayah_range": "28:6-28:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 387,
+      "print_page": 388,
+      "start_surah": 28,
+      "start_ayah": 14,
+      "end_surah": 28,
+      "end_ayah": 20,
+      "ayah_range": "28:14-28:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 388,
+      "print_page": 389,
+      "start_surah": 28,
+      "start_ayah": 21,
+      "end_surah": 28,
+      "end_ayah": 28,
+      "ayah_range": "28:21-28:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 389,
+      "print_page": 390,
+      "start_surah": 28,
+      "start_ayah": 29,
+      "end_surah": 28,
+      "end_ayah": 35,
+      "ayah_range": "28:29-28:35",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 390,
+      "print_page": 391,
+      "start_surah": 28,
+      "start_ayah": 36,
+      "end_surah": 28,
+      "end_ayah": 43,
+      "ayah_range": "28:36-28:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 391,
+      "print_page": 392,
+      "start_surah": 28,
+      "start_ayah": 44,
+      "end_surah": 28,
+      "end_ayah": 50,
+      "ayah_range": "28:44-28:50",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 392,
+      "print_page": 393,
+      "start_surah": 28,
+      "start_ayah": 51,
+      "end_surah": 28,
+      "end_ayah": 59,
+      "ayah_range": "28:51-28:59",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 393,
+      "print_page": 394,
+      "start_surah": 28,
+      "start_ayah": 60,
+      "end_surah": 28,
+      "end_ayah": 70,
+      "ayah_range": "28:60-28:70",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 394,
+      "print_page": 395,
+      "start_surah": 28,
+      "start_ayah": 71,
+      "end_surah": 28,
+      "end_ayah": 77,
+      "ayah_range": "28:71-28:77",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 395,
+      "print_page": 396,
+      "start_surah": 28,
+      "start_ayah": 78,
+      "end_surah": 28,
+      "end_ayah": 84,
+      "ayah_range": "28:78-28:84",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 396,
+      "print_page": 397,
+      "start_surah": 28,
+      "start_ayah": 85,
+      "end_surah": 29,
+      "end_ayah": 5,
+      "ayah_range": "28:85-29:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 397,
+      "print_page": 398,
+      "start_surah": 29,
+      "start_ayah": 6,
+      "end_surah": 29,
+      "end_ayah": 13,
+      "ayah_range": "29:6-29:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 398,
+      "print_page": 399,
+      "start_surah": 29,
+      "start_ayah": 14,
+      "end_surah": 29,
+      "end_ayah": 21,
+      "ayah_range": "29:14-29:21",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 399,
+      "print_page": 400,
+      "start_surah": 29,
+      "start_ayah": 22,
+      "end_surah": 29,
+      "end_ayah": 28,
+      "ayah_range": "29:22-29:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 400,
+      "print_page": 401,
+      "start_surah": 29,
+      "start_ayah": 29,
+      "end_surah": 29,
+      "end_ayah": 36,
+      "ayah_range": "29:29-29:36",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 401,
+      "print_page": 402,
+      "start_surah": 29,
+      "start_ayah": 37,
+      "end_surah": 29,
+      "end_ayah": 44,
+      "ayah_range": "29:37-29:44",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 402,
+      "print_page": 403,
+      "start_surah": 29,
+      "start_ayah": 45,
+      "end_surah": 29,
+      "end_ayah": 52,
+      "ayah_range": "29:45-29:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 403,
+      "print_page": 404,
+      "start_surah": 29,
+      "start_ayah": 53,
+      "end_surah": 29,
+      "end_ayah": 63,
+      "ayah_range": "29:53-29:63",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 404,
+      "print_page": 405,
+      "start_surah": 29,
+      "start_ayah": 64,
+      "end_surah": 30,
+      "end_ayah": 5,
+      "ayah_range": "29:64-30:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 405,
+      "print_page": 406,
+      "start_surah": 30,
+      "start_ayah": 6,
+      "end_surah": 30,
+      "end_ayah": 15,
+      "ayah_range": "30:6-30:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 406,
+      "print_page": 407,
+      "start_surah": 30,
+      "start_ayah": 16,
+      "end_surah": 30,
+      "end_ayah": 24,
+      "ayah_range": "30:16-30:24",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 407,
+      "print_page": 408,
+      "start_surah": 30,
+      "start_ayah": 25,
+      "end_surah": 30,
+      "end_ayah": 32,
+      "ayah_range": "30:25-30:32",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 408,
+      "print_page": 409,
+      "start_surah": 30,
+      "start_ayah": 33,
+      "end_surah": 30,
+      "end_ayah": 41,
+      "ayah_range": "30:33-30:41",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 409,
+      "print_page": 410,
+      "start_surah": 30,
+      "start_ayah": 42,
+      "end_surah": 30,
+      "end_ayah": 49,
+      "ayah_range": "30:42-30:49",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 410,
+      "print_page": 411,
+      "start_surah": 30,
+      "start_ayah": 50,
+      "end_surah": 30,
+      "end_ayah": 58,
+      "ayah_range": "30:50-30:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 411,
+      "print_page": 412,
+      "start_surah": 30,
+      "start_ayah": 59,
+      "end_surah": 31,
+      "end_ayah": 10,
+      "ayah_range": "30:59-31:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 412,
+      "print_page": 413,
+      "start_surah": 31,
+      "start_ayah": 11,
+      "end_surah": 31,
+      "end_ayah": 18,
+      "ayah_range": "31:11-31:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 413,
+      "print_page": 414,
+      "start_surah": 31,
+      "start_ayah": 19,
+      "end_surah": 31,
+      "end_ayah": 27,
+      "ayah_range": "31:19-31:27",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 414,
+      "print_page": 415,
+      "start_surah": 31,
+      "start_ayah": 28,
+      "end_surah": 31,
+      "end_ayah": 34,
+      "ayah_range": "31:28-31:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 415,
+      "print_page": 416,
+      "start_surah": 32,
+      "start_ayah": 1,
+      "end_surah": 32,
+      "end_ayah": 10,
+      "ayah_range": "32:1-32:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 416,
+      "print_page": 417,
+      "start_surah": 24,
+      "start_ayah": 54,
+      "end_surah": 24,
+      "end_ayah": 58,
+      "ayah_range": "24:54-24:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 417,
+      "print_page": 418,
+      "start_surah": 32,
+      "start_ayah": 21,
+      "end_surah": 32,
+      "end_ayah": 30,
+      "ayah_range": "32:21-32:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 418,
+      "print_page": 419,
+      "start_surah": 33,
+      "start_ayah": 1,
+      "end_surah": 33,
+      "end_ayah": 6,
+      "ayah_range": "33:1-33:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 419,
+      "print_page": 420,
+      "start_surah": 33,
+      "start_ayah": 7,
+      "end_surah": 33,
+      "end_ayah": 15,
+      "ayah_range": "33:7-33:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 420,
+      "print_page": 421,
+      "start_surah": 33,
+      "start_ayah": 16,
+      "end_surah": 33,
+      "end_ayah": 22,
+      "ayah_range": "33:16-33:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 421,
+      "print_page": 422,
+      "start_surah": 33,
+      "start_ayah": 23,
+      "end_surah": 33,
+      "end_ayah": 30,
+      "ayah_range": "33:23-33:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 422,
+      "print_page": 423,
+      "start_surah": 33,
+      "start_ayah": 31,
+      "end_surah": 33,
+      "end_ayah": 35,
+      "ayah_range": "33:31-33:35",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 423,
+      "print_page": 424,
+      "start_surah": 24,
+      "start_ayah": 54,
+      "end_surah": 24,
+      "end_ayah": 58,
+      "ayah_range": "24:54-24:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 424,
+      "print_page": 425,
+      "start_surah": 33,
+      "start_ayah": 44,
+      "end_surah": 33,
+      "end_ayah": 50,
+      "ayah_range": "33:44-33:50",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 425,
+      "print_page": 426,
+      "start_surah": 33,
+      "start_ayah": 51,
+      "end_surah": 33,
+      "end_ayah": 54,
+      "ayah_range": "33:51-33:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 426,
+      "print_page": 427,
+      "start_surah": 33,
+      "start_ayah": 55,
+      "end_surah": 33,
+      "end_ayah": 62,
+      "ayah_range": "33:55-33:62",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 427,
+      "print_page": 428,
+      "start_surah": 33,
+      "start_ayah": 63,
+      "end_surah": 33,
+      "end_ayah": 73,
+      "ayah_range": "33:63-33:73",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 428,
+      "print_page": 429,
+      "start_surah": 34,
+      "start_ayah": 1,
+      "end_surah": 34,
+      "end_ayah": 7,
+      "ayah_range": "34:1-34:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 429,
+      "print_page": 430,
+      "start_surah": 34,
+      "start_ayah": 8,
+      "end_surah": 34,
+      "end_ayah": 14,
+      "ayah_range": "34:8-34:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 430,
+      "print_page": 431,
+      "start_surah": 34,
+      "start_ayah": 15,
+      "end_surah": 34,
+      "end_ayah": 22,
+      "ayah_range": "34:15-34:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 431,
+      "print_page": 432,
+      "start_surah": 34,
+      "start_ayah": 23,
+      "end_surah": 34,
+      "end_ayah": 32,
+      "ayah_range": "34:23-34:32",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 432,
+      "print_page": 433,
+      "start_surah": 34,
+      "start_ayah": 33,
+      "end_surah": 34,
+      "end_ayah": 40,
+      "ayah_range": "34:33-34:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 433,
+      "print_page": 434,
+      "start_surah": 34,
+      "start_ayah": 41,
+      "end_surah": 34,
+      "end_ayah": 48,
+      "ayah_range": "34:41-34:48",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 434,
+      "print_page": 435,
+      "start_surah": 34,
+      "start_ayah": 49,
+      "end_surah": 35,
+      "end_ayah": 3,
+      "ayah_range": "34:49-35:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 435,
+      "print_page": 436,
+      "start_surah": 35,
+      "start_ayah": 4,
+      "end_surah": 35,
+      "end_ayah": 11,
+      "ayah_range": "35:4-35:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 436,
+      "print_page": 437,
+      "start_surah": 35,
+      "start_ayah": 12,
+      "end_surah": 35,
+      "end_ayah": 18,
+      "ayah_range": "35:12-35:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 437,
+      "print_page": 438,
+      "start_surah": 35,
+      "start_ayah": 19,
+      "end_surah": 35,
+      "end_ayah": 29,
+      "ayah_range": "35:19-35:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 438,
+      "print_page": 439,
+      "start_surah": 35,
+      "start_ayah": 30,
+      "end_surah": 35,
+      "end_ayah": 37,
+      "ayah_range": "35:30-35:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 439,
+      "print_page": 440,
+      "start_surah": 35,
+      "start_ayah": 38,
+      "end_surah": 35,
+      "end_ayah": 43,
+      "ayah_range": "35:38-35:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 440,
+      "print_page": 441,
+      "start_surah": 35,
+      "start_ayah": 44,
+      "end_surah": 36,
+      "end_ayah": 9,
+      "ayah_range": "35:44-36:9",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 441,
+      "print_page": 442,
+      "start_surah": 36,
+      "start_ayah": 10,
+      "end_surah": 36,
+      "end_ayah": 21,
+      "ayah_range": "36:10-36:21",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 442,
+      "print_page": 443,
+      "start_surah": 36,
+      "start_ayah": 22,
+      "end_surah": 36,
+      "end_ayah": 37,
+      "ayah_range": "36:22-36:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 443,
+      "print_page": 444,
+      "start_surah": 36,
+      "start_ayah": 38,
+      "end_surah": 36,
+      "end_ayah": 52,
+      "ayah_range": "36:38-36:52",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 444,
+      "print_page": 445,
+      "start_surah": 36,
+      "start_ayah": 53,
+      "end_surah": 36,
+      "end_ayah": 70,
+      "ayah_range": "36:53-36:70",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 445,
+      "print_page": 446,
+      "start_surah": 36,
+      "start_ayah": 71,
+      "end_surah": 37,
+      "end_ayah": 3,
+      "ayah_range": "36:71-37:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 446,
+      "print_page": 447,
+      "start_surah": 37,
+      "start_ayah": 4,
+      "end_surah": 37,
+      "end_ayah": 29,
+      "ayah_range": "37:4-37:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 447,
+      "print_page": 448,
+      "start_surah": 37,
+      "start_ayah": 30,
+      "end_surah": 37,
+      "end_ayah": 56,
+      "ayah_range": "37:30-37:56",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 448,
+      "print_page": 449,
+      "start_surah": 37,
+      "start_ayah": 57,
+      "end_surah": 37,
+      "end_ayah": 82,
+      "ayah_range": "37:57-37:82",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 449,
+      "print_page": 450,
+      "start_surah": 37,
+      "start_ayah": 83,
+      "end_surah": 37,
+      "end_ayah": 107,
+      "ayah_range": "37:83-37:107",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 450,
+      "print_page": 451,
+      "start_surah": 37,
+      "start_ayah": 108,
+      "end_surah": 37,
+      "end_ayah": 133,
+      "ayah_range": "37:108-37:133",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 451,
+      "print_page": 452,
+      "start_surah": 37,
+      "start_ayah": 134,
+      "end_surah": 37,
+      "end_ayah": 160,
+      "ayah_range": "37:134-37:160",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 452,
+      "print_page": 453,
+      "start_surah": 37,
+      "start_ayah": 161,
+      "end_surah": 38,
+      "end_ayah": 3,
+      "ayah_range": "37:161-38:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 453,
+      "print_page": 454,
+      "start_surah": 38,
+      "start_ayah": 4,
+      "end_surah": 38,
+      "end_ayah": 18,
+      "ayah_range": "38:4-38:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 454,
+      "print_page": 455,
+      "start_surah": 38,
+      "start_ayah": 19,
+      "end_surah": 38,
+      "end_ayah": 27,
+      "ayah_range": "38:19-38:27",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 455,
+      "print_page": 456,
+      "start_surah": 38,
+      "start_ayah": 28,
+      "end_surah": 38,
+      "end_ayah": 43,
+      "ayah_range": "38:28-38:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 456,
+      "print_page": 457,
+      "start_surah": 38,
+      "start_ayah": 44,
+      "end_surah": 38,
+      "end_ayah": 62,
+      "ayah_range": "38:44-38:62",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 457,
+      "print_page": 458,
+      "start_surah": 38,
+      "start_ayah": 63,
+      "end_surah": 38,
+      "end_ayah": 82,
+      "ayah_range": "38:63-38:82",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 458,
+      "print_page": 459,
+      "start_surah": 38,
+      "start_ayah": 83,
+      "end_surah": 39,
+      "end_ayah": 5,
+      "ayah_range": "38:83-39:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 459,
+      "print_page": 460,
+      "start_surah": 39,
+      "start_ayah": 6,
+      "end_surah": 39,
+      "end_ayah": 10,
+      "ayah_range": "39:6-39:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 460,
+      "print_page": 461,
+      "start_surah": 39,
+      "start_ayah": 11,
+      "end_surah": 39,
+      "end_ayah": 21,
+      "ayah_range": "39:11-39:21",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 461,
+      "print_page": 462,
+      "start_surah": 24,
+      "start_ayah": 54,
+      "end_surah": 24,
+      "end_ayah": 58,
+      "ayah_range": "24:54-24:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 462,
+      "print_page": 463,
+      "start_surah": 39,
+      "start_ayah": 32,
+      "end_surah": 39,
+      "end_ayah": 40,
+      "ayah_range": "39:32-39:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 463,
+      "print_page": 464,
+      "start_surah": 39,
+      "start_ayah": 41,
+      "end_surah": 39,
+      "end_ayah": 47,
+      "ayah_range": "39:41-39:47",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 464,
+      "print_page": 465,
+      "start_surah": 39,
+      "start_ayah": 48,
+      "end_surah": 39,
+      "end_ayah": 56,
+      "ayah_range": "39:48-39:56",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 465,
+      "print_page": 466,
+      "start_surah": 39,
+      "start_ayah": 57,
+      "end_surah": 39,
+      "end_ayah": 67,
+      "ayah_range": "39:57-39:67",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 466,
+      "print_page": 467,
+      "start_surah": 39,
+      "start_ayah": 68,
+      "end_surah": 39,
+      "end_ayah": 74,
+      "ayah_range": "39:68-39:74",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 467,
+      "print_page": 468,
+      "start_surah": 39,
+      "start_ayah": 75,
+      "end_surah": 40,
+      "end_ayah": 7,
+      "ayah_range": "39:75-40:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 468,
+      "print_page": 469,
+      "start_surah": 40,
+      "start_ayah": 8,
+      "end_surah": 40,
+      "end_ayah": 16,
+      "ayah_range": "40:8-40:16",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 469,
+      "print_page": 470,
+      "start_surah": 40,
+      "start_ayah": 17,
+      "end_surah": 40,
+      "end_ayah": 25,
+      "ayah_range": "40:17-40:25",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 470,
+      "print_page": 471,
+      "start_surah": 40,
+      "start_ayah": 26,
+      "end_surah": 40,
+      "end_ayah": 32,
+      "ayah_range": "40:26-40:32",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 471,
+      "print_page": 472,
+      "start_surah": 40,
+      "start_ayah": 33,
+      "end_surah": 40,
+      "end_ayah": 40,
+      "ayah_range": "40:33-40:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 472,
+      "print_page": 473,
+      "start_surah": 40,
+      "start_ayah": 41,
+      "end_surah": 40,
+      "end_ayah": 49,
+      "ayah_range": "40:41-40:49",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 473,
+      "print_page": 474,
+      "start_surah": 40,
+      "start_ayah": 50,
+      "end_surah": 40,
+      "end_ayah": 58,
+      "ayah_range": "40:50-40:58",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 474,
+      "print_page": 475,
+      "start_surah": 40,
+      "start_ayah": 59,
+      "end_surah": 40,
+      "end_ayah": 66,
+      "ayah_range": "40:59-40:66",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 475,
+      "print_page": 476,
+      "start_surah": 40,
+      "start_ayah": 67,
+      "end_surah": 40,
+      "end_ayah": 77,
+      "ayah_range": "40:67-40:77",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 476,
+      "print_page": 477,
+      "start_surah": 40,
+      "start_ayah": 78,
+      "end_surah": 40,
+      "end_ayah": 85,
+      "ayah_range": "40:78-40:85",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 477,
+      "print_page": 478,
+      "start_surah": 41,
+      "start_ayah": 1,
+      "end_surah": 41,
+      "end_ayah": 11,
+      "ayah_range": "41:1-41:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 478,
+      "print_page": 479,
+      "start_surah": 41,
+      "start_ayah": 12,
+      "end_surah": 41,
+      "end_ayah": 20,
+      "ayah_range": "41:12-41:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 479,
+      "print_page": 480,
+      "start_surah": 41,
+      "start_ayah": 21,
+      "end_surah": 41,
+      "end_ayah": 28,
+      "ayah_range": "41:21-41:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 480,
+      "print_page": 481,
+      "start_surah": 41,
+      "start_ayah": 29,
+      "end_surah": 41,
+      "end_ayah": 38,
+      "ayah_range": "41:29-41:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 481,
+      "print_page": 482,
+      "start_surah": 41,
+      "start_ayah": 39,
+      "end_surah": 41,
+      "end_ayah": 46,
+      "ayah_range": "41:39-41:46",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 482,
+      "print_page": 483,
+      "start_surah": 41,
+      "start_ayah": 47,
+      "end_surah": 41,
+      "end_ayah": 54,
+      "ayah_range": "41:47-41:54",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 483,
+      "print_page": 484,
+      "start_surah": 42,
+      "start_ayah": 1,
+      "end_surah": 42,
+      "end_ayah": 10,
+      "ayah_range": "42:1-42:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 484,
+      "print_page": 485,
+      "start_surah": 42,
+      "start_ayah": 11,
+      "end_surah": 42,
+      "end_ayah": 15,
+      "ayah_range": "42:11-42:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 485,
+      "print_page": 486,
+      "start_surah": 42,
+      "start_ayah": 16,
+      "end_surah": 42,
+      "end_ayah": 22,
+      "ayah_range": "42:16-42:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 486,
+      "print_page": 487,
+      "start_surah": 42,
+      "start_ayah": 23,
+      "end_surah": 42,
+      "end_ayah": 31,
+      "ayah_range": "42:23-42:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 487,
+      "print_page": 488,
+      "start_surah": 42,
+      "start_ayah": 32,
+      "end_surah": 42,
+      "end_ayah": 43,
+      "ayah_range": "42:32-42:43",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 488,
+      "print_page": 489,
+      "start_surah": 42,
+      "start_ayah": 44,
+      "end_surah": 42,
+      "end_ayah": 51,
+      "ayah_range": "42:44-42:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 489,
+      "print_page": 490,
+      "start_surah": 42,
+      "start_ayah": 52,
+      "end_surah": 43,
+      "end_ayah": 11,
+      "ayah_range": "42:52-43:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 490,
+      "print_page": 491,
+      "start_surah": 43,
+      "start_ayah": 12,
+      "end_surah": 43,
+      "end_ayah": 23,
+      "ayah_range": "43:12-43:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 491,
+      "print_page": 492,
+      "start_surah": 43,
+      "start_ayah": 24,
+      "end_surah": 43,
+      "end_ayah": 35,
+      "ayah_range": "43:24-43:35",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 492,
+      "print_page": 493,
+      "start_surah": 43,
+      "start_ayah": 36,
+      "end_surah": 43,
+      "end_ayah": 49,
+      "ayah_range": "43:36-43:49",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 493,
+      "print_page": 494,
+      "start_surah": 43,
+      "start_ayah": 50,
+      "end_surah": 43,
+      "end_ayah": 63,
+      "ayah_range": "43:50-43:63",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 494,
+      "print_page": 495,
+      "start_surah": 43,
+      "start_ayah": 64,
+      "end_surah": 43,
+      "end_ayah": 79,
+      "ayah_range": "43:64-43:79",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 495,
+      "print_page": 496,
+      "start_surah": 43,
+      "start_ayah": 80,
+      "end_surah": 44,
+      "end_ayah": 4,
+      "ayah_range": "43:80-44:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 496,
+      "print_page": 497,
+      "start_surah": 44,
+      "start_ayah": 5,
+      "end_surah": 44,
+      "end_ayah": 26,
+      "ayah_range": "44:5-44:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 497,
+      "print_page": 498,
+      "start_surah": 44,
+      "start_ayah": 27,
+      "end_surah": 44,
+      "end_ayah": 48,
+      "ayah_range": "44:27-44:48",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 498,
+      "print_page": 499,
+      "start_surah": 44,
+      "start_ayah": 49,
+      "end_surah": 45,
+      "end_ayah": 6,
+      "ayah_range": "44:49-45:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 499,
+      "print_page": 500,
+      "start_surah": 45,
+      "start_ayah": 7,
+      "end_surah": 45,
+      "end_ayah": 17,
+      "ayah_range": "45:7-45:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 500,
+      "print_page": 501,
+      "start_surah": 45,
+      "start_ayah": 18,
+      "end_surah": 45,
+      "end_ayah": 26,
+      "ayah_range": "45:18-45:26",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 501,
+      "print_page": 502,
+      "start_surah": 45,
+      "start_ayah": 27,
+      "end_surah": 45,
+      "end_ayah": 37,
+      "ayah_range": "45:27-45:37",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 502,
+      "print_page": 503,
+      "start_surah": 46,
+      "start_ayah": 1,
+      "end_surah": 46,
+      "end_ayah": 8,
+      "ayah_range": "46:1-46:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 503,
+      "print_page": 504,
+      "start_surah": 46,
+      "start_ayah": 9,
+      "end_surah": 46,
+      "end_ayah": 15,
+      "ayah_range": "46:9-46:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 504,
+      "print_page": 505,
+      "start_surah": 46,
+      "start_ayah": 16,
+      "end_surah": 46,
+      "end_ayah": 22,
+      "ayah_range": "46:16-46:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 505,
+      "print_page": 506,
+      "start_surah": 46,
+      "start_ayah": 23,
+      "end_surah": 46,
+      "end_ayah": 29,
+      "ayah_range": "46:23-46:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 506,
+      "print_page": 507,
+      "start_surah": 46,
+      "start_ayah": 30,
+      "end_surah": 47,
+      "end_ayah": 1,
+      "ayah_range": "46:30-47:1",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 507,
+      "print_page": 508,
+      "start_surah": 47,
+      "start_ayah": 2,
+      "end_surah": 47,
+      "end_ayah": 11,
+      "ayah_range": "47:2-47:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 508,
+      "print_page": 509,
+      "start_surah": 47,
+      "start_ayah": 12,
+      "end_surah": 47,
+      "end_ayah": 18,
+      "ayah_range": "47:12-47:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 509,
+      "print_page": 510,
+      "start_surah": 47,
+      "start_ayah": 19,
+      "end_surah": 47,
+      "end_ayah": 29,
+      "ayah_range": "47:19-47:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 510,
+      "print_page": 511,
+      "start_surah": 47,
+      "start_ayah": 30,
+      "end_surah": 47,
+      "end_ayah": 38,
+      "ayah_range": "47:30-47:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 511,
+      "print_page": 512,
+      "start_surah": 48,
+      "start_ayah": 1,
+      "end_surah": 48,
+      "end_ayah": 9,
+      "ayah_range": "48:1-48:9",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 512,
+      "print_page": 513,
+      "start_surah": 48,
+      "start_ayah": 10,
+      "end_surah": 48,
+      "end_ayah": 15,
+      "ayah_range": "48:10-48:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 513,
+      "print_page": 514,
+      "start_surah": 48,
+      "start_ayah": 16,
+      "end_surah": 48,
+      "end_ayah": 23,
+      "ayah_range": "48:16-48:23",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 514,
+      "print_page": 515,
+      "start_surah": 48,
+      "start_ayah": 24,
+      "end_surah": 48,
+      "end_ayah": 28,
+      "ayah_range": "48:24-48:28",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 515,
+      "print_page": 516,
+      "start_surah": 48,
+      "start_ayah": 29,
+      "end_surah": 49,
+      "end_ayah": 4,
+      "ayah_range": "48:29-49:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 516,
+      "print_page": 517,
+      "start_surah": 49,
+      "start_ayah": 5,
+      "end_surah": 49,
+      "end_ayah": 11,
+      "ayah_range": "49:5-49:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 517,
+      "print_page": 518,
+      "start_surah": 49,
+      "start_ayah": 12,
+      "end_surah": 49,
+      "end_ayah": 18,
+      "ayah_range": "49:12-49:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 518,
+      "print_page": 519,
+      "start_surah": 50,
+      "start_ayah": 1,
+      "end_surah": 50,
+      "end_ayah": 15,
+      "ayah_range": "50:1-50:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 519,
+      "print_page": 520,
+      "start_surah": 50,
+      "start_ayah": 16,
+      "end_surah": 50,
+      "end_ayah": 34,
+      "ayah_range": "50:16-50:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 520,
+      "print_page": 521,
+      "start_surah": 50,
+      "start_ayah": 35,
+      "end_surah": 51,
+      "end_ayah": 6,
+      "ayah_range": "50:35-51:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 521,
+      "print_page": 522,
+      "start_surah": 51,
+      "start_ayah": 7,
+      "end_surah": 51,
+      "end_ayah": 30,
+      "ayah_range": "51:7-51:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 522,
+      "print_page": 523,
+      "start_surah": 51,
+      "start_ayah": 31,
+      "end_surah": 51,
+      "end_ayah": 50,
+      "ayah_range": "51:31-51:50",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 523,
+      "print_page": 524,
+      "start_surah": 51,
+      "start_ayah": 51,
+      "end_surah": 52,
+      "end_ayah": 14,
+      "ayah_range": "51:51-52:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 524,
+      "print_page": 525,
+      "start_surah": 52,
+      "start_ayah": 15,
+      "end_surah": 52,
+      "end_ayah": 31,
+      "ayah_range": "52:15-52:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 525,
+      "print_page": 526,
+      "start_surah": 52,
+      "start_ayah": 32,
+      "end_surah": 52,
+      "end_ayah": 49,
+      "ayah_range": "52:32-52:49",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 526,
+      "print_page": 527,
+      "start_surah": 53,
+      "start_ayah": 1,
+      "end_surah": 53,
+      "end_ayah": 25,
+      "ayah_range": "53:1-53:25",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 527,
+      "print_page": 528,
+      "start_surah": 53,
+      "start_ayah": 26,
+      "end_surah": 53,
+      "end_ayah": 39,
+      "ayah_range": "53:26-53:39",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 528,
+      "print_page": 529,
+      "start_surah": 53,
+      "start_ayah": 40,
+      "end_surah": 54,
+      "end_ayah": 3,
+      "ayah_range": "53:40-54:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 529,
+      "print_page": 530,
+      "start_surah": 54,
+      "start_ayah": 4,
+      "end_surah": 54,
+      "end_ayah": 24,
+      "ayah_range": "54:4-54:24",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 530,
+      "print_page": 531,
+      "start_surah": 54,
+      "start_ayah": 25,
+      "end_surah": 54,
+      "end_ayah": 44,
+      "ayah_range": "54:25-54:44",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 531,
+      "print_page": 532,
+      "start_surah": 54,
+      "start_ayah": 45,
+      "end_surah": 55,
+      "end_ayah": 13,
+      "ayah_range": "54:45-55:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 532,
+      "print_page": 533,
+      "start_surah": 55,
+      "start_ayah": 14,
+      "end_surah": 55,
+      "end_ayah": 38,
+      "ayah_range": "55:14-55:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 533,
+      "print_page": 534,
+      "start_surah": 55,
+      "start_ayah": 39,
+      "end_surah": 55,
+      "end_ayah": 66,
+      "ayah_range": "55:39-55:66",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 534,
+      "print_page": 535,
+      "start_surah": 55,
+      "start_ayah": 67,
+      "end_surah": 56,
+      "end_ayah": 16,
+      "ayah_range": "55:67-56:16",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 535,
+      "print_page": 536,
+      "start_surah": 56,
+      "start_ayah": 17,
+      "end_surah": 56,
+      "end_ayah": 51,
+      "ayah_range": "56:17-56:51",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 536,
+      "print_page": 537,
+      "start_surah": 56,
+      "start_ayah": 52,
+      "end_surah": 56,
+      "end_ayah": 76,
+      "ayah_range": "56:52-56:76",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 537,
+      "print_page": 538,
+      "start_surah": 56,
+      "start_ayah": 77,
+      "end_surah": 57,
+      "end_ayah": 3,
+      "ayah_range": "56:77-57:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 538,
+      "print_page": 539,
+      "start_surah": 57,
+      "start_ayah": 4,
+      "end_surah": 57,
+      "end_ayah": 10,
+      "ayah_range": "57:4-57:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 539,
+      "print_page": 540,
+      "start_surah": 57,
+      "start_ayah": 11,
+      "end_surah": 57,
+      "end_ayah": 17,
+      "ayah_range": "57:11-57:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 540,
+      "print_page": 541,
+      "start_surah": 57,
+      "start_ayah": 18,
+      "end_surah": 57,
+      "end_ayah": 24,
+      "ayah_range": "57:18-57:24",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 541,
+      "print_page": 542,
+      "start_surah": 57,
+      "start_ayah": 25,
+      "end_surah": 57,
+      "end_ayah": 29,
+      "ayah_range": "57:25-57:29",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 542,
+      "print_page": 543,
+      "start_surah": 58,
+      "start_ayah": 1,
+      "end_surah": 58,
+      "end_ayah": 6,
+      "ayah_range": "58:1-58:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 543,
+      "print_page": 544,
+      "start_surah": 58,
+      "start_ayah": 7,
+      "end_surah": 58,
+      "end_ayah": 11,
+      "ayah_range": "58:7-58:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 544,
+      "print_page": 545,
+      "start_surah": 58,
+      "start_ayah": 12,
+      "end_surah": 58,
+      "end_ayah": 20,
+      "ayah_range": "58:12-58:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 545,
+      "print_page": 546,
+      "start_surah": 58,
+      "start_ayah": 21,
+      "end_surah": 59,
+      "end_ayah": 3,
+      "ayah_range": "58:21-59:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 546,
+      "print_page": 547,
+      "start_surah": 59,
+      "start_ayah": 4,
+      "end_surah": 59,
+      "end_ayah": 9,
+      "ayah_range": "59:4-59:9",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 547,
+      "print_page": 548,
+      "start_surah": 59,
+      "start_ayah": 10,
+      "end_surah": 59,
+      "end_ayah": 16,
+      "ayah_range": "59:10-59:16",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 548,
+      "print_page": 549,
+      "start_surah": 59,
+      "start_ayah": 17,
+      "end_surah": 59,
+      "end_ayah": 24,
+      "ayah_range": "59:17-59:24",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 549,
+      "print_page": 550,
+      "start_surah": 60,
+      "start_ayah": 1,
+      "end_surah": 60,
+      "end_ayah": 4,
+      "ayah_range": "60:1-60:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 550,
+      "print_page": 551,
+      "start_surah": 60,
+      "start_ayah": 5,
+      "end_surah": 60,
+      "end_ayah": 10,
+      "ayah_range": "60:5-60:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 551,
+      "print_page": 552,
+      "start_surah": 60,
+      "start_ayah": 11,
+      "end_surah": 61,
+      "end_ayah": 4,
+      "ayah_range": "60:11-61:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 552,
+      "print_page": 553,
+      "start_surah": 61,
+      "start_ayah": 5,
+      "end_surah": 61,
+      "end_ayah": 13,
+      "ayah_range": "61:5-61:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 553,
+      "print_page": 554,
+      "start_surah": 61,
+      "start_ayah": 14,
+      "end_surah": 62,
+      "end_ayah": 6,
+      "ayah_range": "61:14-62:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 554,
+      "print_page": 555,
+      "start_surah": 62,
+      "start_ayah": 7,
+      "end_surah": 63,
+      "end_ayah": 3,
+      "ayah_range": "62:7-63:3",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 555,
+      "print_page": 556,
+      "start_surah": 63,
+      "start_ayah": 4,
+      "end_surah": 63,
+      "end_ayah": 11,
+      "ayah_range": "63:4-63:11",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 556,
+      "print_page": 557,
+      "start_surah": 64,
+      "start_ayah": 1,
+      "end_surah": 64,
+      "end_ayah": 8,
+      "ayah_range": "64:1-64:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 557,
+      "print_page": 558,
+      "start_surah": 64,
+      "start_ayah": 9,
+      "end_surah": 64,
+      "end_ayah": 18,
+      "ayah_range": "64:9-64:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 558,
+      "print_page": 559,
+      "start_surah": 65,
+      "start_ayah": 1,
+      "end_surah": 65,
+      "end_ayah": 5,
+      "ayah_range": "65:1-65:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 559,
+      "print_page": 560,
+      "start_surah": 65,
+      "start_ayah": 6,
+      "end_surah": 65,
+      "end_ayah": 12,
+      "ayah_range": "65:6-65:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 560,
+      "print_page": 561,
+      "start_surah": 66,
+      "start_ayah": 1,
+      "end_surah": 66,
+      "end_ayah": 6,
+      "ayah_range": "66:1-66:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 561,
+      "print_page": 562,
+      "start_surah": 66,
+      "start_ayah": 7,
+      "end_surah": 66,
+      "end_ayah": 12,
+      "ayah_range": "66:7-66:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 562,
+      "print_page": 563,
+      "start_surah": 67,
+      "start_ayah": 1,
+      "end_surah": 67,
+      "end_ayah": 10,
+      "ayah_range": "67:1-67:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 563,
+      "print_page": 564,
+      "start_surah": 67,
+      "start_ayah": 11,
+      "end_surah": 67,
+      "end_ayah": 22,
+      "ayah_range": "67:11-67:22",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 564,
+      "print_page": 565,
+      "start_surah": 67,
+      "start_ayah": 23,
+      "end_surah": 68,
+      "end_ayah": 6,
+      "ayah_range": "67:23-68:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 565,
+      "print_page": 566,
+      "start_surah": 68,
+      "start_ayah": 7,
+      "end_surah": 68,
+      "end_ayah": 31,
+      "ayah_range": "68:7-68:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 566,
+      "print_page": 567,
+      "start_surah": 68,
+      "start_ayah": 32,
+      "end_surah": 68,
+      "end_ayah": 48,
+      "ayah_range": "68:32-68:48",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 567,
+      "print_page": 568,
+      "start_surah": 68,
+      "start_ayah": 49,
+      "end_surah": 69,
+      "end_ayah": 12,
+      "ayah_range": "68:49-69:12",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 568,
+      "print_page": 569,
+      "start_surah": 69,
+      "start_ayah": 13,
+      "end_surah": 69,
+      "end_ayah": 34,
+      "ayah_range": "69:13-69:34",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 569,
+      "print_page": 570,
+      "start_surah": 69,
+      "start_ayah": 35,
+      "end_surah": 70,
+      "end_ayah": 4,
+      "ayah_range": "69:35-70:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 570,
+      "print_page": 571,
+      "start_surah": 70,
+      "start_ayah": 5,
+      "end_surah": 70,
+      "end_ayah": 31,
+      "ayah_range": "70:5-70:31",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 571,
+      "print_page": 572,
+      "start_surah": 70,
+      "start_ayah": 32,
+      "end_surah": 71,
+      "end_ayah": 2,
+      "ayah_range": "70:32-71:2",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 572,
+      "print_page": 573,
+      "start_surah": 71,
+      "start_ayah": 3,
+      "end_surah": 71,
+      "end_ayah": 18,
+      "ayah_range": "71:3-71:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 573,
+      "print_page": 574,
+      "start_surah": 71,
+      "start_ayah": 19,
+      "end_surah": 72,
+      "end_ayah": 1,
+      "ayah_range": "71:19-72:1",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 574,
+      "print_page": 575,
+      "start_surah": 72,
+      "start_ayah": 2,
+      "end_surah": 72,
+      "end_ayah": 14,
+      "ayah_range": "72:2-72:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 575,
+      "print_page": 576,
+      "start_surah": 72,
+      "start_ayah": 15,
+      "end_surah": 72,
+      "end_ayah": 27,
+      "ayah_range": "72:15-72:27",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 576,
+      "print_page": 577,
+      "start_surah": 72,
+      "start_ayah": 28,
+      "end_surah": 73,
+      "end_ayah": 15,
+      "ayah_range": "72:28-73:15",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 577,
+      "print_page": 578,
+      "start_surah": 73,
+      "start_ayah": 16,
+      "end_surah": 73,
+      "end_ayah": 20,
+      "ayah_range": "73:16-73:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 578,
+      "print_page": 579,
+      "start_surah": 74,
+      "start_ayah": 1,
+      "end_surah": 74,
+      "end_ayah": 30,
+      "ayah_range": "74:1-74:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 579,
+      "print_page": 580,
+      "start_surah": 74,
+      "start_ayah": 31,
+      "end_surah": 74,
+      "end_ayah": 49,
+      "ayah_range": "74:31-74:49",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 580,
+      "print_page": 581,
+      "start_surah": 74,
+      "start_ayah": 50,
+      "end_surah": 75,
+      "end_ayah": 14,
+      "ayah_range": "74:50-75:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 581,
+      "print_page": 582,
+      "start_surah": 75,
+      "start_ayah": 15,
+      "end_surah": 75,
+      "end_ayah": 40,
+      "ayah_range": "75:15-75:40",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 582,
+      "print_page": 583,
+      "start_surah": 76,
+      "start_ayah": 1,
+      "end_surah": 76,
+      "end_ayah": 14,
+      "ayah_range": "76:1-76:14",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 583,
+      "print_page": 584,
+      "start_surah": 76,
+      "start_ayah": 15,
+      "end_surah": 76,
+      "end_ayah": 30,
+      "ayah_range": "76:15-76:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 584,
+      "print_page": 585,
+      "start_surah": 76,
+      "start_ayah": 31,
+      "end_surah": 77,
+      "end_ayah": 25,
+      "ayah_range": "76:31-77:25",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 585,
+      "print_page": 586,
+      "start_surah": 77,
+      "start_ayah": 26,
+      "end_surah": 77,
+      "end_ayah": 50,
+      "ayah_range": "77:26-77:50",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 586,
+      "print_page": 587,
+      "start_surah": 78,
+      "start_ayah": 1,
+      "end_surah": 78,
+      "end_ayah": 27,
+      "ayah_range": "78:1-78:27",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 587,
+      "print_page": 588,
+      "start_surah": 78,
+      "start_ayah": 28,
+      "end_surah": 79,
+      "end_ayah": 8,
+      "ayah_range": "78:28-79:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 588,
+      "print_page": 589,
+      "start_surah": 79,
+      "start_ayah": 9,
+      "end_surah": 79,
+      "end_ayah": 38,
+      "ayah_range": "79:9-79:38",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 589,
+      "print_page": 590,
+      "start_surah": 79,
+      "start_ayah": 39,
+      "end_surah": 80,
+      "end_ayah": 20,
+      "ayah_range": "79:39-80:20",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 590,
+      "print_page": 591,
+      "start_surah": 80,
+      "start_ayah": 21,
+      "end_surah": 81,
+      "end_ayah": 7,
+      "ayah_range": "80:21-81:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 591,
+      "print_page": 592,
+      "start_surah": 81,
+      "start_ayah": 8,
+      "end_surah": 82,
+      "end_ayah": 5,
+      "ayah_range": "81:8-82:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 592,
+      "print_page": 593,
+      "start_surah": 82,
+      "start_ayah": 6,
+      "end_surah": 83,
+      "end_ayah": 10,
+      "ayah_range": "82:6-83:10",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 593,
+      "print_page": 594,
+      "start_surah": 83,
+      "start_ayah": 11,
+      "end_surah": 83,
+      "end_ayah": 33,
+      "ayah_range": "83:11-83:33",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 594,
+      "print_page": 595,
+      "start_surah": 83,
+      "start_ayah": 34,
+      "end_surah": 84,
+      "end_ayah": 21,
+      "ayah_range": "83:34-84:21",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 595,
+      "print_page": 596,
+      "start_surah": 84,
+      "start_ayah": 22,
+      "end_surah": 85,
+      "end_ayah": 13,
+      "ayah_range": "84:22-85:13",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 596,
+      "print_page": 597,
+      "start_surah": 85,
+      "start_ayah": 14,
+      "end_surah": 86,
+      "end_ayah": 17,
+      "ayah_range": "85:14-86:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 597,
+      "print_page": 598,
+      "start_surah": 87,
+      "start_ayah": 1,
+      "end_surah": 88,
+      "end_ayah": 7,
+      "ayah_range": "87:1-88:7",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 598,
+      "print_page": 599,
+      "start_surah": 88,
+      "start_ayah": 8,
+      "end_surah": 89,
+      "end_ayah": 9,
+      "ayah_range": "88:8-89:9",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 599,
+      "print_page": 600,
+      "start_surah": 89,
+      "start_ayah": 10,
+      "end_surah": 89,
+      "end_ayah": 30,
+      "ayah_range": "89:10-89:30",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 600,
+      "print_page": 601,
+      "start_surah": 90,
+      "start_ayah": 1,
+      "end_surah": 91,
+      "end_ayah": 5,
+      "ayah_range": "90:1-91:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 601,
+      "print_page": 602,
+      "start_surah": 91,
+      "start_ayah": 6,
+      "end_surah": 92,
+      "end_ayah": 18,
+      "ayah_range": "91:6-92:18",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 602,
+      "print_page": 603,
+      "start_surah": 92,
+      "start_ayah": 19,
+      "end_surah": 94,
+      "end_ayah": 8,
+      "ayah_range": "92:19-94:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 603,
+      "print_page": 604,
+      "start_surah": 95,
+      "start_ayah": 1,
+      "end_surah": 96,
+      "end_ayah": 17,
+      "ayah_range": "95:1-96:17",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 604,
+      "print_page": 605,
+      "start_surah": 96,
+      "start_ayah": 18,
+      "end_surah": 98,
+      "end_ayah": 6,
+      "ayah_range": "96:18-98:6",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 605,
+      "print_page": 606,
+      "start_surah": 98,
+      "start_ayah": 7,
+      "end_surah": 100,
+      "end_ayah": 8,
+      "ayah_range": "98:7-100:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 606,
+      "print_page": 607,
+      "start_surah": 100,
+      "start_ayah": 9,
+      "end_surah": 102,
+      "end_ayah": 8,
+      "ayah_range": "100:9-102:8",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 607,
+      "print_page": 608,
+      "start_surah": 103,
+      "start_ayah": 1,
+      "end_surah": 105,
+      "end_ayah": 5,
+      "ayah_range": "103:1-105:5",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 608,
+      "print_page": 609,
+      "start_surah": 106,
+      "start_ayah": 1,
+      "end_surah": 109,
+      "end_ayah": 2,
+      "ayah_range": "106:1-109:2",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 609,
+      "print_page": 610,
+      "start_surah": 109,
+      "start_ayah": 3,
+      "end_surah": 112,
+      "end_ayah": 4,
+      "ayah_range": "109:3-112:4",
+      "verification_status": "verified"
+    },
+    {
+      "online_page": 610,
+      "print_page": 611,
+      "start_surah": 113,
+      "start_ayah": 1,
+      "end_surah": 114,
+      "end_ayah": 6,
+      "ayah_range": "113:1-114:6",
+      "verification_status": "verified"
+    }
+  ]
+}

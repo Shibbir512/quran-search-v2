@@ -1,0 +1,220 @@
+{
+  "version": "1.0.0-sample",
+  "verified": false,
+  "is_sample": true,
+  "note": "Sample Mutashabihat dataset for testing Policy v1.0 strictly within each decade (1-10, 11-20, 21-30). Import verified Mutashabihat JSON for production.",
+  "entries": [
+    {
+      "id": "mut_d1_01",
+      "primary_surah": 2,
+      "primary_ayah": 10,
+      "juz_number": 1,
+      "decade": "1-10",
+      "page_number": 3,
+      "type": "alfaz_mutashabihat",
+      "difficulty": 2,
+      "note_bn": "ফী ক্বুলূবিহিম মারাদুন — সূরা বাকারা ১০ ও অন্যান্য তুলনা",
+      "verified": false,
+      "references": [
+        { "surah_number": 2, "ayah_number": 10, "juz_number": 1, "page_number": 3 },
+        { "surah_number": 5, "ayah_number": 52, "juz_number": 6 }
+      ]
+    },
+    {
+      "id": "mut_d1_02",
+      "primary_surah": 2,
+      "primary_ayah": 18,
+      "juz_number": 1,
+      "decade": "1-10",
+      "page_number": 4,
+      "type": "same_surah",
+      "difficulty": 3,
+      "note_bn": "সুম্মুন বুকমুন উমইউন — ২:১৮ ও ২:১৭১ (১-১০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 2, "ayah_number": 171, "juz_number": 2, "page_number": 26 }
+      ]
+    },
+    {
+      "id": "mut_d1_03",
+      "primary_surah": 2,
+      "primary_ayah": 24,
+      "juz_number": 1,
+      "decade": "1-10",
+      "page_number": 5,
+      "type": "different_surah",
+      "difficulty": 3,
+      "note_bn": "ফাত্তাকুন-নারা... — ২:২৪ ও ৩:১৩১ (১-১০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 3, "ayah_number": 131, "juz_number": 4 }
+      ]
+    },
+    {
+      "id": "mut_d1_04",
+      "primary_surah": 2,
+      "primary_ayah": 34,
+      "juz_number": 1,
+      "decade": "1-10",
+      "page_number": 6,
+      "type": "different_surah",
+      "difficulty": 4,
+      "note_bn": "ওয়া ইয কুলনা লিল-মালায়িকাতিসজুদূ লি-আদামা — ২:৩৪ ও ৭:১১ (১-১০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 7, "ayah_number": 11, "juz_number": 8 }
+      ]
+    },
+    {
+      "id": "mut_d1_05",
+      "primary_surah": 2,
+      "primary_ayah": 35,
+      "juz_number": 1,
+      "decade": "1-10",
+      "page_number": 6,
+      "type": "different_surah",
+      "difficulty": 4,
+      "note_bn": "ইয়া আদামুসকুন আনতা ওয়া যাওজুকাল জান্নাহ — ২:৩৫ ও ৭:১৯ (১-১০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 7, "ayah_number": 19, "juz_number": 8 }
+      ]
+    },
+    {
+      "id": "mut_d2_01",
+      "primary_surah": 9,
+      "primary_ayah": 96,
+      "juz_number": 11,
+      "decade": "11-20",
+      "page_number": 202,
+      "type": "same_surah",
+      "difficulty": 3,
+      "note_bn": "ইয়াহলিফূনা লাকুম... — ৯:৯৫, ৯:৯৬ ও ৯:১০৭ (১১-২০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 9, "ayah_number": 95, "juz_number": 11, "page_number": 202 },
+        { "surah_number": 9, "ayah_number": 107, "juz_number": 11, "page_number": 204 }
+      ]
+    },
+    {
+      "id": "mut_d2_02",
+      "primary_surah": 9,
+      "primary_ayah": 100,
+      "juz_number": 11,
+      "decade": "11-20",
+      "page_number": 203,
+      "type": "alfaz_mutashabihat",
+      "difficulty": 2,
+      "note_bn": "তাজরী তাহতাহাল আনহারু / মিন তাহতিহাল আনহারু — ৯:১০০ ও ১০:৯ (১১-২০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 10, "ayah_number": 9, "juz_number": 11, "page_number": 209 }
+      ]
+    },
+    {
+      "id": "mut_d2_03",
+      "primary_surah": 10,
+      "primary_ayah": 3,
+      "juz_number": 11,
+      "decade": "11-20",
+      "page_number": 208,
+      "type": "different_surah",
+      "difficulty": 4,
+      "note_bn": "খালাকাস সামাওয়াতি ওয়াল আরদা ফী সিত্তাতি আইয়াম — ১০:৩ ও ১১:৭ (১১-২০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 11, "ayah_number": 7, "juz_number": 11 }
+      ]
+    },
+    {
+      "id": "mut_d2_04",
+      "primary_surah": 10,
+      "primary_ayah": 11,
+      "juz_number": 11,
+      "decade": "11-20",
+      "page_number": 209,
+      "type": "alfaz_mutashabihat",
+      "difficulty": 3,
+      "note_bn": "ওয়া লাউ ইউআজ্জিলুল্লাহু লিন-নাসিশ শাররা — ১০:১১ ও ১৭:১১ (১১-২০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 17, "ayah_number": 11, "juz_number": 15 }
+      ]
+    },
+    {
+      "id": "mut_d3_01",
+      "primary_surah": 29,
+      "primary_ayah": 47,
+      "juz_number": 21,
+      "decade": "21-30",
+      "page_number": 402,
+      "type": "same_surah",
+      "difficulty": 4,
+      "note_bn": "ওয়া মা ইয়াজহাদু বি-আয়াতিনা ইল্লাল কাফিরূন / আয-যালিমূন — ২৯:৪৭ ও ২৯:৪৯ (২১-৩০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 29, "ayah_number": 49, "juz_number": 21, "page_number": 402 }
+      ]
+    },
+    {
+      "id": "mut_d3_02",
+      "primary_surah": 29,
+      "primary_ayah": 57,
+      "juz_number": 21,
+      "decade": "21-30",
+      "page_number": 403,
+      "type": "different_surah",
+      "difficulty": 3,
+      "note_bn": "কুল্লু নাফসিন জাইকাতুল মাওত... — ২৯:৫৭ ও ৩০:১১ (২১-৩০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 30, "ayah_number": 11, "juz_number": 21, "page_number": 405 }
+      ]
+    },
+    {
+      "id": "mut_d3_03",
+      "primary_surah": 29,
+      "primary_ayah": 65,
+      "juz_number": 21,
+      "decade": "21-30",
+      "page_number": 404,
+      "type": "different_surah",
+      "difficulty": 4,
+      "note_bn": "দাআউল্লাহা মুখলিসীনা লাহুদ-দীন — ২৯:৬৫ ও ৩১:৩২ (২১-৩০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 31, "ayah_number": 32, "juz_number": 21 }
+      ]
+    },
+    {
+      "id": "mut_d3_04",
+      "primary_surah": 76,
+      "primary_ayah": 19,
+      "juz_number": 29,
+      "decade": "21-30",
+      "page_number": 583,
+      "type": "different_surah",
+      "difficulty": 3,
+      "note_bn": "ইয়াতূফু আলাইহিম উইলদানুম মুখাল্লাদূন — ৭৬:১৯ ও ৫৬:১৭ (২১-৩০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 56, "ayah_number": 17, "juz_number": 27 }
+      ]
+    },
+    {
+      "id": "mut_d3_05",
+      "primary_surah": 76,
+      "primary_ayah": 29,
+      "juz_number": 29,
+      "decade": "21-30",
+      "page_number": 583,
+      "type": "different_surah",
+      "difficulty": 5,
+      "note_bn": "ইন্না হাযিহি তাযকিরাতুন ফামান শা-আত্তাখাযা — ৭৬:২৯ ও ৭৩:১৯ (২১-৩০ পারা)",
+      "verified": false,
+      "references": [
+        { "surah_number": 73, "ayah_number": 19, "juz_number": 29 }
+      ]
+    }
+  ]
+}

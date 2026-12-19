@@ -14,12 +14,25 @@ export interface SmartTrimOptions {
   separator?: string;
 }
 
-// কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর ও বিরামচিহ্ন শনাক্তের রেজেক্স
-const NON_WORD_TOKEN_REGEX =
-  /^[\u06D6-\u06ED\u06DD\u06DE\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]+$/;
+export interface SmartTrimResult {
+  text: string;
+  openingPhrase: string;
+  closingPhrase: string;
+  wasTrimmed: boolean;
+  totalWords: number;
+}
 
-// শুধু হরকত/তাশদিদ বাদ দিয়ে মূল অক্ষর বের করার রেজেক্স (শুধু তুলনার জন্য, আসল টেক্সট বদলাবে না)
-const DIACRITICS_REGEX = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+// কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর, ইন্দোপাক প্রতীক ও বিরামচিহ্ন শনাক্তের রেজেক্স
+const NON_WORD_TOKEN_REGEX =
+  /^(?:[\u0600-\u0605\u0610-\u061A\u06D6-\u06ED\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]|[\u06DD\u06DE][\u0660-\u0669\u06F0-\u06F90-9]*)+$/;
+
+// শুধু হরকত/তাশদিদ/মদ্দ/ইন্দোপাক মার্ক বাদ দিয়ে মূল অক্ষর বের করার রেজেক্স (শুধু তুলনার জন্য, আসল টেক্সট বদলাবে না)
+const DIACRITICS_REGEX =
+  /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D3-\u08FF\u200C\u200D]/g;
+
+// শব্দের গায়ে লেগে থাকা আয়াত-শেষ চিহ্ন বা বিরামচিহ্ন শুধু তুলনার সময় আলাদা করার জন্য
+const TRAILING_PUNCTUATION_FOR_CHECK_REGEX =
+  /[\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]+/g;
 
 // যেসব অব্যয়/সর্বনামের ওপর শুরুর অংশ থামলে বাক্য অসম্পূর্ণ শোনায়
 const DANGLING_START_WORDS = new Set([
@@ -33,33 +46,46 @@ const DANGLING_START_WORDS = new Set([
 function normalizeForCheck(word: string): string {
   return word
     .replace(DIACRITICS_REGEX, '')
+    .replace(TRAILING_PUNCTUATION_FOR_CHECK_REGEX, '')
     .replace(/[أإآٱ]/g, 'ا')
     .trim();
 }
 
 /** টোকেনটি আসল আরবি শব্দ নাকি শুধু ওয়াকফ/আয়াত নম্বর তা যাচাই করে */
 function isActualWord(token: string): boolean {
+  if (!token) return false;
   return !NON_WORD_TOKEN_REGEX.test(token);
 }
 
 /**
- * মূল Smart Auto-Trim ফাংশন
+ * স্মার্ট অটো-ট্রিম ফাংশন (মেটাডাটা সহ)
+ * ইউনিকোড হরকত/তাশদিদ এবং যুক্তাক্ষর অক্ষুণ্ণ রাখে।
  */
-export function smartTrimArabicAyahs(
+export function smartTrimArabicAyahsWithMeta(
   rawText: string,
   options: SmartTrimOptions = {}
-): string {
-  const {
-    startWords = 4,
-    endWords = 4,
-    maxWordsPerSide = 6,
-    separator = ' ... ',
-  } = options;
+): SmartTrimResult {
+  const safeStartWords = Math.max(1, Math.floor(options.startWords ?? 4));
+  const safeEndWords = Math.max(1, Math.floor(options.endWords ?? 4));
+  const safeMaxPerSide = Math.max(
+    safeStartWords,
+    safeEndWords,
+    Math.floor(options.maxWordsPerSide ?? 6)
+  );
+  const separator = options.separator ?? ' ... ';
 
-  const cleaned = rawText.trim().replace(/\s+/g, ' ');
-  if (!cleaned) return '';
+  const cleaned = (rawText ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) {
+    return {
+      text: '',
+      openingPhrase: '',
+      closingPhrase: '',
+      wasTrimmed: false,
+      totalWords: 0,
+    };
+  }
 
-  // স্পেস দিয়ে ভাগ করলে প্রতিটি অক্ষরের সাথে তার হরকত/তাশদিদ অক্ষুণ্ণ থাকে
+  // স্পেস দিয়ে ভাগ করলে প্রতিটি অক্ষরের সাথে তার হরকত/তাশদিদ ও যুক্তাক্ষর অক্ষুণ্ণ থাকে
   const tokens = cleaned.split(' ');
 
   // শুধু আসল শব্দগুলোর ইনডেক্স তালিকা
@@ -70,14 +96,30 @@ export function smartTrimArabicAyahs(
     }
   });
 
+  if (wordIndices.length === 0) {
+    return {
+      text: cleaned,
+      openingPhrase: cleaned,
+      closingPhrase: '',
+      wasTrimmed: false,
+      totalWords: 0,
+    };
+  }
+
   // পুরো টেক্সট যদি এমনিতেই ছোট হয়, তবে কাটার প্রয়োজন নেই
-  if (wordIndices.length <= startWords + endWords + 2) {
-    return cleaned;
+  if (wordIndices.length <= safeStartWords + safeEndWords + 2) {
+    return {
+      text: cleaned,
+      openingPhrase: cleaned,
+      closingPhrase: '',
+      wasTrimmed: false,
+      totalWords: wordIndices.length,
+    };
   }
 
   // ১. শুরুর অংশের শেষ সীমা নির্ধারণ (৩–৫ শব্দ, অসম্পূর্ণ অব্যয়ে থামবে না)
-  let startWordCount = Math.min(startWords, maxWordsPerSide);
-  while (startWordCount < maxWordsPerSide && startWordCount < wordIndices.length) {
+  let startWordCount = Math.min(safeStartWords, safeMaxPerSide, wordIndices.length);
+  while (startWordCount < safeMaxPerSide && startWordCount < wordIndices.length) {
     const lastWordToken = tokens[wordIndices[startWordCount - 1]];
     const normalized = normalizeForCheck(lastWordToken);
     if (DANGLING_START_WORDS.has(normalized)) {
@@ -89,11 +131,11 @@ export function smartTrimArabicAyahs(
   const startEndTokenIdx = wordIndices[startWordCount - 1];
 
   // ২. শেষের অংশের শুরুর সীমা নির্ধারণ (৩–৫ শব্দ)
-  let endWordCount = Math.min(endWords, maxWordsPerSide);
-  let endStartWordPos = wordIndices.length - endWordCount;
+  let endWordCount = Math.min(safeEndWords, safeMaxPerSide, wordIndices.length);
+  let endStartWordPos = Math.max(0, wordIndices.length - endWordCount);
 
   // শেষের অংশের ঠিক আগের শব্দটি যদি অব্যয় (যেমন فِي বা مِنْ) হয়, তবে সেটিকেও সাথে নেওয়া
-  while (endWordCount < maxWordsPerSide && endStartWordPos > startWordCount) {
+  while (endWordCount < safeMaxPerSide && endStartWordPos > startWordCount) {
     const prevWordToken = tokens[wordIndices[endStartWordPos - 1]];
     if (DANGLING_START_WORDS.has(normalizeForCheck(prevWordToken))) {
       endWordCount++;
@@ -106,11 +148,33 @@ export function smartTrimArabicAyahs(
 
   // যদি দুই প্রান্ত মিলে যায় বা ওভারল্যাপ করে, তবে মূল টেক্সটই ফেরত দেবে
   if (startEndTokenIdx >= endStartTokenIdx) {
-    return cleaned;
+    return {
+      text: cleaned,
+      openingPhrase: cleaned,
+      closingPhrase: '',
+      wasTrimmed: false,
+      totalWords: wordIndices.length,
+    };
   }
 
   const startSnippet = tokens.slice(0, startEndTokenIdx + 1).join(' ');
   const endSnippet = tokens.slice(endStartTokenIdx).join(' ');
 
-  return `${startSnippet}${separator}${endSnippet}`;
+  return {
+    text: `${startSnippet}${separator}${endSnippet}`,
+    openingPhrase: startSnippet,
+    closingPhrase: endSnippet,
+    wasTrimmed: true,
+    totalWords: wordIndices.length,
+  };
+}
+
+/**
+ * মূল Smart Auto-Trim ফাংশন (ব্যাকওয়ার্ড-কম্প্যাটিবল স্ট্রিং আউটপুট)
+ */
+export function smartTrimArabicAyahs(
+  rawText: string,
+  options: SmartTrimOptions = {}
+): string {
+  return smartTrimArabicAyahsWithMeta(rawText, options).text;
 }

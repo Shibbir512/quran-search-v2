@@ -1,0 +1,1362 @@
+{
+  "version": "1.0.0-pilot",
+  "script": "indopak-15-line",
+  "verified": true,
+  "source_pdf": "data/Quran.pdf",
+  "pdf_inspection": {
+    "total_pdf_pages": 644,
+    "pdf_page_for_online_1": 2,
+    "pdf_page_for_online_610": 611,
+    "offset_rule": "pdf_1based_page == print_page == online_page + 1 (0-based index == online_page)",
+    "selectable_unicode_text_pages_checked": 0,
+    "scanned_image_pages_checked": 5,
+    "is_scanned_pdf": true
+  },
+  "pages": [
+    {
+      "page_number": 2,
+      "print_page": 3,
+      "pdf_page": 3,
+      "juz_number": 1,
+      "decade": "1-10",
+      "index_ayah_range": "2:1-2:4",
+      "pdf_verified_ayah_range": "2:1-2:5",
+      "verification_status": "verified",
+      "pdf_image_dimensions": [
+        595.0,
+        842.0
+      ],
+      "note": "Print page 3 has decorative Surah Al-Baqarah header (lines 1-8), Bismillah (line 9), and 6 text lines (10-15) ending at 2:5 (data/mushaf_pages_15line.json listed 2:1-2:4).",
+      "lines": [
+        {
+          "line_number": 1,
+          "line_type": "surah_header",
+          "region": "start",
+          "segments": []
+        },
+        {
+          "line_number": 2,
+          "line_type": "surah_header",
+          "region": "start",
+          "segments": []
+        },
+        {
+          "line_number": 3,
+          "line_type": "surah_header",
+          "region": "start",
+          "segments": []
+        },
+        {
+          "line_number": 4,
+          "line_type": "surah_header",
+          "region": "start",
+          "segments": []
+        },
+        {
+          "line_number": 5,
+          "line_type": "surah_header",
+          "region": "start",
+          "segments": []
+        },
+        {
+          "line_number": 6,
+          "line_type": "surah_header",
+          "region": "middle",
+          "segments": []
+        },
+        {
+          "line_number": 7,
+          "line_type": "surah_header",
+          "region": "middle",
+          "segments": []
+        },
+        {
+          "line_number": 8,
+          "line_type": "surah_header",
+          "region": "middle",
+          "segments": []
+        },
+        {
+          "line_number": 9,
+          "line_type": "bismillah",
+          "region": "middle",
+          "segments": []
+        },
+        {
+          "line_number": 10,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 1,
+              "line_number": 10,
+              "page_number": 2,
+              "is_ayah_start": true,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 2,
+              "line_number": 10,
+              "page_number": 2,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 11,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 2,
+              "line_number": 11,
+              "page_number": 2,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 3,
+              "line_number": 11,
+              "page_number": 2,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 12,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 3,
+              "line_number": 12,
+              "page_number": 2,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 4,
+              "line_number": 12,
+              "page_number": 2,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 13,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 4,
+              "line_number": 13,
+              "page_number": 2,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 14,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 4,
+              "line_number": 14,
+              "page_number": 2,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 5,
+              "line_number": 14,
+              "page_number": 2,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 15,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 5,
+              "line_number": 15,
+              "page_number": 2,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page_number": 3,
+      "print_page": 4,
+      "pdf_page": 4,
+      "juz_number": 1,
+      "decade": "1-10",
+      "index_ayah_range": "2:5-2:15",
+      "pdf_verified_ayah_range": "2:6-2:15",
+      "verification_status": "verified",
+      "pdf_image_dimensions": [
+        595.0,
+        842.0
+      ],
+      "note": "Print page 4 starts at 2:6 (line 1) and ends at 2:15 (line 15).",
+      "lines": [
+        {
+          "line_number": 1,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 6,
+              "line_number": 1,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 2,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 6,
+              "line_number": 2,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 7,
+              "line_number": 2,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 3,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 7,
+              "line_number": 3,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 4,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 7,
+              "line_number": 4,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 8,
+              "line_number": 4,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 5,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 8,
+              "line_number": 5,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 9,
+              "line_number": 5,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 6,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 9,
+              "line_number": 6,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 7,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 10,
+              "line_number": 7,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 8,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 10,
+              "line_number": 8,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 11,
+              "line_number": 8,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 9,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 11,
+              "line_number": 9,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 12,
+              "line_number": 9,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 10,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 12,
+              "line_number": 10,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 13,
+              "line_number": 10,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 11,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 13,
+              "line_number": 11,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 12,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 13,
+              "line_number": 12,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 14,
+              "line_number": 12,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 13,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 14,
+              "line_number": 13,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 14,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 14,
+              "line_number": 14,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 15,
+              "line_number": 14,
+              "page_number": 3,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 15,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 15,
+              "line_number": 15,
+              "page_number": 3,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page_number": 41,
+      "print_page": 42,
+      "pdf_page": 42,
+      "juz_number": 2,
+      "decade": "1-10",
+      "index_ayah_range": "2:248-2:252",
+      "pdf_verified_ayah_range": "2:248-2:252",
+      "verification_status": "verified",
+      "pdf_image_dimensions": [
+        595.0,
+        842.0
+      ],
+      "note": "Print page 42 matches 2:248-2:252 across all 15 lines.",
+      "lines": [
+        {
+          "line_number": 1,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 248,
+              "line_number": 1,
+              "page_number": 41,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 2,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 248,
+              "line_number": 2,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 3,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 248,
+              "line_number": 3,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 3,
+              "page_number": 41,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 4,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 4,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 5,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 5,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 6,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 6,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 7,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 7,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 8,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 8,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 9,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 249,
+              "line_number": 9,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 10,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 250,
+              "line_number": 10,
+              "page_number": 41,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 11,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 250,
+              "line_number": 11,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 251,
+              "line_number": 11,
+              "page_number": 41,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 12,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 251,
+              "line_number": 12,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 13,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 251,
+              "line_number": 13,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 14,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 251,
+              "line_number": 14,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 2,
+              "ayah_number": 252,
+              "line_number": 14,
+              "page_number": 41,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 15,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 2,
+              "ayah_number": 252,
+              "line_number": 15,
+              "page_number": 41,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page_number": 67,
+      "print_page": 68,
+      "pdf_page": 68,
+      "juz_number": 4,
+      "decade": "1-10",
+      "index_ayah_range": "3:133-3:140",
+      "pdf_verified_ayah_range": "3:133-3:140",
+      "verification_status": "verified",
+      "pdf_image_dimensions": [
+        595.0,
+        842.0
+      ],
+      "note": "Print page 68 matches 3:133-3:140 across all 15 lines.",
+      "lines": [
+        {
+          "line_number": 1,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 133,
+              "line_number": 1,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 2,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 133,
+              "line_number": 2,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 3,
+              "ayah_number": 134,
+              "line_number": 2,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 3,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 134,
+              "line_number": 3,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 4,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 134,
+              "line_number": 4,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 3,
+              "ayah_number": 135,
+              "line_number": 4,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 5,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 135,
+              "line_number": 5,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 6,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 135,
+              "line_number": 6,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 7,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 135,
+              "line_number": 7,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 3,
+              "ayah_number": 136,
+              "line_number": 7,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 8,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 136,
+              "line_number": 8,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 9,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 136,
+              "line_number": 9,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 3,
+              "ayah_number": 137,
+              "line_number": 9,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 10,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 137,
+              "line_number": 10,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 11,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 138,
+              "line_number": 11,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 3,
+              "ayah_number": 139,
+              "line_number": 11,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 12,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 139,
+              "line_number": 12,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 13,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 140,
+              "line_number": 13,
+              "page_number": 67,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 14,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 140,
+              "line_number": 14,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 15,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 3,
+              "ayah_number": 140,
+              "line_number": 15,
+              "page_number": 67,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "page_number": 158,
+      "print_page": 159,
+      "pdf_page": 159,
+      "juz_number": 8,
+      "decade": "1-10",
+      "index_ayah_range": "7:58-7:67",
+      "pdf_verified_ayah_range": "7:58-7:67",
+      "verification_status": "verified",
+      "pdf_image_dimensions": [
+        595.0,
+        842.0
+      ],
+      "note": "Print page 159 matches 7:58-7:67 across all 15 lines.",
+      "lines": [
+        {
+          "line_number": 1,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 58,
+              "line_number": 1,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 2,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 58,
+              "line_number": 2,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 3,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 59,
+              "line_number": 3,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 4,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 59,
+              "line_number": 4,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 5,
+          "line_type": "text",
+          "region": "start",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 59,
+              "line_number": 5,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 60,
+              "line_number": 5,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 6,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 60,
+              "line_number": 6,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 61,
+              "line_number": 6,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 7,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 61,
+              "line_number": 7,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 62,
+              "line_number": 7,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 8,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 62,
+              "line_number": 8,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 63,
+              "line_number": 8,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 9,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 63,
+              "line_number": 9,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        },
+        {
+          "line_number": 10,
+          "line_type": "text",
+          "region": "middle",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 64,
+              "line_number": 10,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 11,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 64,
+              "line_number": 11,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 65,
+              "line_number": 11,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 12,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 65,
+              "line_number": 12,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 13,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 65,
+              "line_number": 13,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 66,
+              "line_number": 13,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 14,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 66,
+              "line_number": 14,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            },
+            {
+              "surah_number": 7,
+              "ayah_number": 67,
+              "line_number": 14,
+              "page_number": 158,
+              "is_ayah_start": true,
+              "is_ayah_end": false
+            }
+          ]
+        },
+        {
+          "line_number": 15,
+          "line_type": "text",
+          "region": "end",
+          "segments": [
+            {
+              "surah_number": 7,
+              "ayah_number": 67,
+              "line_number": 15,
+              "page_number": 158,
+              "is_ayah_start": false,
+              "is_ayah_end": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -55,3 +55,22 @@ export interface SavedQuestionPaper {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export type {
+  DecadeId,
+  DecadeMode,
+  PageRegion,
+  MushafLineType,
+  MutashabihatType,
+  DifficultyLevel,
+  QuestionRole,
+  AyahLineSegment,
+  MushafLine,
+  MushafPage,
+  MushafDataset,
+  MutashabihatReference,
+  MutashabihatEntry,
+  MutashabihatDataset,
+  AyahRangeLineMetrics,
+  QuestionHistoryRecord,
+} from './utils/mushafTypes';
