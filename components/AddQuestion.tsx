@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft, Search, Trash2, Plus, X, Loader2 } from 'lucide-react';
+import { ArrowLeft, Search, Trash2, Plus, X, Loader2, Scissors, Undo2 } from 'lucide-react';
 import QuranSearchTool from './QuranSearchTool';
 import QuestionSelectionModal, { type ModalQuestionItem } from './QuestionSelectionModal';
 import { markazData, marhalaData, type Madrasa } from '../utils/madrasaData';
@@ -8,6 +8,7 @@ import type { CustomQuestion, QuranQuestion, SavedQuestionPaper } from '../types
 import type { PaperInput } from '../utils/questionService';
 import { LIMITS } from '../utils/questionService';
 import { toBanglaDigits } from '../utils/surahData';
+import { smartTrimArabicAyahs } from '../utils/arabicTrim';
 
 interface AddQuestionProps {
   initialPaper?: SavedQuestionPaper | null;
@@ -76,6 +77,8 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [previousTexts, setPreviousTexts] = useState<Record<number, string>>({});
+  const [unchangedTrimIds, setUnchangedTrimIds] = useState<Record<number, boolean>>({});
 
   // Merge built-in + custom cloud questions
   const allTajweedOptions: ModalQuestionItem[] = useMemo(() => {
@@ -159,8 +162,24 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
     setQuestions([...questions, { id: newId, surah: '', ayat: '', page: '', text: '' }]);
   };
 
+  const clearTrimMeta = (id: number) => {
+    setPreviousTexts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setUnchangedTrimIds((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const handleRemoveQuestion = (id: number) => {
     setQuestions(questions.filter((q) => q.id !== id));
+    clearTrimMeta(id);
   };
 
   const handleInputChange = (
@@ -169,6 +188,38 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
     value: string
   ) => {
     setQuestions(questions.map((q) => (q.id === id ? { ...q, [field]: value } : q)));
+    if (field === 'text') {
+      clearTrimMeta(id);
+    }
+  };
+
+  const handleSmartTrimQuestion = (id: number) => {
+    const target = questions.find((q) => q.id === id);
+    if (!target || !target.text.trim()) return;
+
+    const normalizedOriginal = target.text.trim().replace(/\s+/g, ' ');
+    const trimmed = smartTrimArabicAyahs(target.text);
+
+    if (trimmed === normalizedOriginal) {
+      setUnchangedTrimIds((prev) => ({ ...prev, [id]: true }));
+      return;
+    }
+
+    setPreviousTexts((prev) => ({ ...prev, [id]: target.text }));
+    setUnchangedTrimIds((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setQuestions(questions.map((q) => (q.id === id ? { ...q, text: trimmed } : q)));
+  };
+
+  const handleUndoTrimQuestion = (id: number) => {
+    const prevText = previousTexts[id];
+    if (prevText === undefined) return;
+    setQuestions(questions.map((q) => (q.id === id ? { ...q, text: prevText } : q)));
+    clearTrimMeta(id);
   };
 
   const openSearchTool = (id: number) => {
@@ -185,6 +236,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
           : q
       )
     );
+    clearTrimMeta(targetQuestionId);
     setSearchToolOpen(false);
     setTargetQuestionId(null);
   };
@@ -475,7 +527,26 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                     {toBanglaDigits(index + 1)} নং প্রশ্ন
                   </h3>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {previousTexts[question.id] !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => handleUndoTrimQuestion(question.id)}
+                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span>আগের অবস্থায় ফিরুন</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSmartTrimQuestion(question.id)}
+                      disabled={!question.text.trim()}
+                      className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-white hover:bg-teal-50 disabled:bg-slate-100 disabled:text-slate-400 text-teal-800 border border-teal-200 disabled:border-slate-200 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Scissors className="w-3.5 h-3.5" />
+                      <span>সংক্ষিপ্ত করুন</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => openSearchTool(question.id)}
@@ -531,7 +602,18 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-slate-600 mb-1 block">আরবি টেক্সট</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-xs font-medium text-slate-600">আরবি টেক্সট</label>
+                    {previousTexts[question.id] !== undefined ? (
+                      <span className="text-xs text-teal-700 font-medium">
+                        স্মার্ট সংক্ষিপ্ত প্রয়োগ করা হয়েছে
+                      </span>
+                    ) : unchangedTrimIds[question.id] ? (
+                      <span className="text-xs text-slate-500">
+                        টেক্সটটি ছোট হওয়ায় কাটার প্রয়োজন নেই
+                      </span>
+                    ) : null}
+                  </div>
                   <textarea
                     placeholder="কুরআনের আয়াত এখানে দেখাবে অথবা সরাসরি লিখুন..."
                     value={question.text}

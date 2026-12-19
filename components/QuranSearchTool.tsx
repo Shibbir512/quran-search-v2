@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { X, Search, CheckSquare, Square, Loader2, BookOpen } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Search, CheckSquare, Square, Loader2, BookOpen, Scissors } from 'lucide-react';
 import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage } from '../utils/quranData';
 import { surahList, getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
+import { smartTrimArabicAyahs } from '../utils/arabicTrim';
 
 interface QuranSearchToolProps {
   onClose: () => void;
@@ -63,6 +64,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detectedPage, setDetectedPage] = useState<string>('');
+  const [useSmartTrim, setUseSmartTrim] = useState<boolean>(true);
 
   // Populate exact 15-line Hafezi pages for chosen Juz
   useEffect(() => {
@@ -241,12 +243,30 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
   const selectAll = () => setSelectedKeys(new Set(fetchedVerses.map(verseKey)));
   const clearAll = () => setSelectedKeys(new Set());
 
+  const selectedVerses = useMemo(
+    () => fetchedVerses.filter((v) => selectedKeys.has(verseKey(v))),
+    [fetchedVerses, selectedKeys]
+  );
+
+  const fullSelectedText = useMemo(
+    () => selectedVerses.map((v) => v.arabic).join(' ۝ '),
+    [selectedVerses]
+  );
+
+  const trimmedPreviewText = useMemo(
+    () => smartTrimArabicAyahs(fullSelectedText),
+    [fullSelectedText]
+  );
+
+  const normalizedFullSelectedText = fullSelectedText.trim().replace(/\s+/g, ' ');
+  const wasTrimmed =
+    normalizedFullSelectedText.length > 0 && trimmedPreviewText !== normalizedFullSelectedText;
+
   const handleUseData = () => {
-    const chosen = fetchedVerses.filter((v) => selectedKeys.has(verseKey(v)));
-    if (chosen.length === 0) return;
+    if (selectedVerses.length === 0) return;
 
     const surahMap = new Map<number, number[]>();
-    chosen.forEach((v) => {
+    selectedVerses.forEach((v) => {
       if (!surahMap.has(v.surah)) surahMap.set(v.surah, []);
       surahMap.get(v.surah)?.push(v.ayah);
     });
@@ -272,7 +292,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
       ayatParts.push(ranges.join(', '));
     });
 
-    const firstSelected = chosen[0];
+    const firstSelected = selectedVerses[0];
     const autoPage =
       findPageForVerse(firstSelected.surah, firstSelected.ayah) || detectedPage || selectedPage;
 
@@ -280,7 +300,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
       page: autoPage,
       surah: surahParts.join(', '),
       ayat: ayatParts.join(', '),
-      text: chosen.map((v) => v.arabic).join(' ۝ '),
+      text: useSmartTrim ? trimmedPreviewText : fullSelectedText,
     });
     onClose();
   };
@@ -505,7 +525,18 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 text-xs font-semibold">
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                  <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={useSmartTrim}
+                      onChange={(e) => setUseSmartTrim(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <Scissors className="w-3.5 h-3.5 text-teal-700" />
+                    <span>স্মার্ট সংক্ষিপ্ত (শুরু ... শেষ)</span>
+                  </label>
+                  <span className="text-slate-300 hidden sm:inline">|</span>
                   <button
                     onClick={selectAll}
                     className="text-teal-700 hover:text-teal-900 inline-flex items-center gap-1"
@@ -557,6 +588,26 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
                   );
                 })}
               </div>
+
+              {useSmartTrim && selectedVerses.length > 0 && (
+                <div className="border border-teal-200 bg-teal-50/40 rounded-xl p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-teal-800 inline-flex items-center gap-1.5">
+                      <Scissors className="w-3.5 h-3.5" />
+                      স্মার্ট সংক্ষিপ্ত প্রিভিউ (হরকত ও ওয়াকফ অক্ষুণ্ণ)
+                    </span>
+                    <span className="text-slate-500">
+                      {wasTrimmed ? 'মাঝের অংশ বাদ দেওয়া হয়েছে' : 'টেক্সটটি ছোট হওয়ায় সম্পূর্ণ রাখা হবে'}
+                    </span>
+                  </div>
+                  <p
+                    dir="rtl"
+                    className="text-lg sm:text-xl leading-[2] font-arabic text-slate-900 text-right"
+                  >
+                    {trimmedPreviewText}
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             !error && (
