@@ -1,0 +1,6 @@
+{
+  "name": "quran-search",
+  "description": "Modern Bengali and Arabic Quran question paper management dashboard with exact 15-line Hafezi page search, custom Tajweed/Dua question bank, A4 printing, and Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

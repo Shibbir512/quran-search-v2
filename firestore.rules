@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerResource() {
+      return isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidQuestionPaper(data) {
+      return isValidString(data.ownerId, 1, 128)
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && isValidString(data.marhala, 1, 80)
+        && isValidString(data.paraGroup, 1, 80)
+        && isValidString(data.markaz, 1, 160)
+        && isValidString(data.madrasa, 1, 240)
+        && isValidString(data.madrasaName, 1, 240)
+        && isValidString(data.examTitle, 0, 160)
+        && isValidMapArray(data.quranQuestions, 25)
+        && isValidStringArray(data.tajweedQuestionIds, 40)
+        && isValidStringArray(data.duaMasalaQuestionIds, 40)
+        && isValidMapArray(data.tajweedSnapshot, 40)
+        && isValidMapArray(data.duaMasalaSnapshot, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomQuestion(data) {
+      return isValidString(data.ownerId, 1, 128)
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.category is string
+        && data.category in ['tajweed', 'dua', 'masala']
+        && isValidString(data.text, 1, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Saved Question Papers Collection ---
+    match /questionPapers/{paperId} {
+      allow get: if isSignedIn() && isValidId(paperId) && isOwnerResource();
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(paperId)
+        && incoming().keys().hasAll([
+          'ownerId', 'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
+          'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
+          'tajweedSnapshot', 'duaMasalaSnapshot', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
+          'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
+          'tajweedSnapshot', 'duaMasalaSnapshot', 'createdAt', 'updatedAt'
+        ])
+        && isValidQuestionPaper(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(paperId)
+        && isValidQuestionPaper(incoming())
+        && isOwnerResource()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
+          'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
+          'tajweedSnapshot', 'duaMasalaSnapshot', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(paperId) && isOwnerResource();
+    }
+
+    // --- Custom Tajweed / Dua / Masala Question Bank ---
+    match /customQuestions/{questionId} {
+      allow get: if isSignedIn() && isValidId(questionId) && isOwnerResource();
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(questionId)
+        && incoming().keys().hasAll(['ownerId', 'category', 'text', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'category', 'text', 'createdAt', 'updatedAt'])
+        && isValidCustomQuestion(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(questionId)
+        && isValidCustomQuestion(incoming())
+        && isOwnerResource()
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'text', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(questionId) && isOwnerResource();
+    }
+  }
+}

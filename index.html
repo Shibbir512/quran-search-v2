@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>তানযীম কুরআন প্রশ্ন ব্যাংক — নরসিংদী</title>
+    <meta name="description" content="তানযীমূল মাদারিসিল ক্বাওমিয়া নরসিংদী এর জন্য আধুনিক কুরআন প্রশ্নপত্র তৈরি, ১৫ লাইন হাফেজী আয়াত অনুসন্ধান, কাস্টম প্রশ্ন ব্যাংক ও A4 প্রিন্ট ব্যবস্থা।" />
+    <meta property="og:title" content="তানযীম কুরআন প্রশ্ন ব্যাংক — নরসিংদী" />
+    <meta property="og:description" content="১৫ লাইন হাফেজী কুরআন প্রশ্নপত্র তৈরি, ক্লাউড সিঙ্ক ও A4 প্রিন্ট ড্যাশবোর্ড।" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Hind+Siliguri:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --font-bengali: 'Hind Siliguri', sans-serif;
+        --font-arabic: 'Amiri Quran', 'KFGQPC Uthman Taha Naskh', serif;
+      }
+
+      body {
+        font-family: var(--font-bengali);
+        background-color: #f6f7f6;
+        color: #0f172a;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .font-arabic {
+        font-family: var(--font-arabic);
+        direction: rtl;
+        text-align: right;
+      }
+
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Refined scrollbars */
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background-color: #94a3b8;
+      }
+
+      /* A4 Print Stylesheet */
+      @media print {
+        @page {
+          size: A4 portrait;
+          margin: 12mm 14mm;
+        }
+
+        html,
+        body,
+        #root {
+          height: auto !important;
+          min-height: auto !important;
+          overflow: visible !important;
+          background: #ffffff !important;
+        }
+
+        .no-print {
+          display: none !important;
+        }
+
+        .print-area {
+          display: block !important;
+          width: 100% !important;
+          max-width: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          box-shadow: none !important;
+          border: none !important;
+          border-radius: 0 !important;
+          background: #ffffff !important;
+        }
+
+        .print-break-inside-avoid {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-[#F6F7F6] text-slate-900">
+    <div id="root"></div>
+    <script type="module" src="./index.tsx"></script>
+  </body>
+</html>

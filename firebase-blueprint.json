@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "QuestionPaper": {
+      "title": "QuestionPaper",
+      "description": "A saved madrasa Quran exam question paper containing metadata, Quran ayat questions, and selected Tajweed and Dua/Masala questions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this question paper.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "marhala": {
+          "type": "string",
+          "description": "Marhala level such as ১০ পারা, ২০ পারা, or ৩০ পারা.",
+          "maxLength": 80
+        },
+        "paraGroup": {
+          "type": "string",
+          "description": "Selected para group within the marhala.",
+          "maxLength": 80
+        },
+        "markaz": {
+          "type": "string",
+          "description": "Markaz name.",
+          "maxLength": 160
+        },
+        "madrasa": {
+          "type": "string",
+          "description": "Madrasa code or custom identifier.",
+          "maxLength": 240
+        },
+        "madrasaName": {
+          "type": "string",
+          "description": "Display name of the madrasa.",
+          "maxLength": 240
+        },
+        "examTitle": {
+          "type": "string",
+          "description": "Optional exam title printed on the A4 sheet header.",
+          "maxLength": 160
+        },
+        "quranQuestions": {
+          "type": "array",
+          "description": "Bounded list (max 25) of Quran ayat question objects."
+        },
+        "tajweedQuestionIds": {
+          "type": "array",
+          "description": "Bounded list (max 40) of selected Tajweed question IDs."
+        },
+        "duaMasalaQuestionIds": {
+          "type": "array",
+          "description": "Bounded list (max 40) of selected Dua and Masala question IDs."
+        },
+        "tajweedSnapshot": {
+          "type": "array",
+          "description": "Bounded list (max 40) of Tajweed question text snapshots for print stability."
+        },
+        "duaMasalaSnapshot": {
+          "type": "array",
+          "description": "Bounded list (max 40) of Dua/Masala question text snapshots for print stability."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": [
+        "ownerId",
+        "marhala",
+        "paraGroup",
+        "markaz",
+        "madrasa",
+        "madrasaName",
+        "examTitle",
+        "quranQuestions",
+        "tajweedQuestionIds",
+        "duaMasalaQuestionIds",
+        "tajweedSnapshot",
+        "duaMasalaSnapshot",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomQuestion": {
+      "title": "CustomQuestion",
+      "description": "A user-created reusable Tajweed, Dua, or Masala question stored in the cloud question bank.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this custom question.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["tajweed", "dua", "masala"],
+          "description": "Question category."
+        },
+        "text": {
+          "type": "string",
+          "description": "Bengali question text.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": [
+        "ownerId",
+        "category",
+        "text",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/questionPapers/{paperId}": {
+      "schema": { "$ref": "QuestionPaper" },
+      "description": "Owner-scoped saved Quran exam question papers synced across devices."
+    },
+    "/customQuestions/{questionId}": {
+      "schema": { "$ref": "CustomQuestion" },
+      "description": "Owner-scoped reusable custom Tajweed, Dua, and Masala questions."
+    }
+  }
+}

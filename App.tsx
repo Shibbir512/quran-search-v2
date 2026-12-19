@@ -1,0 +1,863 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  collection,
+  onSnapshot,
+  query,
+  where,
+  limit,
+} from 'firebase/firestore';
+import {
+  Printer,
+  Pencil,
+  Trash2,
+  Plus,
+  RotateCcw,
+  Loader2,
+  BookOpen,
+  CloudUpload,
+  CheckCircle2,
+  ArrowUpDown,
+} from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import ErrorBoundary from './components/ErrorBoundary';
+import { FirebaseProvider, useFirebaseAuth } from './components/FirebaseAuthContext';
+import AuthGate from './components/AuthGate';
+import Sidebar from './components/Sidebar';
+import Header from './components/Header';
+import Footer from './components/Footer';
+import AddQuestion from './components/AddQuestion';
+import PrintablePaperView from './components/PrintablePaperView';
+import QuestionBankManager from './components/QuestionBankManager';
+import { markazData, marhalaData, type Madrasa } from './utils/madrasaData';
+import { tajweedQuestions, duaMasalaQuestions } from './utils/questionData';
+import {
+  QUESTION_PAPERS_COLLECTION,
+  CUSTOM_QUESTIONS_COLLECTION,
+  mapDocToPaper,
+  mapDocToCustomQuestion,
+  createQuestionPaper,
+  updateQuestionPaper,
+  deleteQuestionPaper,
+  migrateLocalPapersToCloud,
+  type PaperInput,
+} from './utils/questionService';
+import type { AppView, CustomQuestion, SavedQuestionPaper } from './types';
+import { toBanglaDigits } from './utils/surahData';
+
+const LEGACY_STORAGE_KEY = 'madrasa_question_papers';
+
+const readLegacyPapers = (): PaperInput[] => {
+  try {
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p: any) => p && p.marhala && p.markaz && p.madrasa)
+      .map((p: any) => {
+        const madrasaInfo = markazData
+          .flatMap((m) => m.madrasas)
+          .find((mad) => mad.code === p.madrasa);
+        const tajIds: string[] = Array.isArray(p.tajweedQuestionIds) ? p.tajweedQuestionIds : [];
+        const dmIds: string[] = Array.isArray(p.duaMasalaQuestionIds) ? p.duaMasalaQuestionIds : [];
+
+        return {
+          marhala: String(p.marhala || ''),
+          paraGroup: String(p.paraGroup || ''),
+          markaz: String(p.markaz || ''),
+          madrasa: String(p.madrasa || ''),
+          madrasaName: madrasaInfo?.name || String(p.madrasa || ''),
+          examTitle: String(p.examTitle || ''),
+          quranQuestions: Array.isArray(p.quranQuestions) ? p.quranQuestions : [],
+          tajweedQuestionIds: tajIds,
+          duaMasalaQuestionIds: dmIds,
+          tajweedSnapshot: tajIds
+            .map((id) => tajweedQuestions.find((q) => q.id === id))
+            .filter(Boolean)
+            .map((q) => ({ id: q!.id, text: q!.text })),
+          duaMasalaSnapshot: dmIds
+            .map((id) => duaMasalaQuestions.find((q) => q.id === id))
+            .filter(Boolean)
+            .map((q) => ({ id: q!.id, type: q!.type, text: q!.text })),
+        };
+      });
+  } catch {
+    return [];
+  }
+};
+
+const DashboardApp: React.FC = () => {
+  const { user, authReady } = useFirebaseAuth();
+  const uid = user?.uid;
+
+  const [view, setView] = useState<AppView>('list');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  const [savedQuestionPapers, setSavedQuestionPapers] = useState<SavedQuestionPaper[]>([]);
+  const [papersLoading, setPapersLoading] = useState(true);
+  const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
+  const [bankLoading, setBankLoading] = useState(true);
+
+  const [activePaperId, setActivePaperId] = useState<string | null>(null);
+  const [paperToDelete, setPaperToDelete] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Legacy localStorage migration banner
+  const [legacyPapers, setLegacyPapers] = useState<PaperInput[]>(() => readLegacyPapers());
+  const [migrating, setMigrating] = useState(false);
+
+  // Filter states
+  const [selectedMarhala, setSelectedMarhala] = useState('');
+  const [selectedParaGroup, setSelectedParaGroup] = useState('');
+  const [selectedMarkaz, setSelectedMarkaz] = useState('');
+  const [selectedMadrasa, setSelectedMadrasa] = useState('');
+  const [availableMadrasas, setAvailableMadrasas] = useState<Madrasa[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [sortConfig, setSortConfig] = useState<{
+    key: 'date' | 'questionCount';
+    direction: 'asc' | 'desc';
+  }>({
+    key: 'date',
+    direction: 'desc',
+  });
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  };
+
+  // Live Firestore subscription for user's saved question papers
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setSavedQuestionPapers([]);
+      setPapersLoading(false);
+      return;
+    }
+
+    setPapersLoading(true);
+    const papersQuery = query(
+      collection(db, QUESTION_PAPERS_COLLECTION),
+      where('ownerId', '==', uid),
+      limit(100)
+    );
+
+    const unsubscribe = onSnapshot(
+      papersQuery,
+      (snapshot) => {
+        const docs = snapshot.docs.map((d) => mapDocToPaper(d.id, d.data()));
+        setSavedQuestionPapers(docs);
+        setPapersLoading(false);
+      },
+      (error) => {
+        setPapersLoading(false);
+        handleFirestoreError(error, OperationType.LIST, QUESTION_PAPERS_COLLECTION);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, uid]);
+
+  // Live Firestore subscription for user's custom question bank
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setCustomQuestions([]);
+      setBankLoading(false);
+      return;
+    }
+
+    setBankLoading(true);
+    const bankQuery = query(
+      collection(db, CUSTOM_QUESTIONS_COLLECTION),
+      where('ownerId', '==', uid),
+      limit(200)
+    );
+
+    const unsubscribe = onSnapshot(
+      bankQuery,
+      (snapshot) => {
+        const docs = snapshot.docs
+          .map((d) => mapDocToCustomQuestion(d.id, d.data()))
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        setCustomQuestions(docs);
+        setBankLoading(false);
+      },
+      (error) => {
+        setBankLoading(false);
+        handleFirestoreError(error, OperationType.LIST, CUSTOM_QUESTIONS_COLLECTION);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, uid]);
+
+  const activePaper = useMemo(
+    () => savedQuestionPapers.find((p) => p.id === activePaperId) || null,
+    [savedQuestionPapers, activePaperId]
+  );
+
+  const availableParaGroups =
+    marhalaData.find((m) => m.name === selectedMarhala)?.paraGroups || [];
+
+  const handleMarhalaChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setSelectedMarhala(e.target.value);
+    setSelectedParaGroup('');
+  };
+
+  const handleMarkazChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const markazName = e.target.value;
+    setSelectedMarkaz(markazName);
+    const markaz = markazData.find((m) => m.name === markazName);
+    setAvailableMadrasas(markaz ? markaz.madrasas : []);
+    setSelectedMadrasa('');
+  };
+
+  const resetFilters = () => {
+    setSelectedMarhala('');
+    setSelectedParaGroup('');
+    setSelectedMarkaz('');
+    setSelectedMadrasa('');
+    setAvailableMadrasas([]);
+    setSearchQuery('');
+  };
+
+  const hasActiveFilters = Boolean(
+    selectedMarhala || selectedParaGroup || selectedMarkaz || selectedMadrasa || searchQuery.trim()
+  );
+
+  const handleSavePaper = async (paper: PaperInput, existingPaperId?: string) => {
+    if (!uid) return;
+    if (existingPaperId) {
+      await updateQuestionPaper(existingPaperId, paper);
+      showToast('প্রশ্নপত্র সফলভাবে হালনাগাদ হয়েছে।');
+      setActivePaperId(existingPaperId);
+      setView('print');
+    } else {
+      const newId = await createQuestionPaper(uid, paper);
+      showToast('নতুন প্রশ্নপত্র ক্লাউডে সংরক্ষিত হয়েছে।');
+      setActivePaperId(newId);
+      setView('print');
+    }
+  };
+
+  const handleDeletePaper = async (id: string) => {
+    await deleteQuestionPaper(id);
+    if (activePaperId === id) {
+      setActivePaperId(null);
+    }
+    setPaperToDelete(null);
+    showToast('প্রশ্নপত্রটি মুছে ফেলা হয়েছে।');
+  };
+
+  const handleImportLegacy = async () => {
+    if (!uid || legacyPapers.length === 0) return;
+    setMigrating(true);
+    try {
+      const count = await migrateLocalPapersToCloud(uid, legacyPapers);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+      setLegacyPapers([]);
+      showToast(`${toBanglaDigits(count)} টি পুরনো প্রশ্নপত্র ক্লাউডে যুক্ত হয়েছে।`);
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const handleSort = (key: 'date' | 'questionCount') => {
+    setSortConfig((current) => ({
+      key,
+      direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc',
+    }));
+  };
+
+  const filteredAndSortedPapers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = savedQuestionPapers.filter((paper) => {
+      const resolvedName =
+        paper.madrasaName ||
+        markazData.flatMap((m) => m.madrasas).find((mad) => mad.code === paper.madrasa)?.name ||
+        paper.madrasa;
+
+      const matchMarhala = !selectedMarhala || paper.marhala === selectedMarhala;
+      const matchPara = !selectedParaGroup || paper.paraGroup === selectedParaGroup;
+      const matchMarkaz =
+        !selectedMarkaz ||
+        selectedMarkaz === 'অন্যান্য' ||
+        paper.markaz.includes(selectedMarkaz);
+      const matchMadrasa =
+        !selectedMadrasa ||
+        selectedMadrasa === 'অন্যান্য' ||
+        paper.madrasa === selectedMadrasa;
+      const matchSearch =
+        !q ||
+        resolvedName.toLowerCase().includes(q) ||
+        paper.madrasa.toLowerCase().includes(q) ||
+        paper.markaz.toLowerCase().includes(q) ||
+        (paper.examTitle || '').toLowerCase().includes(q);
+
+      return matchMarhala && matchPara && matchMarkaz && matchMadrasa && matchSearch;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortConfig.key === 'date') {
+        const diff = a.createdAt.getTime() - b.createdAt.getTime();
+        return sortConfig.direction === 'asc' ? diff : -diff;
+      }
+      const diff = a.quranQuestions.length - b.quranQuestions.length;
+      return sortConfig.direction === 'asc' ? diff : -diff;
+    });
+  }, [
+    savedQuestionPapers,
+    selectedMarhala,
+    selectedParaGroup,
+    selectedMarkaz,
+    selectedMadrasa,
+    searchQuery,
+    sortConfig,
+  ]);
+
+  const totalQuranQuestions = useMemo(
+    () => savedQuestionPapers.reduce((sum, p) => sum + p.quranQuestions.length, 0),
+    [savedQuestionPapers]
+  );
+
+  // Loading auth gate
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F6F7F6] flex flex-col items-center justify-center gap-3 text-slate-600">
+        <Loader2 className="w-7 h-7 animate-spin text-teal-700" />
+        <p className="text-sm font-medium">লোড হচ্ছে...</p>
+      </div>
+    );
+  }
+
+  // Unauthenticated sign-in gate
+  if (!user) {
+    return <AuthGate />;
+  }
+
+  const renderContent = () => {
+    if (view === 'add') {
+      return (
+        <AddQuestion
+          customQuestions={customQuestions}
+          onBack={() => setView('list')}
+          onSave={handleSavePaper}
+          onOpenQuestionBank={() => setView('bank')}
+        />
+      );
+    }
+
+    if (view === 'edit' && activePaper) {
+      return (
+        <AddQuestion
+          initialPaper={activePaper}
+          customQuestions={customQuestions}
+          onBack={() => setView('list')}
+          onSave={handleSavePaper}
+          onOpenQuestionBank={() => setView('bank')}
+        />
+      );
+    }
+
+    if (view === 'print') {
+      return (
+        <PrintablePaperView
+          paper={activePaper}
+          allPapers={savedQuestionPapers}
+          onSelectPaper={(paper) => setActivePaperId(paper.id)}
+          onBack={() => setView('list')}
+          onEdit={(paper) => {
+            setActivePaperId(paper.id);
+            setView('edit');
+          }}
+        />
+      );
+    }
+
+    if (view === 'bank') {
+      return (
+        <QuestionBankManager
+          ownerId={user.uid}
+          customQuestions={customQuestions}
+          loading={bankLoading}
+        />
+      );
+    }
+
+    return (
+      <div className="space-y-6 max-w-7xl">
+        {/* Legacy localStorage import notice */}
+        {legacyPapers.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <CloudUpload className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
+              <div className="text-sm text-amber-900">
+                <p className="font-semibold">
+                  এই ব্রাউজারে {toBanglaDigits(legacyPapers.length)} টি পুরনো প্রশ্নপত্র পাওয়া গেছে।
+                </p>
+                <p className="text-xs text-amber-800/90 mt-0.5">
+                  ক্লাউড অ্যাকাউন্টে সংরক্ষণ করলে মোবাইল ও কম্পিউটার উভয় ডিভাইস থেকে দেখতে পারবেন।
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              <button
+                onClick={handleImportLegacy}
+                disabled={migrating}
+                className="text-xs font-semibold bg-amber-700 hover:bg-amber-800 text-white px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {migrating ? 'ইমপোর্ট হচ্ছে...' : 'ক্লাউডে ইমপোর্ট করুন'}
+              </button>
+              <button
+                onClick={() => setLegacyPapers([])}
+                className="text-xs font-medium text-amber-800 hover:text-amber-950 px-2.5 py-2"
+              >
+                বাদ দিন
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Heading + Clean Unboxed Metrics */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900">সংরক্ষিত প্রশ্নপত্র</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              সকল ডিভাইস থেকে আপনার তৈরি প্রশ্নপত্র দেখুন, সম্পাদনা করুন ও A4 ফরম্যাটে প্রিন্ট করুন।
+            </p>
+          </div>
+
+          <div className="flex items-center gap-6 text-sm border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-200 tabular-nums">
+            <div>
+              <p className="text-xs text-slate-500">মোট প্রশ্নপত্র</p>
+              <p className="text-lg font-bold text-slate-900">
+                {toBanglaDigits(savedQuestionPapers.length)}
+              </p>
+            </div>
+            <div className="w-px h-8 bg-slate-200" />
+            <div>
+              <p className="text-xs text-slate-500">কুরআন প্রশ্ন</p>
+              <p className="text-lg font-bold text-slate-900">
+                {toBanglaDigits(totalQuranQuestions)}
+              </p>
+            </div>
+            <div className="w-px h-8 bg-slate-200" />
+            <div>
+              <p className="text-xs text-slate-500">কাস্টম ব্যাংক</p>
+              <p className="text-lg font-bold text-slate-900">
+                {toBanglaDigits(customQuestions.length)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Bar */}
+        <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="মাদরাসা, কোড বা মারকায খুঁজুন..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+
+            <select
+              value={selectedMarhala}
+              onChange={handleMarhalaChange}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              <option value="">সকল মারহালা</option>
+              {marhalaData.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedParaGroup}
+              onChange={(e) => setSelectedParaGroup(e.target.value)}
+              disabled={!selectedMarhala}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-400"
+            >
+              <option value="">সকল পাড়া গ্রুপ</option>
+              {availableParaGroups.map((group) => (
+                <option key={group} value={group}>
+                  {group}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedMarkaz}
+              onChange={handleMarkazChange}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              <option value="">সকল মারকায</option>
+              {markazData.map((markaz) => (
+                <option key={markaz.name} value={markaz.name}>
+                  {markaz.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedMadrasa}
+              onChange={(e) => setSelectedMadrasa(e.target.value)}
+              disabled={!selectedMarkaz || selectedMarkaz === 'অন্যান্য'}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-400"
+            >
+              <option value="">সকল মাদরাসা</option>
+              {availableMadrasas.map((mad) => (
+                <option key={mad.code} value={mad.code}>
+                  {mad.code} - {mad.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {hasActiveFilters && (
+            <div className="flex items-center justify-between text-xs pt-1">
+              <span className="text-slate-500 tabular-nums">
+                ফলাফল: {toBanglaDigits(filteredAndSortedPapers.length)} টি প্রশ্নপত্র
+              </span>
+              <button
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                ফিল্টার রিসেট
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Data List / Table */}
+        {papersLoading ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
+            <Loader2 className="w-6 h-6 animate-spin text-teal-700" />
+            <p className="text-sm">প্রশ্নপত্র লোড হচ্ছে...</p>
+          </div>
+        ) : savedQuestionPapers.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 sm:p-14 text-center space-y-4">
+            <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <div className="space-y-1 max-w-md mx-auto">
+              <h2 className="text-base font-bold text-slate-900">এখনো কোনো প্রশ্নপত্র নেই</h2>
+              <p className="text-sm text-slate-500">
+                ১৫ লাইন হাফেজী ম্যাপিং ব্যবহার করে আপনার প্রথম কুরআন পরীক্ষার প্রশ্নপত্র তৈরি করুন।
+              </p>
+            </div>
+            <button
+              onClick={() => setView('add')}
+              className="inline-flex items-center gap-1.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>নতুন প্রশ্নপত্র তৈরি করুন</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-600 px-1">
+                <span className="tabular-nums">
+                  মোট {toBanglaDigits(filteredAndSortedPapers.length)} টি
+                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => handleSort('date')}
+                    className="inline-flex items-center gap-1 font-semibold text-slate-700"
+                  >
+                    <ArrowUpDown className="w-3 h-3" />
+                    তারিখ {sortConfig.key === 'date' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                  <button
+                    onClick={() => handleSort('questionCount')}
+                    className="inline-flex items-center gap-1 font-semibold text-slate-700"
+                  >
+                    <ArrowUpDown className="w-3 h-3" />
+                    প্রশ্ন {sortConfig.key === 'questionCount' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                </div>
+              </div>
+
+              {filteredAndSortedPapers.map((paper) => {
+                const displayName =
+                  paper.madrasaName ||
+                  markazData.flatMap((m) => m.madrasas).find((mad) => mad.code === paper.madrasa)
+                    ?.name ||
+                  paper.madrasa;
+
+                return (
+                  <article
+                    key={paper.id}
+                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                        {displayName}
+                      </h3>
+                      <span className="text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                        {paper.createdAt.toLocaleDateString('bn-BD')}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed tabular-nums">
+                      {paper.markaz} · {paper.marhala} · পাড়া {paper.paraGroup} ·{' '}
+                      {toBanglaDigits(paper.quranQuestions.length)} টি কুরআন প্রশ্ন
+                    </p>
+
+                    <div className="pt-2.5 border-t border-slate-100 flex items-center justify-end gap-3 text-xs font-semibold">
+                      <button
+                        onClick={() => {
+                          setActivePaperId(paper.id);
+                          setView('print');
+                        }}
+                        className="inline-flex items-center gap-1 text-teal-700 hover:text-teal-900"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        দেখুন / প্রিন্ট
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActivePaperId(paper.id);
+                          setView('edit');
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        সম্পাদনা
+                      </button>
+                      {paperToDelete === paper.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleDeletePaper(paper.id)}
+                            className="bg-red-600 text-white px-2.5 py-1 rounded-md"
+                          >
+                            নিশ্চিত
+                          </button>
+                          <button
+                            onClick={() => setPaperToDelete(null)}
+                            className="bg-slate-100 text-slate-700 px-2 py-1 rounded-md"
+                          >
+                            না
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setPaperToDelete(paper.id)}
+                          className="inline-flex items-center gap-1 text-red-600 hover:text-red-800"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          মুছুন
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+
+              {filteredAndSortedPapers.length === 0 && (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                  অনুসন্ধান অনুযায়ী কোনো প্রশ্নপত্র পাওয়া যায়নি।
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="text-xs font-semibold text-slate-600 bg-slate-50 border-b border-slate-200">
+                  <tr>
+                    <th
+                      scope="col"
+                      className="px-5 py-3 cursor-pointer hover:text-slate-900 select-none whitespace-nowrap"
+                      onClick={() => handleSort('date')}
+                    >
+                      তারিখ{' '}
+                      {sortConfig.key === 'date'
+                        ? sortConfig.direction === 'asc'
+                          ? '↑'
+                          : '↓'
+                        : ''}
+                    </th>
+                    <th scope="col" className="px-5 py-3">
+                      মাদরাসা
+                    </th>
+                    <th scope="col" className="px-5 py-3 whitespace-nowrap">
+                      মারকায
+                    </th>
+                    <th scope="col" className="px-5 py-3 whitespace-nowrap">
+                      মারহালা / পাড়া
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-5 py-3 text-right cursor-pointer hover:text-slate-900 select-none whitespace-nowrap"
+                      onClick={() => handleSort('questionCount')}
+                    >
+                      প্রশ্ন সংখ্যা{' '}
+                      {sortConfig.key === 'questionCount'
+                        ? sortConfig.direction === 'asc'
+                          ? '↑'
+                          : '↓'
+                        : ''}
+                    </th>
+                    <th scope="col" className="px-5 py-3 text-right whitespace-nowrap">
+                      কার্যক্রম
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredAndSortedPapers.map((paper) => {
+                    const displayName =
+                      paper.madrasaName ||
+                      markazData
+                        .flatMap((m) => m.madrasas)
+                        .find((mad) => mad.code === paper.madrasa)?.name ||
+                      paper.madrasa;
+
+                    return (
+                      <tr key={paper.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-5 py-3.5 whitespace-nowrap text-slate-600 tabular-nums">
+                          {paper.createdAt.toLocaleDateString('bn-BD')}
+                        </td>
+                        <td className="px-5 py-3.5 font-semibold text-slate-900 max-w-xs">
+                          <div className="truncate">{displayName}</div>
+                          {paper.examTitle && (
+                            <div className="text-xs font-normal text-slate-500 truncate mt-0.5">
+                              {paper.examTitle}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 text-slate-700 whitespace-nowrap">
+                          {paper.markaz}
+                        </td>
+                        <td className="px-5 py-3.5 text-slate-600 whitespace-nowrap tabular-nums">
+                          {paper.marhala} · {paper.paraGroup}
+                        </td>
+                        <td className="px-5 py-3.5 text-right text-slate-800 font-medium tabular-nums whitespace-nowrap">
+                          {toBanglaDigits(paper.quranQuestions.length)} টি
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => {
+                                setActivePaperId(paper.id);
+                                setView('print');
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 hover:bg-teal-50 px-2.5 py-1.5 rounded-lg transition-colors"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              দেখুন ও প্রিন্ট
+                            </button>
+                            <button
+                              onClick={() => {
+                                setActivePaperId(paper.id);
+                                setView('edit');
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+                              aria-label="সম্পাদনা"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            {paperToDelete === paper.id ? (
+                              <div className="inline-flex items-center gap-1 ml-1">
+                                <button
+                                  onClick={() => handleDeletePaper(paper.id)}
+                                  className="text-xs bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded-md font-medium"
+                                >
+                                  নিশ্চিত
+                                </button>
+                                <button
+                                  onClick={() => setPaperToDelete(null)}
+                                  className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-md"
+                                >
+                                  না
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => setPaperToDelete(paper.id)}
+                                className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                aria-label="মুছে ফেলুন"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredAndSortedPapers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="text-center py-10 text-slate-500 text-sm">
+                        আপনার অনুসন্ধান অনুযায়ী কোনো প্রশ্নপত্র পাওয়া যায়নি।
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex h-screen bg-[#F6F7F6] overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
+      <Sidebar
+        activeView={view}
+        onNavigate={(nextView) => {
+          if (nextView === 'print' && !activePaperId && savedQuestionPapers.length > 0) {
+            setActivePaperId(savedQuestionPapers[0].id);
+          }
+          setView(nextView);
+        }}
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        paperCount={savedQuestionPapers.length}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:overflow-visible">
+        <Header
+          activeView={view}
+          onMenuClick={() => setIsSidebarOpen(true)}
+          onNewPaperClick={() => setView('add')}
+        />
+
+        <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 print:p-0 print:overflow-visible">
+          {renderContent()}
+        </main>
+
+        <Footer />
+      </div>
+
+      {/* Subtle toast notification */}
+      {toast && (
+        <div className="no-print fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-xl flex items-center gap-2 border border-slate-700">
+          <CheckCircle2 className="w-4 h-4 text-teal-400 flex-shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const App: React.FC = () => {
+  return (
+    <ErrorBoundary>
+      <FirebaseProvider>
+        <DashboardApp />
+      </FirebaseProvider>
+    </ErrorBoundary>
+  );
+};
+
+export default App;
