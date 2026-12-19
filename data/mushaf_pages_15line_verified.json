@@ -30,18 +30,18 @@
       "start_surah": 2,
       "start_ayah": 1,
       "end_surah": 2,
-      "end_ayah": 4,
-      "ayah_range": "2:1-2:4",
+      "end_ayah": 5,
+      "ayah_range": "2:1-2:5",
       "verification_status": "verified"
     },
     {
       "online_page": 3,
       "print_page": 4,
       "start_surah": 2,
-      "start_ayah": 5,
+      "start_ayah": 6,
       "end_surah": 2,
       "end_ayah": 15,
-      "ayah_range": "2:5-2:15",
+      "ayah_range": "2:6-2:15",
       "verification_status": "verified"
     },
     {
@@ -312,7 +312,7 @@
       "end_surah": 2,
       "end_ayah": 197,
       "ayah_range": "2:194-2:197",
-      "verification_status": "auto_fixed_from_next_page"
+      "verification_status": "verified"
     },
     {
       "online_page": 31,
@@ -432,7 +432,7 @@
       "end_surah": 2,
       "end_ayah": 256,
       "ayah_range": "2:253-2:256",
-      "verification_status": "auto_fixed_duplicate_entry"
+      "verification_status": "verified"
     },
     {
       "online_page": 43,
@@ -2122,7 +2122,7 @@
       "end_surah": 10,
       "end_ayah": 25,
       "ayah_range": "10:21-10:25",
-      "verification_status": "auto_fixed_duplicate_entry"
+      "verification_status": "verified"
     },
     {
       "online_page": 212,
@@ -2342,7 +2342,7 @@
       "end_surah": 11,
       "end_ayah": 108,
       "ayah_range": "11:98-11:108",
-      "verification_status": "auto_fixed_from_next_page"
+      "verification_status": "verified"
     },
     {
       "online_page": 234,
@@ -4167,11 +4167,11 @@
     {
       "online_page": 416,
       "print_page": 417,
-      "start_surah": 24,
-      "start_ayah": 54,
-      "end_surah": 24,
-      "end_ayah": 58,
-      "ayah_range": "24:54-24:58",
+      "start_surah": 32,
+      "start_ayah": 11,
+      "end_surah": 32,
+      "end_ayah": 20,
+      "ayah_range": "32:11-32:20",
       "verification_status": "verified"
     },
     {
@@ -4237,11 +4237,11 @@
     {
       "online_page": 423,
       "print_page": 424,
-      "start_surah": 24,
-      "start_ayah": 54,
-      "end_surah": 24,
-      "end_ayah": 58,
-      "ayah_range": "24:54-24:58",
+      "start_surah": 33,
+      "start_ayah": 36,
+      "end_surah": 33,
+      "end_ayah": 43,
+      "ayah_range": "33:36-33:43",
       "verification_status": "verified"
     },
     {
@@ -4617,11 +4617,11 @@
     {
       "online_page": 461,
       "print_page": 462,
-      "start_surah": 24,
-      "start_ayah": 54,
-      "end_surah": 24,
-      "end_ayah": 58,
-      "ayah_range": "24:54-24:58",
+      "start_surah": 39,
+      "start_ayah": 22,
+      "end_surah": 39,
+      "end_ayah": 31,
+      "ayah_range": "39:22-39:31",
       "verification_status": "verified"
     },
     {

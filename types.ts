@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-export type AppView = 'list' | 'add' | 'edit' | 'print' | 'bank';
+export type AppView = 'list' | 'add' | 'edit' | 'print' | 'bank' | 'bulk';
 
 export interface NavItem {
   id: AppView;
@@ -64,6 +64,7 @@ export type {
   MutashabihatType,
   DifficultyLevel,
   QuestionRole,
+  VerificationPolicy,
   AyahLineSegment,
   MushafLine,
   MushafPage,

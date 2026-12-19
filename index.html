@@ -11,13 +11,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Hind+Siliguri:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Amiri+Quran&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <style>
       :root {
-        --font-bengali: 'Hind Siliguri', sans-serif;
-        --font-arabic: 'Amiri Quran', 'KFGQPC Uthman Taha Naskh', serif;
+        --font-bengali: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+        --font-arabic: 'Amiri', 'Amiri Quran', 'KFGQPC Uthman Taha Naskh', serif;
       }
 
       body {
@@ -31,6 +31,7 @@
         font-family: var(--font-arabic);
         direction: rtl;
         text-align: right;
+        letter-spacing: 0 !important;
       }
 
       .tabular-nums {
@@ -88,6 +89,22 @@
         .print-break-inside-avoid {
           break-inside: avoid;
           page-break-inside: avoid;
+        }
+
+        .print-paper-break {
+          break-after: page;
+          page-break-after: always;
+        }
+
+        .print-paper-break:last-child {
+          break-after: auto;
+          page-break-after: auto;
+        }
+
+        .font-arabic {
+          font-family: var(--font-arabic) !important;
+          direction: rtl !important;
+          letter-spacing: 0 !important;
         }
       }
     </style>

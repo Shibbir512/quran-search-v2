@@ -1,7 +1,6 @@
 import sampleMushafRaw from '../data/mushaf_15line_sample.json';
 import sampleMutashabihatRaw from '../data/mutashabihat_sample.json';
-import mutashabihatDbRaw from '../data/mutashabihat_db.json';
-import verifiedPagesRaw from '../data/mushaf_pages_15line_verified.json';
+import verifiedPagesRaw from '../data/mushaf_pages_15line.json';
 import type {
   AyahRangeLineMetrics,
   DecadeId,
@@ -624,12 +623,65 @@ export function getSampleMutashabihatDataset(): MutashabihatDataset {
   return res.dataset;
 }
 
-export function getDefaultMutashabihatDataset(): MutashabihatDataset {
-  const res = validateMutashabihatDataset(mutashabihatDbRaw);
+let cachedDefaultMutashabihat: MutashabihatDataset | null = null;
+let cachedFullMushaf: MushafDataset | null = null;
+
+/**
+ * Dynamically imports and validates data/mushaf_15line_full.json (all 610 pages)
+ * so Vite code-splits the 2.1 MB dataset out of the main application bundle.
+ */
+export async function loadFullMushafDataset(): Promise<MushafDataset> {
+  if (cachedFullMushaf) return cachedFullMushaf;
+  const mod = await import('../data/mushaf_15line_full.json');
+  const res = validateMushafDataset(mod.default ?? mod);
+  if (!res.valid || !res.dataset) {
+    throw new Error(`Full 15-Line Mushaf dataset is invalid: ${res.errors.join('; ')}`);
+  }
+  cachedFullMushaf = res.dataset;
+  return cachedFullMushaf;
+}
+
+export async function loadActiveMushafDataset(): Promise<MushafDataset> {
+  const stored = safeGetStorage(MUSHAF_STORAGE_KEY);
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      const res = validateMushafDataset(parsed);
+      if (res.valid && res.dataset) return res.dataset;
+    } catch {
+      // Fallback to full 610-page Mushaf dataset
+    }
+  }
+  return loadFullMushafDataset();
+}
+
+/**
+ * Dynamically imports and validates data/mutashabihat_db.json so Vite code-splits
+ * the large dataset out of the main application bundle.
+ */
+export async function loadDefaultMutashabihatDataset(): Promise<MutashabihatDataset> {
+  if (cachedDefaultMutashabihat) return cachedDefaultMutashabihat;
+  const mod = await import('../data/mutashabihat_db.json');
+  const res = validateMutashabihatDataset(mod.default ?? mod);
   if (!res.valid || !res.dataset) {
     throw new Error(`Mutashabihat DB is invalid: ${res.errors.join('; ')}`);
   }
-  return res.dataset;
+  cachedDefaultMutashabihat = res.dataset;
+  return cachedDefaultMutashabihat;
+}
+
+export async function loadActiveMutashabihatDataset(): Promise<MutashabihatDataset> {
+  const stored = safeGetStorage(MUTASHABIHAT_STORAGE_KEY);
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      const res = validateMutashabihatDataset(parsed);
+      if (res.valid && res.dataset) return res.dataset;
+    } catch {
+      // Fallback to default verified CC0 Mutashabihat DB
+    }
+  }
+  return loadDefaultMutashabihatDataset();
 }
 
 export function getActiveMushafDataset(): MushafDataset {
@@ -640,10 +692,10 @@ export function getActiveMushafDataset(): MushafDataset {
       const res = validateMushafDataset(parsed);
       if (res.valid && res.dataset) return res.dataset;
     } catch {
-      // Fallback to sample dataset
+      // Fallback to sample dataset synchronously; call loadActiveMushafDataset() for full 610 pages
     }
   }
-  return getSampleMushafDataset();
+  return cachedFullMushaf || getSampleMushafDataset();
 }
 
 export function importMushafJson(jsonText: string): ValidationResult<MushafDataset> {
@@ -663,6 +715,11 @@ export function importMushafJson(jsonText: string): ValidationResult<MushafDatas
   return result;
 }
 
+export async function resetMushafDatasetToDefault(): Promise<MushafDataset> {
+  safeRemoveStorage(MUSHAF_STORAGE_KEY);
+  return loadFullMushafDataset();
+}
+
 export function resetMushafDatasetToSample(): MushafDataset {
   safeRemoveStorage(MUSHAF_STORAGE_KEY);
   return getSampleMushafDataset();
@@ -676,10 +733,10 @@ export function getActiveMutashabihatDataset(): MutashabihatDataset {
       const res = validateMutashabihatDataset(parsed);
       if (res.valid && res.dataset) return res.dataset;
     } catch {
-      // Fallback to default verified CC0 Mutashabihat DB
+      // Fallback to sample dataset synchronously; call loadActiveMutashabihatDataset() for full DB
     }
   }
-  return getDefaultMutashabihatDataset();
+  return cachedDefaultMutashabihat || getSampleMutashabihatDataset();
 }
 
 export function importMutashabihatJson(jsonText: string): ValidationResult<MutashabihatDataset> {
@@ -699,7 +756,12 @@ export function importMutashabihatJson(jsonText: string): ValidationResult<Mutas
   return result;
 }
 
+export async function resetMutashabihatDatasetToDefault(): Promise<MutashabihatDataset> {
+  safeRemoveStorage(MUTASHABIHAT_STORAGE_KEY);
+  return loadDefaultMutashabihatDataset();
+}
+
 export function resetMutashabihatDatasetToSample(): MutashabihatDataset {
   safeRemoveStorage(MUTASHABIHAT_STORAGE_KEY);
-  return getDefaultMutashabihatDataset();
+  return getSampleMutashabihatDataset();
 }

@@ -3,6 +3,7 @@ import { X, Search, CheckSquare, Square, Loader2, BookOpen, Scissors } from 'luc
 import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage } from '../utils/quranData';
 import { surahList, getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
 import { smartTrimArabicAyahs } from '../utils/arabicTrim';
+import { fetchSurahVerses } from '../utils/quranApiService';
 
 interface QuranSearchToolProps {
   onClose: () => void;
@@ -16,33 +17,6 @@ interface Verse {
 }
 
 type SearchMode = 'page' | 'surah';
-
-// In-memory cache to avoid redundant network fetches for the same surah
-const surahCache = new Map<number, { ayah: number; arabic: string }[]>();
-
-const fetchSurahVerses = async (surahNum: number): Promise<{ ayah: number; arabic: string }[]> => {
-  const cached = surahCache.get(surahNum);
-  if (cached) return cached;
-
-  const url = `https://api.alquran.cloud/v1/surah/${surahNum}/quran-indopak`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`সার্ভার থেকে সূরা ${toBanglaDigits(surahNum)} লোড করা যায়নি (HTTP ${response.status})।`);
-  }
-
-  const data = await response.json();
-  if (data.code !== 200 || !data.data?.ayahs) {
-    throw new Error('কুরআন API থেকে সঠিক ডাটা পাওয়া যায়নি।');
-  }
-
-  const parsed = data.data.ayahs.map((ayah: any) => ({
-    ayah: Number(ayah.numberInSurah),
-    arabic: String(ayah.text || '').trim(),
-  }));
-
-  surahCache.set(surahNum, parsed);
-  return parsed;
-};
 
 const verseKey = (v: Verse) => `${v.surah}:${v.ayah}`;
 

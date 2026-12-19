@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import {
   collection,
   onSnapshot,
@@ -28,6 +28,7 @@ import Footer from './components/Footer';
 import AddQuestion from './components/AddQuestion';
 import PrintablePaperView from './components/PrintablePaperView';
 import QuestionBankManager from './components/QuestionBankManager';
+const BulkGenerator = lazy(() => import('./components/BulkGenerator'));
 import { markazData, marhalaData, type Madrasa } from './utils/madrasaData';
 import { tajweedQuestions, duaMasalaQuestions } from './utils/questionData';
 import {
@@ -94,6 +95,7 @@ const DashboardApp: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const [savedQuestionPapers, setSavedQuestionPapers] = useState<SavedQuestionPaper[]>([]);
+  const [papersLimit, setPapersLimit] = useState<number>(250);
   const [papersLoading, setPapersLoading] = useState(true);
   const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
   const [bankLoading, setBankLoading] = useState(true);
@@ -141,7 +143,7 @@ const DashboardApp: React.FC = () => {
     const papersQuery = query(
       collection(db, QUESTION_PAPERS_COLLECTION),
       where('ownerId', '==', uid),
-      limit(100)
+      limit(papersLimit)
     );
 
     const unsubscribe = onSnapshot(
@@ -158,7 +160,7 @@ const DashboardApp: React.FC = () => {
     );
 
     return unsubscribe;
-  }, [authReady, uid]);
+  }, [authReady, uid, papersLimit]);
 
   // Live Firestore subscription for user's custom question bank
   useEffect(() => {
@@ -383,6 +385,32 @@ const DashboardApp: React.FC = () => {
           customQuestions={customQuestions}
           loading={bankLoading}
         />
+      );
+    }
+
+    if (view === 'bulk') {
+      return (
+        <Suspense
+          fallback={
+            <div className="bg-white border border-slate-200 rounded-xl p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin text-teal-700" />
+              <p className="text-sm">বাল্ক জেনারেটর লোড হচ্ছে...</p>
+            </div>
+          }
+        >
+          <BulkGenerator
+            ownerId={user.uid}
+            customQuestions={customQuestions}
+            onBatchSaved={(savedCount) => {
+              if (savedCount > papersLimit) {
+                setPapersLimit(Math.min(3500, savedCount + 100));
+              }
+              showToast(`${toBanglaDigits(savedCount)} টি প্রশ্নপত্র সফলভাবে ক্লাউডে সংরক্ষিত হয়েছে।`);
+              setView('list');
+            }}
+            onOpenQuestionBank={() => setView('bank')}
+          />
+        </Suspense>
       );
     }
 
@@ -804,6 +832,17 @@ const DashboardApp: React.FC = () => {
                 </tbody>
               </table>
             </div>
+
+            {savedQuestionPapers.length >= papersLimit && papersLimit < 3500 && (
+              <div className="flex justify-center pt-2">
+                <button
+                  onClick={() => setPapersLimit((curr) => Math.min(3500, curr + 500))}
+                  className="text-xs sm:text-sm font-semibold text-teal-800 bg-white border border-slate-300 hover:bg-slate-50 px-5 py-2.5 rounded-lg transition-colors"
+                >
+                  আরও প্রশ্নপত্র লোড করুন (বর্তমান সীমা: {toBanglaDigits(papersLimit)})
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>

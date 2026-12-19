@@ -10,9 +10,10 @@ import {
   buildMushafIndex,
   calculateAyahRangeLines,
   findVerifiedPageForVerse,
-  getDefaultMutashabihatDataset,
   getPageRegion,
   getVerifiedMushafPages,
+  loadDefaultMutashabihatDataset,
+  loadFullMushafDataset,
   validateMushafDataset,
   validateMutashabihatDataset,
 } from '../utils/mushafDataStore';
@@ -23,6 +24,7 @@ import {
   selectExamBatch,
   selectExamPaper,
 } from '../utils/questionSelectionEngine';
+import { buildPdfExportChunks } from '../utils/batchPdfService';
 import type { MushafDataset, MutashabihatDataset } from '../utils/mushafTypes';
 
 function loadJson(relPath: string): unknown {
@@ -67,37 +69,50 @@ test('Smart Auto-Trim preserves harakat, ignores waqf symbols, and avoids dangli
   // Harakat/tashdid preserved
   assert.ok(result.openingPhrase.includes('لِلْمَلَائِكَةِ'));
   assert.ok(result.closingPhrase.includes('رَغَدًا'));
-  // Does not end opening phrase on dangling preposition like في / من / على
+  // Does not end opening phrase on dangling preposition like في / من / على or إلا
   const danglingCase =
     'أُولَٰئِكَ عَلَىٰ هُدًى فِي قُلُوبِهِم مَّرَضٌ فَزَادَهُمُ اللَّهُ مَرَضًا وَلَهُمْ عَذَابٌ أَلِيمٌ بِمَا كَانُوا يَكْذِبُونَ';
   const danglingRes = smartTrimArabicAyahsWithMeta(danglingCase, { startWords: 4, endWords: 4 });
   assert.ok(!danglingRes.openingPhrase.endsWith('فِي'));
+
+  // Ayat al-Kursi (2:255): must NOT stop opening phrase on إِلَّا
+  const ayatAlKursi =
+    'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ مَن ذَا الَّذِي يَشْفَعُ عِندَهُ إِلَّا بِإِذْنِهِ ۚ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ ۖ وَلَا يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلَّا بِمَا شَاءَ ۚ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهُوَ الْعَلِيُّ الْعَظِيمُ';
+  const kursiRes = smartTrimArabicAyahsWithMeta(ayatAlKursi, { startWords: 4, endWords: 4 });
+  assert.ok(!kursiRes.openingPhrase.endsWith('إِلَّا'));
+  assert.ok(kursiRes.openingPhrase.includes('هُوَ'));
 
   // Short text untouched, empty safe
   assert.equal(smartTrimArabicAyahs('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'), 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ');
   assert.equal(smartTrimArabicAyahs('   '), '');
 });
 
-test('Verified 610-page JSON lookup returns exact online & print pages and excludes non-verified entries', () => {
+test('Verified 610-page JSON lookup returns exact online & print pages with all 610 pages verified', () => {
   const allPages = getVerifiedMushafPages(false);
   const strictlyVerified = getVerifiedMushafPages(true);
 
   assert.equal(allPages.length, 610);
-  assert.equal(strictlyVerified.length, 606);
+  assert.equal(strictlyVerified.length, 610);
 
   const p1 = findVerifiedPageForVerse(1, 1);
   assert.ok(p1);
   assert.equal(p1.online_page, 1);
   assert.equal(p1.print_page, 2);
 
+  // Page 2 ends at 2:5 and page 3 starts at 2:6 per Quran.pdf
+  assert.equal(findVerifiedPageForVerse(2, 5, true)?.online_page, 2);
+  assert.equal(findVerifiedPageForVerse(2, 6, true)?.online_page, 3);
+
+  // Fixed pages 416, 423, 461 & PDF-verified pages 30, 42, 211, 233
+  assert.equal(findVerifiedPageForVerse(2, 195, true)?.online_page, 30);
+  assert.equal(findVerifiedPageForVerse(32, 19, true)?.online_page, 416);
+  assert.equal(findVerifiedPageForVerse(33, 37, true)?.online_page, 423);
+  assert.equal(findVerifiedPageForVerse(39, 24, true)?.online_page, 461);
+
   const p610 = findVerifiedPageForVerse(114, 6);
   assert.ok(p610);
   assert.equal(p610.online_page, 610);
   assert.equal(p610.print_page, 611);
-
-  // Page 30 has verification_status !== 'verified' so strict lookup must exclude it
-  const p30Strict = findVerifiedPageForVerse(2, 195, true);
-  assert.equal(p30Strict, null);
 });
 
 test('15-line Mushaf validator & cross-page line calculation work accurately', () => {
@@ -305,8 +320,8 @@ test('Policy v1.0 achieves 3-region diversity, difficulty balance, and 3,000-pap
   assert.ok(elapsedMs < 15000, `Expected 3000 papers in <15s, took ${elapsedMs}ms`);
 });
 
-test('Default Mutashabihat DB (Waqar144 CC0) enforces strict same-decade references and page mapping', () => {
-  const db = getDefaultMutashabihatDataset();
+test('Default Mutashabihat DB (Waqar144 CC0) enforces strict same-decade references and page mapping', async () => {
+  const db = await loadDefaultMutashabihatDataset();
   assert.equal(db.verified, true);
   assert.equal(db.entries.length, 787);
 
@@ -315,4 +330,157 @@ test('Default Mutashabihat DB (Waqar144 CC0) enforces strict same-decade referen
     assert.ok(entry.page_number && entry.page_number >= 1 && entry.page_number <= 610);
     assert.ok(entry.type === 'same_surah' || entry.type === 'different_surah');
   }
+});
+
+test('Batch PDF chunker splits 3,000 papers cleanly into safe 100-paper and center-wise files', () => {
+  const mockPapers = Array.from({ length: 3000 }, (_, i) => ({
+    marhala: 'ত্রিশ পারা',
+    paraGroup: '১-৩০',
+    markaz: i < 150 ? 'Narsingdi' : 'Madhabdi',
+    madrasa: String(1000 + i),
+    madrasaName: `Madrasa ${i + 1}`,
+    examTitle: '',
+    quranQuestions: [],
+    tajweedQuestionIds: [],
+    duaMasalaQuestionIds: [],
+    tajweedSnapshot: [],
+    duaMasalaSnapshot: [],
+  }));
+
+  const fixedChunks = buildPdfExportChunks(mockPapers, { mode: 'fixed', chunkSize: 100 });
+  assert.equal(fixedChunks.length, 30);
+  assert.equal(fixedChunks[0].fileName, 'Quran_Exam_Batch_0001-0100.pdf');
+  assert.equal(fixedChunks[29].fileName, 'Quran_Exam_Batch_2901-3000.pdf');
+
+  const centerChunks = buildPdfExportChunks(mockPapers.slice(0, 250), {
+    mode: 'by_markaz',
+    chunkSize: 100,
+  });
+  assert.equal(centerChunks.length, 3); // Narsingdi (100 + 50) + Madhabdi (100)
+  assert.ok(centerChunks.every((c) => c.papers.length <= 100));
+});
+
+test('Full 610-page 15-line Mushaf + Mutashabihat DB passes 100-paper Policy v1.0 dry-run across all 4 modes', async () => {
+  const [fullMushaf, mutDb] = await Promise.all([
+    loadFullMushafDataset(),
+    loadDefaultMutashabihatDataset(),
+  ]);
+
+  assert.equal(fullMushaf.pages.length, 610);
+  assert.equal(fullMushaf.verified, true);
+
+  const ctx = createPolicyEngineContext(fullMushaf, mutDb, {
+    verificationPolicy: 'verified_only',
+  });
+
+  const modes = ['1-10', '11-20', '21-30', 'all_three'] as const;
+  const targets = Array.from({ length: 100 }, (_, i) => ({
+    examCenterCode: String(2000 + i),
+    examCenterName: `Center ${i + 1}`,
+    markaz: 'নরসিংদী সদর',
+    marhala: 'দশ/ত্রিশ পারা',
+    paraGroup: modes[i % 4],
+    decadeMode: modes[i % 4],
+  }));
+
+  const { papers, historyIndex } = selectExamBatch(ctx, targets, {
+    verificationPolicy: 'verified_only',
+    baseSeed: 2026,
+    batchId: 'full_610_dryrun',
+  });
+
+  assert.equal(papers.length, 100);
+  let div3Count = 0;
+  let balancedCount = 0;
+
+  for (const p of papers) {
+    const [q1, q2, q3] = p.questions;
+    assert.equal(q1.difficulty, 'easy');
+    assert.equal(q1.mutashabihat.length, 0);
+
+    for (const q of [q2, q3]) {
+      assert.ok(q.mutashabihat.length >= 1);
+      for (const m of q.mutashabihat) {
+        assert.ok(m.primary_ayah > q.from_ayah && m.primary_ayah < q.to_ayah);
+        assert.ok(isMutashabihatStrictlyInDecade(m, q.decade));
+      }
+    }
+
+    const q2Ids = new Set(q2.mutashabihat.map((m) => m.id));
+    assert.equal(q3.mutashabihat.some((m) => q2Ids.has(m.id)), false);
+
+    for (const q of p.questions) {
+      assert.ok(q.line_count >= 10 && q.line_count <= 12);
+      assert.equal(q.verification_status, 'verified');
+    }
+
+    if (p.region_diversity_count === 3) div3Count++;
+    if (p.difficulty_profile[1] !== p.difficulty_profile[2]) balancedCount++;
+  }
+
+  assert.ok(div3Count >= 90, `Expected >=90 papers with all 3 regions, got ${div3Count}`);
+  assert.ok(balancedCount >= 80, `Expected >=80 papers with balanced Q2!=Q3 difficulty, got ${balancedCount}`);
+  assert.ok(historyIndex.rangeCounts.size >= 150, `Expected broad range spread, got ${historyIndex.rangeCounts.size}`);
+});
+
+test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf, dangling start/end, custom options, whitespace)', () => {
+  // 1. Empty / whitespace
+  assert.equal(smartTrimArabicAyahs(''), '');
+  assert.equal(smartTrimArabicAyahs('   \n\t  '), '');
+
+  // 2. Short range (<= 10 words) returned verbatim
+  const shortText = 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ الرَّحْمَٰنِ الرَّحِيمِ مَالِكِ يَوْمِ الدِّينِ';
+  assert.equal(smartTrimArabicAyahs(shortText), shortText);
+
+  // 3. Long range preserves harakat & tashdid with 4 start + 4 end words
+  const longText =
+    'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ لِيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ أُولُو الْأَلْبَابِ الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ';
+  assert.equal(
+    smartTrimArabicAyahs(longText),
+    'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ ... الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ'
+  );
+
+  // 4. Waqf marks & ayah numbers are not counted as words
+  const textWithMarkers =
+    'كِتَابٌ ۖ أُنزِلَ ۚ إِلَيْكَ ١ مُبَارَكٌ لِيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ ٢ أُولُو الْأَلْبَابِ ۖ الصَّادِقُونَ ۚ الْمُتَّقُونَ الْعَابِدُونَ ٣ الشَّاكِرُونَ';
+  const markerRes = smartTrimArabicAyahs(textWithMarkers);
+  assert.equal(markerRes.startsWith('كِتَابٌ ۖ أُنزِلَ ۚ إِلَيْكَ ١ مُبَارَكٌ'), true);
+  assert.equal(markerRes.endsWith('الصَّادِقُونَ ۚ الْمُتَّقُونَ الْعَابِدُونَ ٣ الشَّاكِرُونَ'), true);
+  assert.ok(markerRes.includes(' ... '));
+
+  // 5. Dangling start preposition (فِي) pulls the next word
+  const textWithDanglingStart =
+    'جَعَلَ اللَّهُ النُّورَ فِي السَّمَاوَاتِ وَالْأَرْضِ وَمَا بَيْنَهُمَا مِنَ الْآيَاتِ الْبَيِّنَاتِ لِقَوْمٍ يَعْقِلُونَ';
+  assert.equal(
+    smartTrimArabicAyahs(textWithDanglingStart).startsWith('جَعَلَ اللَّهُ النُّورَ فِي السَّمَاوَاتِ ... '),
+    true
+  );
+
+  // 6. Dangling preposition before closing snippet (مِنْ) is pulled into closing snippet
+  const textWithDanglingEnd =
+    'كَتَبَ اللَّهُ الرَّحْمَةَ عَلَى نَفْسِهِ لِيَجْمَعَنَّكُمْ يَوْمَ الْقِيَامَةِ مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ';
+  assert.equal(
+    smartTrimArabicAyahs(textWithDanglingEnd).endsWith(' ... مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ'),
+    true
+  );
+
+  // 7. Custom options (startWords, endWords, separator)
+  const customLong =
+    'وَسَارِعُوا إِلَى مَغْفِرَةٍ رَبِّكُمْ وَجَنَّةٍ عَرْضُهَا السَّمَاوَاتُ وَالْأَرْضُ أُعِدَّتْ لِلْمُتَّقِينَ الصَّابِرِينَ الصَّادِقِينَ';
+  assert.equal(
+    smartTrimArabicAyahs(customLong, {
+      startWords: 3,
+      endWords: 3,
+      separator: ' [...] ',
+    }),
+    'وَسَارِعُوا إِلَى مَغْفِرَةٍ [...] لِلْمُتَّقِينَ الصَّابِرِينَ الصَّادِقِينَ'
+  );
+
+  // 8. Normalizes extra spaces and newlines into a single line
+  const messyText =
+    '  كِتَابٌ   أُنزِلَ\nإِلَيْكَ   مُبَارَكٌ   لِيَدَّبَّرُوا\n\nآيَاتِهِ  وَلِيَتَذَكَّرَ  أُولُو  الْأَلْبَابِ  الصَّادِقُونَ  الْمُتَّقُونَ  الْعَابِدُونَ  الشَّاكِرُونَ  ';
+  assert.equal(
+    smartTrimArabicAyahs(messyText),
+    'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ ... الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ'
+  );
 });

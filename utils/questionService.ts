@@ -2,6 +2,8 @@ import {
   collection,
   doc,
   addDoc,
+  getDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
@@ -216,3 +218,188 @@ export async function deleteCustomQuestion(questionId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export interface BulkSaveItem {
+  docId: string;
+  paper: PaperInput;
+}
+
+export interface BulkSaveProgress {
+  total: number;
+  committedCount: number;
+  failedCount: number;
+  currentChunk: number;
+  totalChunks: number;
+  committedDocIds: string[];
+  errors: Array<{ chunkIndex: number; startIdx: number; endIdx: number; error: string }>;
+}
+
+const VALID_DOC_ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
+
+/**
+ * Normalizes a deterministic Firestore document ID to satisfy firestore.rules isValidId().
+ */
+export function makeDeterministicPaperId(batchId: string, index: number, centerCode: string): string {
+  const cleanBatch = batchId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 48);
+  const cleanCode = centerCode.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 32) || 'c';
+  const raw = `${cleanBatch}_${String(index + 1).padStart(4, '0')}_${cleanCode}`.slice(0, 120);
+  return VALID_DOC_ID_REGEX.test(raw) ? raw : `batch_${Date.now()}_${index + 1}`;
+}
+
+/**
+ * Saves up to 3,000+ question papers in safe Firestore writeBatch chunks (50-100 docs per chunk),
+ * skipping already-committed IDs for safe checkpoint/resume without duplicates.
+ */
+export async function saveQuestionPapersBatchChunked(
+  ownerId: string,
+  items: BulkSaveItem[],
+  options: {
+    chunkSize?: number;
+    alreadyCommittedDocIds?: Set<string>;
+    maxRetries?: number;
+    shouldStop?: () => boolean;
+    onChunkCommitted?: (
+      chunkDocIds: string[],
+      progress: BulkSaveProgress
+    ) => Promise<void> | void;
+    onProgress?: (progress: BulkSaveProgress) => void;
+  } = {}
+): Promise<BulkSaveProgress> {
+  const chunkSize = Math.min(100, Math.max(10, options.chunkSize ?? 50));
+  const maxRetries = options.maxRetries ?? 2;
+  const committedSet = new Set<string>(options.alreadyCommittedDocIds || []);
+
+  const pendingItems = items.filter((item) => !committedSet.has(item.docId));
+  const totalChunks = Math.ceil(pendingItems.length / chunkSize);
+
+  const progress: BulkSaveProgress = {
+    total: items.length,
+    committedCount: committedSet.size,
+    failedCount: 0,
+    currentChunk: 0,
+    totalChunks,
+    committedDocIds: Array.from(committedSet),
+    errors: [],
+  };
+
+  options.onProgress?.({ ...progress });
+
+  const isResuming = (options.alreadyCommittedDocIds?.size || 0) > 0;
+
+  for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+    if (options.shouldStop?.()) {
+      break;
+    }
+
+    const start = chunkIdx * chunkSize;
+    const rawSlice = pendingItems.slice(start, start + chunkSize);
+    progress.currentChunk = chunkIdx + 1;
+
+    // On resume (or after permission-denied), skip docs that already exist in Firestore
+    // to safely recover from a crash between batch.commit() and checkpoint persistence.
+    const filterNonExistingSlice = async (itemsToCheck: BulkSaveItem[]) => {
+      const checks = await Promise.all(
+        itemsToCheck.map(async (item) => {
+          try {
+            const snap = await getDoc(doc(db, QUESTION_PAPERS_COLLECTION, item.docId));
+            return { item, exists: snap.exists() };
+          } catch {
+            // If doc does not exist, firestore.rules allow get evaluates ownerId and may deny; treat as non-existent
+            return { item, exists: false };
+          }
+        })
+      );
+      const alreadyThere: string[] = [];
+      const missing: BulkSaveItem[] = [];
+      checks.forEach(({ item, exists }) => {
+        if (exists) alreadyThere.push(item.docId);
+        else missing.push(item);
+      });
+      return { alreadyThere, missing };
+    };
+
+    let slice = rawSlice;
+    if (isResuming) {
+      const { alreadyThere, missing } = await filterNonExistingSlice(rawSlice);
+      if (alreadyThere.length > 0) {
+        alreadyThere.forEach((id) => committedSet.add(id));
+        progress.committedDocIds = Array.from(committedSet);
+        progress.committedCount = committedSet.size;
+        await options.onChunkCommitted?.(alreadyThere, { ...progress });
+      }
+      slice = missing;
+    }
+
+    if (slice.length === 0) {
+      options.onProgress?.({ ...progress });
+      continue;
+    }
+
+    let attempt = 0;
+    let lastError: unknown = null;
+    let succeeded = false;
+
+    while (attempt <= maxRetries && !succeeded) {
+      try {
+        const batch = writeBatch(db);
+        for (const item of slice) {
+          const ref = doc(db, QUESTION_PAPERS_COLLECTION, item.docId);
+          batch.set(ref, {
+            ownerId,
+            ...sanitizePaperPayload(item.paper),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        succeeded = true;
+      } catch (err) {
+        lastError = err;
+        attempt++;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (errMsg.toLowerCase().includes('permission') && slice.length > 0) {
+          // Re-check for docs committed in an interrupted prior attempt
+          const { alreadyThere, missing } = await filterNonExistingSlice(slice);
+          if (alreadyThere.length > 0) {
+            alreadyThere.forEach((id) => committedSet.add(id));
+            progress.committedDocIds = Array.from(committedSet);
+            progress.committedCount = committedSet.size;
+            await options.onChunkCommitted?.(alreadyThere, { ...progress });
+            slice = missing;
+            if (slice.length === 0) {
+              succeeded = true;
+              break;
+            }
+          }
+        }
+        if (attempt <= maxRetries) {
+          await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+        }
+      }
+    }
+
+    if (succeeded) {
+      const ids = slice.map((s) => s.docId);
+      ids.forEach((id) => committedSet.add(id));
+      progress.committedDocIds = Array.from(committedSet);
+      progress.committedCount = committedSet.size;
+      await options.onChunkCommitted?.(ids, { ...progress });
+    } else {
+      const msg =
+        lastError instanceof Error ? lastError.message : String(lastError || 'Unknown batch error');
+      progress.failedCount += slice.length;
+      progress.errors.push({
+        chunkIndex: chunkIdx,
+        startIdx: start,
+        endIdx: start + slice.length - 1,
+        error: msg,
+      });
+    }
+
+    options.onProgress?.({ ...progress });
+  }
+
+  return progress;
+}
+
+export { setDoc };

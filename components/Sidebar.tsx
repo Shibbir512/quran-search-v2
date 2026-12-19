@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, FilePlus2, Printer, ListChecks, LogOut, X } from 'lucide-react';
+import { BookOpen, FilePlus2, Printer, ListChecks, LogOut, X, Sparkles } from 'lucide-react';
 import type { AppView, NavItem } from '../types';
 import { useFirebaseAuth } from './FirebaseAuthContext';
 import emblemImg from '../src/assets/images/madrasa_board_emblem_1797670489278.jpg';
@@ -15,6 +15,7 @@ interface SidebarProps {
 const navItems: NavItem[] = [
   { id: 'list', name: 'প্রশ্ন তালিকা', icon: <BookOpen className="w-4 h-4" /> },
   { id: 'add', name: 'নতুন প্রশ্নপত্র', icon: <FilePlus2 className="w-4 h-4" /> },
+  { id: 'bulk', name: 'বাল্ক জেনারেটর', icon: <Sparkles className="w-4 h-4" /> },
   { id: 'print', name: 'প্রিন্ট সেকশন', icon: <Printer className="w-4 h-4" /> },
   { id: 'bank', name: 'প্রশ্ন ব্যাংক', icon: <ListChecks className="w-4 h-4" /> },
 ];

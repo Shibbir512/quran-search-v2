@@ -12,6 +12,7 @@ const viewTitles: Record<AppView, string> = {
   list: 'প্রশ্ন তালিকা',
   add: 'নতুন প্রশ্নপত্র',
   edit: 'প্রশ্নপত্র সম্পাদনা',
+  bulk: 'বাল্ক জেনারেটর',
   print: 'প্রিন্ট সেকশন',
   bank: 'প্রশ্ন ব্যাংক',
 };
