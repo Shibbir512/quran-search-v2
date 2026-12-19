@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Pencil, Trash2, Check, X, Search } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Plus, Pencil, Trash2, Check, X, Search, RotateCcw } from 'lucide-react';
 import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
 import {
   createCustomQuestion,
@@ -17,11 +17,52 @@ interface QuestionBankManagerProps {
 }
 
 type FilterTab = 'all' | CustomQuestionCategory;
+type SourceFilter = 'all' | 'custom' | 'default';
 
 const categoryLabel: Record<CustomQuestionCategory, string> = {
   tajweed: 'তাজবীদ',
   dua: 'দোয়া',
   masala: 'মাসআলা',
+};
+
+const normalizeSearch = (value: string): string =>
+  value
+    .normalize('NFC')
+    .replace(/\u09AF\u09BC/g, '\u09DF') // য় -> য়
+    .replace(/\u09A1\u09BC/g, '\u09DC') // ড় -> ড়
+    .replace(/\u09A2\u09BC/g, '\u09DD') // ঢ় -> ঢ়
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const escapeRegex = (str: string): string =>
+  str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const buildBanglaHighlightRegex = (query: string): RegExp | null => {
+  const normalized = normalizeSearch(query);
+  if (!normalized) return null;
+  const pattern = escapeRegex(normalized)
+    .replace(/\u09DF/g, '(?:\u09DF|\u09AF\u09BC)')
+    .replace(/\u09DC/g, '(?:\u09DC|\u09A1\u09BC)')
+    .replace(/\u09DD/g, '(?:\u09DD|\u09A2\u09BC)')
+    .replace(/ /g, '\\s+');
+  return new RegExp(`(${pattern})`, 'gi');
+};
+
+const renderHighlightedText = (text: string, query: string): React.ReactNode => {
+  const regex = buildBanglaHighlightRegex(query);
+  if (!regex) return text;
+  const parts = text.split(regex);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark key={idx} className="bg-amber-100 text-slate-900 rounded px-0.5">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
 };
 
 const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
@@ -30,6 +71,7 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
   loading,
 }) => {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
   // Add form state
@@ -94,32 +136,78 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
     setDeleteId(null);
   };
 
-  const defaultItems: Array<{ id: string; category: CustomQuestionCategory; text: string; isCustom: false }> = [
-    ...tajweedQuestions.map((q) => ({ id: q.id, category: 'tajweed' as const, text: q.text, isCustom: false as const })),
-    ...duaMasalaQuestions.map((q) => ({
-      id: q.id,
-      category: (q.type === 'দোয়া' ? 'dua' : 'masala') as CustomQuestionCategory,
-      text: q.text,
-      isCustom: false as const,
-    })),
-  ];
+  const defaultItems = useMemo(
+    () => [
+      ...tajweedQuestions.map((q) => ({
+        id: q.id,
+        category: 'tajweed' as CustomQuestionCategory,
+        text: q.text,
+        isCustom: false as const,
+      })),
+      ...duaMasalaQuestions.map((q) => ({
+        id: q.id,
+        category: (q.type === 'দোয়া' ? 'dua' : 'masala') as CustomQuestionCategory,
+        text: q.text,
+        isCustom: false as const,
+      })),
+    ],
+    []
+  );
 
-  const customItems = customQuestions.map((q) => ({
-    ...q,
-    isCustom: true as const,
-  }));
+  const customItems = useMemo(
+    () =>
+      customQuestions.map((q) => ({
+        ...q,
+        isCustom: true as const,
+      })),
+    [customQuestions]
+  );
 
-  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const normalizedSearch = useMemo(() => normalizeSearch(searchTerm), [searchTerm]);
 
-  const filterList = <T extends { category: CustomQuestionCategory; text: string }>(items: T[]) =>
-    items.filter(
-      (item) =>
-        (activeTab === 'all' || item.category === activeTab) &&
-        (!normalizedSearch || item.text.toLowerCase().includes(normalizedSearch))
-    );
+  const countsSourcePool = useMemo(() => {
+    if (sourceFilter === 'custom') return customItems;
+    if (sourceFilter === 'default') return defaultItems;
+    return [...customItems, ...defaultItems];
+  }, [sourceFilter, customItems, defaultItems]);
 
-  const visibleCustom = filterList(customItems);
-  const visibleDefault = filterList(defaultItems);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<FilterTab, number> = {
+      all: 0,
+      tajweed: 0,
+      dua: 0,
+      masala: 0,
+    };
+    countsSourcePool.forEach((item) => {
+      counts.all += 1;
+      counts[item.category] += 1;
+    });
+    return counts;
+  }, [countsSourcePool]);
+
+  const matchesFilters = (item: { category: CustomQuestionCategory; text: string; isCustom: boolean }) => {
+    if (activeTab !== 'all' && item.category !== activeTab) return false;
+    if (!normalizedSearch) return true;
+    const sourceLabel = item.isCustom ? 'কাস্টম' : 'ডিফল্ট';
+    const haystack = normalizeSearch(`${item.text} ${categoryLabel[item.category]} ${sourceLabel}`);
+    return haystack.includes(normalizedSearch);
+  };
+
+  const visibleCustom =
+    sourceFilter === 'default' ? [] : customItems.filter(matchesFilters);
+  const visibleDefault =
+    sourceFilter === 'custom' ? [] : defaultItems.filter(matchesFilters);
+
+  const hasActiveFilters =
+    activeTab !== 'all' || sourceFilter !== 'all' || normalizedSearch.length > 0;
+
+  const totalVisibleCount = visibleCustom.length + visibleDefault.length;
+
+  const resetFilters = () => {
+    setActiveTab('all');
+    setSourceFilter('all');
+    setSearchTerm('');
+  };
 
   const tabs: { id: FilterTab; label: string }[] = [
     { id: 'all', label: 'সব প্রশ্ন' },
@@ -190,37 +278,103 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
         </div>
       </form>
 
-      {/* Filter bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto max-w-full">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
-                activeTab === tab.id
-                  ? 'bg-white text-slate-900'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+      {/* Filter & Search bar */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="ক্যাটাগরি ফিল্টার"
+            className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start overflow-x-auto max-w-full"
+          >
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-white text-teal-800 font-semibold border border-slate-200/80'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      isActive ? 'text-teal-700' : 'text-slate-400'
+                    }`}
+                  >
+                    ({toBanglaDigits(categoryCounts[tab.id])})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:min-w-[380px]">
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value as SourceFilter)}
+              aria-label="উৎস অনুযায়ী ফিল্টার"
+              className="sm:w-36 px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             >
-              {tab.label}
-            </button>
-          ))}
+              <option value="all">সব উৎস</option>
+              <option value="custom">শুধু কাস্টম</option>
+              <option value="default">শুধু ডিফল্ট</option>
+            </select>
+
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="প্রশ্ন বা বিভাগ লিখুন..."
+                aria-label="প্রশ্ন খুঁজুন"
+                className="w-full pl-9 pr-9 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="সার্চ মুছুন"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="প্রশ্ন খুঁজুন..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-          />
-        </div>
-      </div>
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <span className="text-slate-600 tabular-nums">
+              ফলাফল: <strong className="text-slate-900">{toBanglaDigits(totalVisibleCount)}</strong> টি প্রশ্ন
+              {sourceFilter === 'all' && (
+                <span className="text-slate-500">
+                  {' '}
+                  (কাস্টম: {toBanglaDigits(visibleCustom.length)}, ডিফল্ট: {toBanglaDigits(visibleDefault.length)})
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>ফিল্টার রিসেট</span>
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Custom Questions Section */}
+      {sourceFilter !== 'default' && (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-800">আপনার কাস্টম প্রশ্ন</h3>
@@ -232,8 +386,21 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
         {loading ? (
           <div className="p-6 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
         ) : visibleCustom.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            কোনো কাস্টম প্রশ্ন পাওয়া যায়নি। উপরের ফর্ম থেকে নতুন প্রশ্ন যোগ করুন।
+          <div className="p-8 text-center text-sm text-slate-500 space-y-2">
+            <p>
+              {hasActiveFilters
+                ? 'নির্বাচিত ফিল্টার বা অনুসন্ধান অনুযায়ী কোনো কাস্টম প্রশ্ন পাওয়া যায়নি।'
+                : 'কোনো কাস্টম প্রশ্ন পাওয়া যায়নি। উপরের ফর্ম থেকে নতুন প্রশ্ন যোগ করুন।'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline underline-offset-2"
+              >
+                সব ফিল্টার রিসেট করুন
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -278,7 +445,9 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm text-slate-900 leading-relaxed">{q.text}</p>
+                      <p className="text-sm text-slate-900 leading-relaxed">
+                        {renderHighlightedText(q.text, searchTerm)}
+                      </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {categoryLabel[q.category]} · কাস্টম
                       </p>
@@ -326,8 +495,10 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Built-in Default Questions */}
+      {sourceFilter !== 'custom' && (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-800">ডিফল্ট প্রশ্নসমূহ</h3>
@@ -339,19 +510,35 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
         <div className="divide-y divide-slate-100">
           {visibleDefault.map((q) => (
             <div key={q.id} className="px-4 sm:px-6 py-3">
-              <p className="text-sm text-slate-800 leading-relaxed">{q.text}</p>
+              <p className="text-sm text-slate-800 leading-relaxed">
+                {renderHighlightedText(q.text, searchTerm)}
+              </p>
               <p className="text-xs text-slate-500 mt-0.5">
                 {categoryLabel[q.category]} · ডিফল্ট
               </p>
             </div>
           ))}
           {visibleDefault.length === 0 && (
-            <div className="p-6 text-center text-sm text-slate-500">
-              কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।
+            <div className="p-6 text-center text-sm text-slate-500 space-y-2">
+              <p>
+                {hasActiveFilters
+                  ? 'নির্বাচিত ফিল্টার বা অনুসন্ধান অনুযায়ী কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'
+                  : 'কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'}
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline underline-offset-2"
+                >
+                  সব ফিল্টার রিসেট করুন
+                </button>
+              )}
             </div>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };
