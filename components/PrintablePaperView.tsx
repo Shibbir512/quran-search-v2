@@ -20,7 +20,11 @@ import {
   recordPrintEntries,
   type PrintLogEntry,
 } from '../utils/printHistoryStore';
-import PaperSheetContent from './PaperSheetContent';
+import {
+  A5PrintBatch,
+  QuestionPaperPrintView,
+} from '../src/components/QuestionPaperPrintView';
+import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
 
 interface PrintablePaperViewProps {
@@ -356,18 +360,11 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     );
   };
 
-  // Dedicated print-only DOM for Question Bank multi-set printing
+  // Dedicated print-only DOM for Question Bank multi-set printing (1 pre-cut A5 landscape sheet per paper)
   if (activeMultiPrintPapers && activeMultiPrintPapers.length > 0) {
     return (
-      <div className="print-area max-w-4xl mx-auto">
-        {activeMultiPrintPapers.map((item, idx) => (
-          <PaperSheetContent
-            key={`${item.id}_${idx}`}
-            paper={item}
-            isBatchItem={idx < activeMultiPrintPapers.length - 1}
-            className="print:border-0 print:rounded-none print:p-0"
-          />
-        ))}
+      <div className="print-area">
+        <A5PrintBatch papers={activeMultiPrintPapers.map(toQuestionPaperProps)} />
       </div>
     );
   }
@@ -1061,24 +1058,17 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
           </div>
         </section>
 
-        {/* Live A4 Sheet */}
+        {/* Live Pre-Cut A5 Landscape Sheet (210mm × 147mm) */}
         {resolvedPrintPaper && (
-          <div className="print-area">
-            <PaperSheetContent
-              paper={resolvedPrintPaper}
-              isBatchItem={safeCopyCount > 1}
-              className="border border-slate-200 rounded-xl p-6 sm:p-10 md:p-12 print:border-0 print:rounded-none print:p-0"
-            />
+          <div className="print-area overflow-x-auto pb-2">
+            <QuestionPaperPrintView {...toQuestionPaperProps(resolvedPrintPaper)} />
             {safeCopyCount > 1 && (
               <div className="hidden print:block">
-                {Array.from({ length: safeCopyCount - 1 }, (_, i) => (
-                  <PaperSheetContent
-                    key={`print_copy_${i + 2}`}
-                    paper={resolvedPrintPaper}
-                    isBatchItem={i + 2 < safeCopyCount}
-                    className="print:border-0 print:rounded-none print:p-0"
-                  />
-                ))}
+                <A5PrintBatch
+                  papers={Array.from({ length: safeCopyCount - 1 }, () =>
+                    toQuestionPaperProps(resolvedPrintPaper)
+                  )}
+                />
               </div>
             )}
           </div>

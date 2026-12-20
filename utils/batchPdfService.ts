@@ -1,6 +1,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import PaperSheetContent, { type PrintablePaperLike } from '../components/PaperSheetContent';
+import type { PrintablePaperLike } from '../components/PaperSheetContent';
+import { QuestionPaperPrintView } from '../src/components/QuestionPaperPrintView';
+import { toQuestionPaperProps } from './paperPrintAdapter';
 import type { PaperInput } from './questionService';
 
 export type BatchChunkMode = 'fixed' | 'by_markaz';
@@ -160,12 +162,11 @@ export async function exportPdfChunksSequentially(
 
   callbacks.onProgress({ ...progress });
 
-  // Printable area inside A4 portrait (210mm x 297mm) matching @page margin: 12mm 14mm
-  const MARGIN_X_MM = 14;
-  const MARGIN_Y_MM = 12;
-  const PRINTABLE_W_MM = 210 - MARGIN_X_MM * 2; // 182mm
-  const PRINTABLE_H_MM = 297 - MARGIN_Y_MM * 2; // 273mm
-  const CAPTURE_WIDTH_PX = 688; // ~182mm at 96dpi
+  // Pre-cut A5 Landscape sheet (210mm x 148mm; container 210mm x 147mm with 0 margin)
+  const SHEET_W_MM = 210;
+  const SHEET_H_MM = 147;
+  const CAPTURE_WIDTH_PX = 794; // 210mm at 96dpi
+  const CAPTURE_HEIGHT_PX = 556; // 147mm at 96dpi
 
   // Offscreen host container (reused cleanly for one paper at a time)
   const host = document.createElement('div');
@@ -187,9 +188,9 @@ export async function exportPdfChunksSequentially(
       progress.currentFileName = chunk.fileName;
 
       const pdf = new jsPDF({
-        orientation: 'portrait',
+        orientation: 'landscape',
         unit: 'mm',
-        format: 'a4',
+        format: [210, 148],
         compress: true,
       });
 
@@ -225,14 +226,16 @@ export async function exportPdfChunksSequentially(
 
         const mountEl = document.createElement('div');
         mountEl.style.width = `${CAPTURE_WIDTH_PX}px`;
+        mountEl.style.height = `${CAPTURE_HEIGHT_PX}px`;
         mountEl.style.backgroundColor = '#ffffff';
-        mountEl.style.padding = '2px';
         host.appendChild(mountEl);
 
         const root = createRoot(mountEl);
-        root.render(React.createElement(PaperSheetContent, { paper }));
+        root.render(React.createElement(QuestionPaperPrintView, toQuestionPaperProps(paper)));
 
         await waitForRenderAndFonts(mountEl);
+        // Allow AutoFitArabicLine effect to complete re-fit after fonts.ready
+        await new Promise((r) => setTimeout(r, 20));
 
         const canvas = await html2canvas(mountEl, {
           scale: 2,
@@ -240,73 +243,17 @@ export async function exportPdfChunksSequentially(
           backgroundColor: '#ffffff',
           logging: false,
           width: CAPTURE_WIDTH_PX,
+          height: CAPTURE_HEIGHT_PX,
           windowWidth: 1024,
         });
 
         root.unmount();
         host.removeChild(mountEl);
 
-        const totalImgHeightMm = (canvas.height * PRINTABLE_W_MM) / canvas.width;
-
-        if (totalImgHeightMm <= PRINTABLE_H_MM) {
-          if (hasAddedFirstPdfPage) pdf.addPage();
-          hasAddedFirstPdfPage = true;
-          const imgData = canvas.toDataURL('image/jpeg', 0.92);
-          pdf.addImage(
-            imgData,
-            'JPEG',
-            MARGIN_X_MM,
-            MARGIN_Y_MM,
-            PRINTABLE_W_MM,
-            totalImgHeightMm,
-            undefined,
-            'FAST'
-          );
-        } else {
-          // Slice tall paper cleanly across consecutive A4 pages
-          const sliceHeightPx = Math.floor((PRINTABLE_H_MM * canvas.width) / PRINTABLE_W_MM);
-          let yOffsetPx = 0;
-
-          while (yOffsetPx < canvas.height) {
-            const currentSlicePx = Math.min(sliceHeightPx, canvas.height - yOffsetPx);
-            const sliceCanvas = document.createElement('canvas');
-            sliceCanvas.width = canvas.width;
-            sliceCanvas.height = currentSlicePx;
-            const ctx = sliceCanvas.getContext('2d');
-            if (ctx) {
-              ctx.fillStyle = '#ffffff';
-              ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-              ctx.drawImage(
-                canvas,
-                0,
-                yOffsetPx,
-                canvas.width,
-                currentSlicePx,
-                0,
-                0,
-                canvas.width,
-                currentSlicePx
-              );
-            }
-            const sliceHeightMm = (currentSlicePx * PRINTABLE_W_MM) / canvas.width;
-            if (hasAddedFirstPdfPage) pdf.addPage();
-            hasAddedFirstPdfPage = true;
-            const sliceData = sliceCanvas.toDataURL('image/jpeg', 0.92);
-            pdf.addImage(
-              sliceData,
-              'JPEG',
-              MARGIN_X_MM,
-              MARGIN_Y_MM,
-              PRINTABLE_W_MM,
-              sliceHeightMm,
-              undefined,
-              'FAST'
-            );
-            sliceCanvas.width = 0;
-            sliceCanvas.height = 0;
-            yOffsetPx += currentSlicePx;
-          }
-        }
+        if (hasAddedFirstPdfPage) pdf.addPage([210, 148], 'landscape');
+        hasAddedFirstPdfPage = true;
+        const imgData = canvas.toDataURL('image/jpeg', 0.94);
+        pdf.addImage(imgData, 'JPEG', 0, 0, SHEET_W_MM, SHEET_H_MM, undefined, 'FAST');
 
         // Explicitly release canvas memory before next paper
         canvas.width = 0;

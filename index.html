@@ -55,13 +55,8 @@
         background-color: #94a3b8;
       }
 
-      /* A4 Print Stylesheet */
+      /* Print base overrides (page size owned by src/styles/questionPaperPrint.css: A5 landscape) */
       @media print {
-        @page {
-          size: A4 portrait;
-          margin: 12mm 14mm;
-        }
-
         html,
         body,
         #root {

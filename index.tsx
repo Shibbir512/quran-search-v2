@@ -2,6 +2,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './src/styles/fonts.css';
+import './src/styles/questionPaperPrint.css';
 import App from './App';
 
 const rootElement = document.getElementById('root');

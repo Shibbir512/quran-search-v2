@@ -11,7 +11,9 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import PaperSheetContent, { type PrintablePaperLike } from './PaperSheetContent';
+import type { PrintablePaperLike } from './PaperSheetContent';
+import { A5PrintBatch } from '../src/components/QuestionPaperPrintView';
+import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
 import type { PaperInput } from '../utils/questionService';
 import {
   buildPdfExportChunks,
@@ -203,15 +205,8 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
           </div>
         </div>
 
-        <div className="print-area max-w-4xl mx-auto p-6 sm:p-10 space-y-10 print:space-y-0 print:p-0">
-          {chunk.papers.map((paper, idx) => (
-            <PaperSheetContent
-              key={('id' in paper && paper.id) || idx}
-              paper={paper}
-              isBatchItem={true}
-              className="border border-slate-200 rounded-xl p-6 sm:p-10 print:border-0 print:rounded-none print:p-0"
-            />
-          ))}
+        <div className="print-area overflow-x-auto p-4 sm:p-6 print:p-0">
+          <A5PrintBatch papers={chunk.papers.map(toQuestionPaperProps)} />
         </div>
       </div>
     );
