@@ -165,6 +165,10 @@ export interface AyahRangeLineMetrics {
  */
 export interface QuestionHistoryRecord {
   id: string;
+  /** Optional owning paper document ID for instant delete-and-reclaim tracking */
+  paper_id?: string;
+  /** Soft-delete flag; deleted records are excluded from active usage indexes */
+  deleted?: boolean;
   exam_date: string;
   decade_mode: DecadeMode;
   resolved_decade: DecadeId;

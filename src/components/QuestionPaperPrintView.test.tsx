@@ -53,13 +53,14 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(html.match(/class="frame-outer"/g) || []).toHaveLength(3);
     expect(html.match(/class="frame-inner"/g) || []).toHaveLength(3);
     expect(html.match(/<img[^>]*class="corner-ornament c-(?:tl|tr|bl|br)"/g) || []).toHaveLength(12);
-    expect(html.match(/data:image\/png;base64,/g) || []).toHaveLength(12);
+    // 4 corners + 1 watermark + 1 header logo = 6 inline PNG data URIs per sheet (3 * 6 = 18)
+    expect(html.match(/data:image\/png;base64,/g) || []).toHaveLength(18);
     expect(html).not.toContain('<svg');
     expect(html).toContain('class="tanjim-exam-pill-text"');
 
-    // Watermark & header logo both use tanjim-logo.png (no local file:// path)
+    // Watermark & header logo both use inline base64 Data URI (no local file:// path)
     expect(html.match(/class="watermark"/g) || []).toHaveLength(3);
-    expect(html).toContain('tanjim-logo.png');
+    expect(html.match(/class="tanjim-logo"/g) || []).toHaveLength(3);
     expect(html).not.toContain('file:///home/bard');
 
     // Zero transform attributes on corner SVGs (html2canvas bug fix)
@@ -118,13 +119,20 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(css).toContain('border-bottom: 1pt solid #000000;');
     expect(css).toContain('width: 58mm;');
     expect(css).toContain('height: 58mm;');
-    expect(css).toContain('opacity: 0.05;');
+    expect(css).toContain('opacity: 0.07;');
+    expect(css).toContain('print-color-adjust: exact;');
     expect(css).toContain('border-right: 0.5pt solid #444444;');
 
-    // Uses project Indo-Pak Arabic font, pill baseline fix, PNG corner ornaments, aligned header logo/section row, and Arabic gap
+    // Uses project Indo-Pak Arabic font, balanced native window.print() padding, and scoped .is-html2canvas-export hacks
     expect(css).toContain("'AlQuran IndoPak'");
     expect(css).toContain('width: 15.5mm;');
     expect(css).toContain('height: 15.5mm;');
+    expect(css).toContain('padding: 1.3mm 6mm;');
+    expect(css).toContain('padding: 1.8mm 0;');
+    expect(css).toContain('top: 0;');
+    expect(css).toContain('.is-html2canvas-export .tanjim-exam-pill');
+    expect(css).toContain('.is-html2canvas-export .tanjim-exam-pill-text');
+    expect(css).toContain('.is-html2canvas-export .sec-title-row');
     expect(css).toContain('top: 1.5mm;');
     expect(css).toContain('margin-bottom: 0;');
     expect(css).toContain('padding: 1.2mm 0 3mm;');

@@ -2,7 +2,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PrintablePaperLike } from '../components/PaperSheetContent';
 import { QuestionPaperPrintView } from '../src/components/QuestionPaperPrintView';
+import { waitForPrintAssets } from '../src/utils/printAssets';
 import { toQuestionPaperProps } from './paperPrintAdapter';
+import { validatePapersBeforePrint } from './printValidation';
 import type { PaperInput } from './questionService';
 
 export type BatchChunkMode = 'fixed' | 'by_markaz';
@@ -106,26 +108,6 @@ export function buildPdfExportChunks(
   return chunks;
 }
 
-async function waitForRenderAndFonts(container: HTMLElement): Promise<void> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    await document.fonts.ready;
-  }
-  const imgs = Array.from(container.querySelectorAll('img'));
-  await Promise.all(
-    imgs.map((img) =>
-      img.complete
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            img.onload = () => resolve();
-            img.onerror = () => resolve();
-          })
-    )
-  );
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-  );
-}
-
 /**
  * Exports chunks sequentially, rendering only ONE paper offscreen at a time
  * and immediately releasing DOM + canvas memory so 3,000 papers never crash the browser.
@@ -138,6 +120,26 @@ export async function exportPdfChunksSequentially(
     shouldCancel?: () => boolean;
   }
 ): Promise<BatchPdfProgress> {
+  // Hard pre-export validation: refuse to export any paper with missing/fallback Arabic text
+  const allPapersToCheck = chunks.flatMap((c) => c.papers);
+  const validation = validatePapersBeforePrint(allPapersToCheck);
+  if (!validation.valid) {
+    const errorProgress: BatchPdfProgress = {
+      status: 'error',
+      currentChunk: 0,
+      totalChunks: chunks.length,
+      currentPaperInChunk: 0,
+      chunkTotalPapers: 0,
+      overallCompleted: 0,
+      overallTotal: allPapersToCheck.length,
+      currentFileName: '',
+      exportedFiles: [],
+      errorMessage: validation.summaryBn,
+    };
+    callbacks.onProgress(errorProgress);
+    return errorProgress;
+  }
+
   const [{ jsPDF }, html2canvasMod] = await Promise.all([
     import('jspdf'),
     import('html2canvas'),
@@ -225,6 +227,7 @@ export async function exportPdfChunksSequentially(
         callbacks.onProgress({ ...progress });
 
         const mountEl = document.createElement('div');
+        mountEl.className = 'is-html2canvas-export';
         mountEl.style.width = `${CAPTURE_WIDTH_PX}px`;
         mountEl.style.height = `${CAPTURE_HEIGHT_PX}px`;
         mountEl.style.backgroundColor = '#ffffff';
@@ -233,7 +236,7 @@ export async function exportPdfChunksSequentially(
         const root = createRoot(mountEl);
         root.render(React.createElement(QuestionPaperPrintView, toQuestionPaperProps(paper)));
 
-        await waitForRenderAndFonts(mountEl);
+        await waitForPrintAssets(mountEl);
         // Allow AutoFitArabicLine effect to complete re-fit after fonts.ready
         await new Promise((r) => setTimeout(r, 20));
 

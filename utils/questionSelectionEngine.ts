@@ -211,9 +211,60 @@ export interface ExamSelectionOptions {
   pageZoneUsage?: Map<number, { usedZones: Set<string>; count: number }>;
   /** Policy v2.1 Three-Thirds segment map built from lockedPlan.eligibleRange */
   segmentsMap?: Record<DivisionKey, DivisionThirds>;
+  /** Enforce hard batch-isolation against historyIndex.batchUsedQuestions (defaults to true when maxReuse is set) */
+  enforceBatchIsolation?: boolean;
   /** Optional deterministic seed for reproducible selection */
   seed?: number;
   batchId?: string;
+  /** Optional owning paper ID for Policy v2.2 delete-and-reclaim tracking */
+  paperId?: string;
+}
+
+/**
+ * Returns the physical line number (1..15) of the very first ayah on a Mushaf page
+ * (normally 1, or e.g. 3 when a Surah header + Bismillah occupy Lines 1–2).
+ */
+export function getFirstAyahLineOnPage(page: { lines?: Array<{ line_number: number; line_type: string; segments?: unknown[] }> } | undefined): number {
+  if (!page?.lines) return 1;
+  const firstTextLine = page.lines.find(
+    (l) => l.line_type === 'text' && (!l.segments || l.segments.length > 0)
+  );
+  return firstTextLine ? firstTextLine.line_number : 1;
+}
+
+/**
+ * Policy v2.2 Q1 Page-Start Rule validator:
+ * - Strict mode (default): Q1 MUST start at `firstAyahLineOnPage` (Line 1, or the
+ *   first ayah after a Surah header/Bismillah on that page).
+ * - Fallback mode (`allowStartRegionFallback: true`): allowed ONLY when strict
+ *   page-start slots are exhausted by maxReuse limits; accepts Lines 1–5 only.
+ * - Lines 6–15 are NEVER valid for Q1.
+ */
+export function isValidQ1PageStart(
+  startLine: number,
+  firstAyahLineOnPage = 1,
+  options: { allowStartRegionFallback?: boolean } = {}
+): boolean {
+  if (!Number.isFinite(startLine) || startLine < 1 || startLine > 5) return false;
+  if (startLine === firstAyahLineOnPage) return true;
+  if (options.allowStartRegionFallback) {
+    return startLine >= 1 && startLine <= 5;
+  }
+  return false;
+}
+
+export function assertValidQ1PageStart(
+  startLine: number,
+  firstAyahLineOnPage = 1,
+  options: { allowStartRegionFallback?: boolean } = {}
+): void {
+  if (!isValidQ1PageStart(startLine, firstAyahLineOnPage, options)) {
+    throw new Error(
+      `Q1_PAGE_START_VIOLATION: ১ নং প্রশ্ন অবশ্যই পৃষ্ঠার শুরু থেকে (লাইন ${firstAyahLineOnPage}${
+        options.allowStartRegionFallback ? ' বা সর্বোচ্চ লাইন ১–৫' : ''
+      }) শুরু হতে হবে; পাওয়া গেছে লাইন ${startLine}।`
+    );
+  }
 }
 
 export class PolicyEngineError extends Error {
@@ -520,6 +571,7 @@ function buildPaperHistoryRecords(
 
   return paper.map((q, idx) => ({
     id: `${examDate}_${options.examCenterCode || 'manual'}_q${idx + 1}_${q.surah_number}_${q.from_ayah}_${q.to_ayah}${batchSuffix}`,
+    ...(options.paperId ? { paper_id: options.paperId } : {}),
     exam_date: examDate,
     decade_mode: options.decadeMode,
     resolved_decade: q.decade,
@@ -630,8 +682,16 @@ export function selectExamPaper(
       options.decadeMode === 'all_three' ? '21-30' : options.decadeMode,
     ];
 
+  const enforceBatchIsolation = options.enforceBatchIsolation ?? options.maxReuse !== undefined;
   const isAllowedByReuseAndBatch = (c: RangeCandidate) => {
     if (options.batchUsedIds?.has(c.id)) return false;
+    if (
+      enforceBatchIsolation &&
+      options.batchId &&
+      historyIndex.batchUsedQuestions.get(options.batchId)?.has(c.id)
+    ) {
+      return false;
+    }
     if (options.maxReuse !== undefined) {
       const used = historyIndex.rangeCounts.get(c.id) || 0;
       if (used >= options.maxReuse) return false;
@@ -660,18 +720,58 @@ export function selectExamPaper(
       (!activeSegment || isPageInRanges(c.metrics.start_page, activeSegment.q3Ranges))
   );
 
-  // Q1 (Easy): zero mutashabihat preferred; strictly avoid complex mutashabihat (difficulty >= 3)
-  let q1Candidates = q1PoolAll.filter((c) => c.inDecadeMutashabihat.length === 0);
-  if (q1Candidates.length === 0) {
-    q1Candidates = q1PoolAll.filter((c) => !c.hasComplexMutashabihat);
-    if (q1Candidates.length > 0) {
-      warnings.push('Q1 fell back to mild mutashabihat (difficulty <= 2) due to limited pool.');
-    }
-  }
-  if (q1Candidates.length === 0) {
+  // Q1 (Easy + Policy v2.2 Page-Start Rule):
+  // Prefer zero-mutashabihat starting at Line 1 (or first ayah after Surah header/Bismillah on that page).
+  // ONLY if all strict page-start slots are exhausted may Q1 fall back to Lines 1–5 (top Start region).
+  // Lines 6–15 are NEVER permitted for Q1.
+  const firstLineForCandidate = (c: RangeCandidate) =>
+    getFirstAyahLineOnPage(context.mushafIndex.pagesByNumber.get(c.metrics.start_page));
+
+  const q1EasyStrict = q1PoolAll.filter(
+    (c) =>
+      c.inDecadeMutashabihat.length === 0 &&
+      isValidQ1PageStart(c.metrics.start_line, firstLineForCandidate(c), {
+        allowStartRegionFallback: false,
+      })
+  );
+  const q1MildStrict = q1PoolAll.filter(
+    (c) =>
+      !c.hasComplexMutashabihat &&
+      isValidQ1PageStart(c.metrics.start_line, firstLineForCandidate(c), {
+        allowStartRegionFallback: false,
+      })
+  );
+  const q1EasyFallback = q1PoolAll.filter(
+    (c) =>
+      c.inDecadeMutashabihat.length === 0 &&
+      isValidQ1PageStart(c.metrics.start_line, firstLineForCandidate(c), {
+        allowStartRegionFallback: true,
+      })
+  );
+  const q1MildFallback = q1PoolAll.filter(
+    (c) =>
+      !c.hasComplexMutashabihat &&
+      isValidQ1PageStart(c.metrics.start_line, firstLineForCandidate(c), {
+        allowStartRegionFallback: true,
+      })
+  );
+
+  let q1Candidates: RangeCandidate[];
+  if (q1EasyStrict.length > 0) {
+    q1Candidates = q1EasyStrict;
+  } else if (q1MildStrict.length > 0) {
+    q1Candidates = q1MildStrict;
+    warnings.push('Q1 fell back to mild mutashabihat (difficulty <= 2) at page start due to limited pool.');
+  } else if (q1EasyFallback.length > 0) {
+    q1Candidates = q1EasyFallback;
+    warnings.push('Q1 fell back from Line 1 to Start region (Lines 1–5) because strict page-start slots were exhausted.');
+  } else if (q1MildFallback.length > 0) {
+    q1Candidates = q1MildFallback;
+    warnings.push('Q1 fell back to Start region (Lines 1–5) with mild mutashabihat due to exhausted strict slots.');
+  } else {
     throw new PolicyEngineError(
       'NO_Q1_CANDIDATES',
-      `No eligible Q1 (Easy, 10-12 lines) candidates found in decade ${q1Decade}.`
+      `No eligible Q1 (Easy, Page-Start / Lines 1–5, 10–12 lines) candidates found in decade ${q1Decade}.`
     );
   }
 
@@ -782,13 +882,23 @@ export function selectExamPaper(
         );
         if (sharesMutashabihat) continue;
 
-        // Region diversity across Q1, Q2, Q3 (POLICY.md Section 5)
+        // Policy v2.2 Region diversity: Q1 is always Start (1–5); strongly prefer Q2/Q3
+        // from Middle (6–10) and End (11–15) -> Start -> Middle -> End or Start -> End -> Middle
         const r1 = q1.metrics.start_region;
         const r2 = q2.metrics.start_region;
         const r3 = q3.metrics.start_region;
         const diversityCount =
           r1 === r2 && r2 === r3 ? 1 : r1 !== r2 && r2 !== r3 && r1 !== r3 ? 3 : 2;
-        const diversityBonus = diversityCount === 3 ? -800 : diversityCount === 2 ? -200 : 0;
+        const isIdealStartMiddleEnd =
+          r1 === 'start' &&
+          ((r2 === 'middle' && r3 === 'end') || (r2 === 'end' && r3 === 'middle'));
+        const diversityBonus = isIdealStartMiddleEnd
+          ? -1000
+          : diversityCount === 3
+          ? -800
+          : diversityCount === 2
+          ? -200
+          : 0;
 
         // Difficulty balance: Q1 is 'easy'; Q2 & Q3 aim for complementary ('medium' + 'hard')
         const q3Diff: DifficultyLevel = q3.difficulty === 'easy' ? 'medium' : q3.difficulty;
@@ -859,6 +969,13 @@ export function selectExamPaper(
     q2Item,
     q3Item,
   ];
+
+  // Enforce Policy v2.2 Q1 Page-Start Rule before returning
+  assertValidQ1PageStart(
+    q1Item.start_line,
+    getFirstAyahLineOnPage(context.mushafIndex.pagesByNumber.get(q1Item.online_page)),
+    { allowStartRegionFallback: true }
+  );
 
   if (resolvedDivision && options.segmentsMap) {
     assertPaperFollowsThreeThirdsAndOrder(

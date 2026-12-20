@@ -47,8 +47,11 @@ import {
 } from '../utils/mushafDataStore';
 import {
   appendToHistoryIndex,
+  buildActiveUsageIndex,
   buildHistoryIndex,
+  historyRecordsFromActivePapers,
   loadQuestionHistory,
+  removePaperFromHistory,
   saveQuestionHistory,
 } from '../utils/historyService';
 import {
@@ -70,6 +73,11 @@ import {
   type PreFlightOptions,
 } from '../src/lib/examPreFlightEngine';
 import {
+  assertPaperFollowsThreeThirdsAndOrder,
+  buildAllDivisionSegments,
+} from '../src/lib/divisionSegments';
+import { validatePapersBeforePrint } from '../utils/printValidation';
+import {
   makeDeterministicPaperId,
   saveQuestionPapersBatchChunked,
   type BulkSaveProgress,
@@ -89,12 +97,14 @@ import type {
   MushafDataset,
   MutashabihatDataset,
   QuranQuestion,
+  SavedQuestionPaper,
   VerificationPolicy,
 } from '../types';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
 
 interface BulkGeneratorProps {
   ownerId: string;
+  activePapers?: SavedQuestionPaper[];
   customQuestions: CustomQuestion[];
   onBatchSaved: (savedCount: number) => void;
   onOpenQuestionBank: () => void;
@@ -231,6 +241,7 @@ const QUOTA_PAGE_SIZE = 30;
 
 const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   ownerId,
+  activePapers,
   customQuestions,
   onBatchSaved,
   onOpenQuestionBank,
@@ -601,6 +612,20 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     selected: SelectedExamPaper,
     seedUsed: number
   ): BulkDraftItem => {
+    const resolvedDivision = target.division ?? selected.division;
+    if (resolvedDivision && lockedPlan) {
+      const segs = buildAllDivisionSegments(lockedPlan.eligibleRange);
+      assertPaperFollowsThreeThirdsAndOrder(
+        resolvedDivision,
+        [
+          selected.questions[0].online_page,
+          selected.questions[1].online_page,
+          selected.questions[2].online_page,
+        ],
+        segs
+      );
+    }
+
     const quranQuestions: QuranQuestion[] = selected.questions.map((q, qIdx) => {
       const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
       const trimmedArabic = rawArabic ? smartTrimArabicAyahs(rawArabic) : '';
@@ -638,9 +663,15 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     const mutNote =
       q2.mutashabihat[0]?.note_bn || q3.mutashabihat[0]?.note_bn || undefined;
 
+    const docId = makeDeterministicPaperId(newBatchId, index, target.examCenterCode);
+    const taggedHistoryRecords = selected.history_records.map((rec) => ({
+      ...rec,
+      paper_id: docId,
+    }));
+
     return {
       index,
-      docId: makeDeterministicPaperId(newBatchId, index, target.examCenterCode),
+      docId,
       paper,
       meta: {
         decadeMode: target.decadeMode,
@@ -663,7 +694,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         mutashabihatNote: mutNote,
         verificationStatus: q1.verification_status,
         seedUsed,
-        historyRecords: selected.history_records,
+        historyRecords: taggedHistoryRecords,
       },
     };
   };
@@ -706,7 +737,10 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       });
 
       const newBatchId = `bulk_${Date.now()}`;
-      const existingHistory = loadQuestionHistory();
+      // Policy v2.2: compute active usage strictly from currently active (non-deleted) papers
+      const existingHistory = activePapers
+        ? historyRecordsFromActivePapers(activePapers)
+        : loadQuestionHistory();
       const baseSeed = Math.floor(Date.now() % 1000000);
 
       // Build target centers strictly from examiner's per-Markaz × Marhala/Para-Group quotas when set
@@ -801,12 +835,12 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         });
       });
 
-      // Fetch unique surahs once from api.alquran.cloud
+      // Fetch unique surahs once from api.alquran.cloud (bounded concurrency + automatic retry pass)
       const uniqueSurahList = Array.from(usedSurahs);
       setGenProgressText(
         `ইন্দোপাক আরবি আয়াত লোড হচ্ছে (${toBanglaDigits(uniqueSurahList.length)} টি সূরা)...`
       );
-      const { failedSurahs } = await prefetchSurahs(uniqueSurahList, 6, (loaded, total) => {
+      let { failedSurahs } = await prefetchSurahs(uniqueSurahList, 4, (loaded, total) => {
         if (total > 0) {
           setGenProgressText(
             `আরবি সূরা লোড হচ্ছে: ${toBanglaDigits(loaded)} / ${toBanglaDigits(total)}...`
@@ -815,8 +849,16 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       });
 
       if (failedSurahs.length > 0) {
+        setGenProgressText(
+          `বাদ পড়া ${toBanglaDigits(failedSurahs.length)} টি সূরা পুনরায় লোড হচ্ছে...`
+        );
+        const retryResult = await prefetchSurahs(failedSurahs, 2);
+        failedSurahs = retryResult.failedSurahs;
+      }
+
+      if (failedSurahs.length > 0) {
         setApiWarning(
-          `ইন্টারনেট বা API সমস্যার কারণে ${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড করা যায়নি। চাইলে প্রিভিউতে ম্যানুয়ালি যুক্ত করতে পারবেন।`
+          `ইন্টারনেট বা API সমস্যার কারণে ${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড করা যায়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। এই প্রশ্নগুলো প্রিন্ট/PDF বা সেভ করার আগে ঠিক করতে হবে।`
         );
       }
 
@@ -880,18 +922,29 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         verificationPolicy,
       });
 
-      const history = buildHistoryIndex(
-        draftItems
+      // Policy v2.2: rebuild active usage index excluding the row being regenerated
+      const activeBase = activePapers ? historyRecordsFromActivePapers(activePapers) : [];
+      const history = buildActiveUsageIndex([
+        ...activeBase,
+        ...draftItems
           .filter((_, idx) => idx !== itemIndex)
-          .flatMap((d) => d.meta.historyRecords)
+          .flatMap((d) => d.meta.historyRecords),
+      ]);
+
+      const matchedDiv = DIVISION_OPTIONS.find(
+        (d) => d.marhala === existing.meta.marhala && d.paraGroup === existing.meta.paraGroup
       );
+      const resolvedDivision: ExamDivision =
+        matchedDiv?.value ?? decadeModeToDivision(existing.meta.decadeMode);
+      const segmentsMap = buildAllDivisionSegments(lockedPlan?.eligibleRange);
 
       const newSeed = Math.floor(Math.random() * 9000000) + 1000;
       const selected = selectExamPaper(
         ctx,
         {
           decadeMode: existing.meta.decadeMode,
-          division: decadeModeToDivision(existing.meta.decadeMode),
+          division: resolvedDivision,
+          segmentsMap,
           examCenterCode: existing.meta.examCenterCode,
           examCenterName: existing.meta.examCenterName,
           markaz: existing.meta.markaz,
@@ -905,7 +958,17 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         history
       );
 
-      await prefetchSurahs(selected.questions.map((q) => q.surah_number));
+      assertPaperFollowsThreeThirdsAndOrder(
+        resolvedDivision,
+        [
+          selected.questions[0].online_page,
+          selected.questions[1].online_page,
+          selected.questions[2].online_page,
+        ],
+        segmentsMap
+      );
+
+      await prefetchSurahs(selected.questions.map((q) => q.surah_number), 2);
 
       const rebuilt = buildDraftItem(
         existing.index,
@@ -917,6 +980,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           marhala: existing.meta.marhala,
           paraGroup: existing.meta.paraGroup,
           decadeMode: existing.meta.decadeMode,
+          division: resolvedDivision,
         },
         selected,
         newSeed
@@ -926,6 +990,17 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     } catch (err: any) {
       setGenError(err?.message || 'একক প্রশ্নপত্র পুনরায় তৈরি করতে সমস্যা হয়েছে।');
     }
+  };
+
+  // Policy v2.2: delete a draft paper & immediately reclaim its Mushaf slot, batch lock, and pair-overlaps
+  const handleDeleteDraftItem = (itemIndex: number) => {
+    setDraftItems((prev) => {
+      const removed = prev.find((it) => it.index === itemIndex);
+      if (removed) {
+        removePaperFromHistory(removed.docId);
+      }
+      return prev.filter((it) => it.index !== itemIndex);
+    });
   };
 
   // Random sample check filter
@@ -971,6 +1046,12 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   // Save in safe Firestore chunks with checkpoint/resume
   const handleStartChunkedSave = async () => {
     if (draftItems.length === 0 || !approvedToSave) return;
+
+    const validation = validatePapersBeforePrint(draftItems.map((d) => d.paper));
+    if (!validation.valid) {
+      setGenError(validation.summaryBn);
+      return;
+    }
 
     stopSaveRef.current = false;
     setSaving(true);
@@ -2003,6 +2084,15 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>সম্পাদনা</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDraftItem(item.index)}
+                          disabled={saving || isCommitted}
+                          className="w-full inline-flex items-center justify-center gap-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 disabled:opacity-40 border border-red-200 px-2.5 py-1.5 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>মুছুন</span>
                         </button>
                       </td>
                     </tr>

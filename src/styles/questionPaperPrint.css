@@ -59,7 +59,7 @@
 .c-bl { bottom: -0.6mm; left: -0.6mm; }
 .c-br { bottom: -0.6mm; right: -0.6mm; }
 
-/* Subtle monochrome logo watermark — tuned light for crisp B&W laser printing */
+/* Subtle monochrome logo watermark — tuned for crisp B&W laser/PDF24 printing */
 .watermark {
   position: absolute;
   top: 56%;
@@ -68,10 +68,12 @@
   height: 58mm;
   margin-left: -29mm;
   margin-top: -29mm;
-  opacity: 0.05;
+  opacity: 0.07;
   z-index: 0;
   pointer-events: none;
   object-fit: contain;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .content-layer {
@@ -100,14 +102,12 @@
   padding-right: 3mm;
 }
 
-/* লোগোকে ২-লাইন শিরোনামের সমান উঁচু করে ঠিক মাঝখানে নামানো */
+/* ব্রাউজার প্রিন্টে লোগো পরিষ্কার ও সমানভাবে রাখা */
 .tanjim-logo {
   display: block;
   width: 15.5mm;
   height: 15.5mm;
   object-fit: contain;
-  position: relative;
-  top: 1.5mm;
 }
 
 .tanjim-brand-text-cell {
@@ -139,23 +139,23 @@
   margin: 1.8mm 0 1.4mm;
 }
 
-/* ওভাল বক্সে বাংলা লেখা হুবহু মাঝখানে রাখার জন্য (html2canvas ফিক্স) */
+/* স্বাভাবিক ব্রাউজার ও window.print()-এর জন্য একদম সমান প্যাডিং */
 .tanjim-exam-pill {
   display: inline-block;
-  padding: 0.3mm 6mm 2.7mm;
+  padding: 1.3mm 6mm;
   border: 1.1pt solid #000000;
   border-radius: 999px;
   font-size: 10pt;
   font-weight: 700;
   color: #000000;
-  line-height: 1.15;
+  line-height: 1.25;
   background: transparent;
 }
 
 .tanjim-exam-pill-text {
   display: inline-block;
   position: relative;
-  top: -3px;
+  top: 0;
 }
 
 .tanjim-meta-line {
@@ -169,12 +169,12 @@
 /* Sections — crisp #000000 ink, zero gray fill */
 .sec-title {
   margin: 0 0 2.4mm;
-  padding: 1.2mm 0 3mm;
+  padding: 1.8mm 0;
   border-bottom: 0.6pt solid #000000;
   font-size: 9pt;
   font-weight: 700;
   color: #000000;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .sec-title-row {
@@ -183,6 +183,29 @@
   align-items: center;
   width: 100%;
   gap: 8mm;
+}
+
+/* কেবল jsPDF + html2canvas ক্যাপচারের সময়ই নিচে নামার হ্যাক চালু হবে */
+.is-html2canvas-export .tanjim-exam-pill {
+  padding: 0.3mm 6mm 2.7mm;
+  line-height: 1.15;
+}
+
+.is-html2canvas-export .tanjim-exam-pill-text {
+  top: -3px;
+}
+
+.is-html2canvas-export .sec-title-row {
+  padding: 1.2mm 0 3mm;
+}
+
+.is-html2canvas-export .oral-title.sec-title-row {
+  padding: 0.6mm 0 1.8mm;
+}
+
+.is-html2canvas-export .tanjim-logo {
+  position: relative;
+  top: 1.5mm;
 }
 
 .sec-title-left {
@@ -272,12 +295,14 @@
   padding: 2mm 0 1mm 4.5mm;
 }
 
+/* Clean 2-column side-by-side oral sections — zero background fill */
 .oral-title {
   margin: 0 0 1.4mm;
+  padding: 0.6mm 0;
   font-size: 9pt;
   font-weight: 700;
   color: #000000;
-  line-height: 1.28;
+  line-height: 1.25;
 }
 
 .tanjim-text-list {

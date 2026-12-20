@@ -682,3 +682,13 @@ export const findPageForVerse = (surah: number, ayah: number): string => {
     return '';
 };
 
+/**
+ * Converts a 15-line Indo-Pak online page number (1–610) to the physical
+ * print-copy page number (2–611; offset +1).
+ */
+export const toPrintPageNumber = (onlinePage: string | number): string => {
+    const n = typeof onlinePage === 'number' ? onlinePage : parseInt(String(onlinePage).trim(), 10);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return String(n + 1);
+};
+

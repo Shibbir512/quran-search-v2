@@ -44,6 +44,7 @@ import {
 } from './utils/questionService';
 import type { AppView, CustomQuestion, SavedQuestionPaper } from './types';
 import { toBanglaDigits } from './utils/surahData';
+import { removePaperFromHistory } from './utils/historyService';
 
 const LEGACY_STORAGE_KEY = 'madrasa_question_papers';
 
@@ -246,11 +247,13 @@ const DashboardApp: React.FC = () => {
 
   const handleDeletePaper = async (id: string) => {
     await deleteQuestionPaper(id);
+    // Policy v2.2: immediately reclaim deleted paper's Mushaf slot, batch lock, and pair-overlaps
+    removePaperFromHistory(id);
     if (activePaperId === id) {
       setActivePaperId(null);
     }
     setPaperToDelete(null);
-    showToast('প্রশ্নপত্রটি মুছে ফেলা হয়েছে।');
+    showToast('প্রশ্নপত্রটি মুছে ফেলা হয়েছে এবং এর স্থানটি পুনরায় ব্যবহারের জন্য মুক্ত করা হয়েছে।');
   };
 
   const handleImportLegacy = async () => {
@@ -369,6 +372,7 @@ const DashboardApp: React.FC = () => {
           paper={activePaper}
           allPapers={savedQuestionPapers}
           onSelectPaper={(paper) => setActivePaperId(paper.id)}
+          onOpenPrintCenter={() => setActivePaperId(null)}
           onBack={() => setView('list')}
           onEdit={(paper) => {
             setActivePaperId(paper.id);
@@ -400,6 +404,7 @@ const DashboardApp: React.FC = () => {
         >
           <BulkGenerator
             ownerId={user.uid}
+            activePapers={savedQuestionPapers}
             customQuestions={customQuestions}
             onBatchSaved={(savedCount) => {
               if (savedCount > papersLimit) {
@@ -854,8 +859,8 @@ const DashboardApp: React.FC = () => {
       <Sidebar
         activeView={view}
         onNavigate={(nextView) => {
-          if (nextView === 'print' && !activePaperId && savedQuestionPapers.length > 0) {
-            setActivePaperId(savedQuestionPapers[0].id);
+          if (nextView === 'print') {
+            setActivePaperId(null);
           }
           setView(nextView);
         }}

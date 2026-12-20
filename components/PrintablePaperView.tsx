@@ -31,6 +31,8 @@ import {
 } from '../src/components/MarkazPrintSection';
 import { exportPapersInSafeChunks } from '../utils/batchPdfService';
 import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
+import { validatePapersBeforePrint } from '../utils/printValidation';
+import { waitForPrintAssets } from '../src/utils/printAssets';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
 
 function resolveDivisionKey(marhala: string, paraGroup: string): DivisionKey {
@@ -53,6 +55,7 @@ interface PrintablePaperViewProps {
   paper: SavedQuestionPaper | null;
   allPapers: SavedQuestionPaper[];
   onSelectPaper: (paper: SavedQuestionPaper) => void;
+  onOpenPrintCenter?: () => void;
   onBack: () => void;
   onEdit: (paper: SavedQuestionPaper) => void;
 }
@@ -76,6 +79,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
   paper,
   allPapers,
   onSelectPaper,
+  onOpenPrintCenter,
   onBack,
   onEdit,
 }) => {
@@ -294,6 +298,41 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     return list;
   }, [selectedBulkSets, safeBulkCopies]);
 
+  const triggerBankAllPrint = () => {
+    if (allPapers.length === 0) return;
+    const validation = validatePapersBeforePrint(allPapers);
+    if (!validation.valid) {
+      setPrintNotice(validation.summaryBn);
+      return;
+    }
+    setActiveMultiPrintPapers(allPapers);
+    const handleAfterPrint = () => {
+      const updated = recordPrintEntries(
+        allPapers.map((p) => ({
+          paperId: p.id,
+          zone: p.markaz,
+          markazCode: p.madrasa,
+          markazName: p.madrasaName || p.madrasa,
+          copies: 1,
+          method: 'browser_print' as const,
+        }))
+      );
+      setPrintHistory(updated);
+      setPrintNotice(
+        `✓ সকল সংরক্ষিত প্রশ্নপত্র (${toBanglaDigits(allPapers.length)}টি) একসাথে প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
+      );
+      setActiveMultiPrintPapers(null);
+      window.removeEventListener('afterprint', handleAfterPrint);
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+
+    requestAnimationFrame(() => {
+      waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+        window.setTimeout(() => window.print(), 80);
+      });
+    });
+  };
+
   const triggerBankMultiPrint = () => {
     if (selectedBulkSets.length === 0) return;
     const { finalZone, finalCode, finalName } = resolveBulkMarkaz();
@@ -301,10 +340,14 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       setPrintNotice('প্রিন্টের আগে অনুগ্রহ করে একটি মারকায নির্বাচন করুন অথবা নাম লিখুন।');
       return;
     }
+    const validation = validatePapersBeforePrint(selectedBulkSets);
+    if (!validation.valid) {
+      setPrintNotice(validation.summaryBn);
+      return;
+    }
 
     setActiveMultiPrintPapers(expandedBulkCopies);
-    window.setTimeout(() => {
-      window.print();
+    const handleAfterPrint = () => {
       const updated = recordPrintEntries(
         selectedBulkSets.map((p) => ({
           paperId: p.id,
@@ -320,7 +363,15 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         `✓ ${toBanglaDigits(selectedBulkSets.length)} টি প্রশ্নসেট (${toBanglaDigits(expandedBulkCopies.length)} কপি) "${finalName}"-এর জন্য প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
       );
       setActiveMultiPrintPapers(null);
-    }, 180);
+      window.removeEventListener('afterprint', handleAfterPrint);
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+
+    requestAnimationFrame(() => {
+      waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+        window.setTimeout(() => window.print(), 80);
+      });
+    });
   };
 
   // List view filtering & grouping
@@ -426,21 +477,28 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
 
   const handleSinglePrintClick = () => {
     if (!paper || !resolvedPrintPaper) return;
-    window.print();
-    const updated = recordPrintEntries([
-      {
-        paperId: paper.id,
-        zone: resolvedPrintPaper.markaz,
-        markazCode: resolvedPrintPaper.madrasa,
-        markazName: resolvedPrintPaper.madrasaName,
-        copies: safeCopyCount,
-        method: 'browser_print',
-      },
-    ]);
-    setPrintHistory(updated);
-    setPrintNotice(
-      `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
-    );
+    const validation = validatePapersBeforePrint([resolvedPrintPaper]);
+    if (!validation.valid) {
+      setPrintNotice(validation.summaryBn);
+      return;
+    }
+    waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+      window.print();
+      const updated = recordPrintEntries([
+        {
+          paperId: paper.id,
+          zone: resolvedPrintPaper.markaz,
+          markazCode: resolvedPrintPaper.madrasa,
+          markazName: resolvedPrintPaper.madrasaName,
+          copies: safeCopyCount,
+          method: 'browser_print',
+        },
+      ]);
+      setPrintHistory(updated);
+      setPrintNotice(
+        `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
+      );
+    });
   };
 
   // Dedicated print-only DOM for Question Bank multi-set printing (1 pre-cut A5 landscape sheet per paper)
@@ -537,14 +595,24 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
               </p>
             </div>
             {allPapers.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setBatchModalOpen(true)}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <FileDown className="w-4 h-4" />
-                <span>সকল সেট PDF ({toBanglaDigits(allPapers.length)})</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={triggerBankAllPrint}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>সকল সেট একসাথে প্রিন্ট ({toBanglaDigits(allPapers.length)})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>সকল সেট PDF ({toBanglaDigits(allPapers.length)})</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -983,6 +1051,17 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
               <ArrowLeft className="w-4 h-4" />
               <span>তালিকায় ফিরুন</span>
             </button>
+
+            {onOpenPrintCenter && (
+              <button
+                type="button"
+                onClick={onOpenPrintCenter}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F5C7A] bg-sky-50 hover:bg-sky-100 border border-sky-200 px-3 py-2 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                <span>সবগুলো একসাথে প্রিন্ট</span>
+              </button>
+            )}
 
             {allPapers.length > 1 && (
               <select

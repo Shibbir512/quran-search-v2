@@ -72,9 +72,11 @@ describe('MarkazPrintSection', () => {
   it('lists Markazes with Bengali counts, filters only selected Markaz papers, and renders non-empty groups in strict 7-division canonical order', () => {
     const html = renderToStaticMarkup(<MarkazPrintSection allPapers={samplePapers} />);
 
-    // Dropdown lists both Markazes with Bengali counts
+    // Dropdown lists both Markazes with Bengali counts plus the combined All-Markazes option
+    expect(html).toContain('সকল মারকায (একসাথে — ৬টি প্রশ্ন)');
     expect(html).toContain('আলফা মারকায (৫টি প্রশ্ন)');
     expect(html).toContain('বিটা মারকায (১টি প্রশ্ন)');
+    expect(html).toContain('সকল মারকায একসাথে প্রিন্ট (৬টি)');
     expect(html).toContain("Noto Sans Bengali");
 
     // Empty groups for Markaz A (p10_b2, p20_23) are hidden

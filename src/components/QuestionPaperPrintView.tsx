@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { dedupeRepeatedArabicPrefix } from '../../utils/arabicTrim';
+import { dedupeRepeatedArabicPrefix, normalizeArabicWordWhitespace } from '../../utils/arabicTrim';
+import { TANJIM_LOGO_DATA_URI } from '../utils/printAssets';
 import { CornerOrnaments } from './CornerOrnaments';
 
 export interface QuestionItem {
@@ -30,10 +31,7 @@ function toBnDigits(value: string | number): string {
 }
 
 function cleanArabic(text: string): string {
-  const cleaned = text
-    .replace(/["“”'‘’]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleaned = normalizeArabicWordWhitespace(text.replace(/["“”'‘’]/g, ''));
   return dedupeRepeatedArabicPrefix(cleaned);
 }
 
@@ -80,7 +78,7 @@ function AutoFitArabicLine({
 }
 
 export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
-  logoUrl = `${(typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/'}tanjim-logo.png`,
+  logoUrl = TANJIM_LOGO_DATA_URI,
   examEdition = '২৪তম',
   hijriYear = '১৪৪৮',
   gregorianYear = '২০২৭',

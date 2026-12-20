@@ -26,6 +26,34 @@ export interface SmartTrimResult {
 const NON_WORD_TOKEN_REGEX =
   /^(?:[\u0600-\u0605\u0610-\u061A\u06D6-\u06ED\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]|[\u06DD\u06DE][\u0660-\u0669\u06F0-\u06F90-9]*)+$/;
 
+// শব্দের ভেতরের hair-space (\u200A) + dagger-alif (\u0670) অক্ষুণ্ণ রেখে কেবল প্রকৃত শব্দ-বিভাজক স্পেস নরমালাইজ করা
+const WORD_SEPARATOR_WS_REGEX = /[ \t\r\n\f\v\u00A0\u2028\u2029\u3000]+/g;
+
+// আগের সংরক্ষিত ডেটায় কোনো শব্দের অংশ (যেমন "\u0670\u2060تِ") স্পেস দিয়ে বিচ্ছিন্ন হয়ে থাকলে তা শনাক্ত করতে
+const LEADING_COMBINING_MARK_REGEX = /^[\u064B-\u065F\u0670\u200A\u2060]/;
+
+/**
+ * Normalizes word-separating whitespace while preserving intra-word hair spaces
+ * (U+200A) and word joiners (U+2060) used by Indo-Pak Qur'an text around dagger alif (U+0670).
+ * Without this, JS `\s+` turns `أَزۡوَ\u200Aٰ\u2060جٌ` into two broken words.
+ */
+export function normalizeArabicWordWhitespace(rawText: string): string {
+  const collapsed = (rawText ?? '').replace(WORD_SEPARATOR_WS_REGEX, ' ').trim();
+  if (!collapsed) return '';
+  const parts = collapsed.split(' ');
+  const merged: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    // Re-attach accidental orphaned combining/dagger-alif fragment to the previous word
+    if (merged.length > 0 && LEADING_COMBINING_MARK_REGEX.test(part)) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]}\u200A${part}`;
+    } else {
+      merged.push(part);
+    }
+  }
+  return merged.join(' ');
+}
+
 // শুধু হরকত/তাশদিদ/মদ্দ/ইন্দোপাক মার্ক বাদ দিয়ে মূল অক্ষর বের করার রেজেক্স (শুধু তুলনার জন্য, আসল টেক্সট বদলাবে না)
 const DIACRITICS_REGEX =
   /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D3-\u08FF\u200C\u200D]/g;
@@ -63,7 +91,7 @@ function isActualWord(token: string): boolean {
  * (handles both space-separated and glued without a space).
  */
 export function dedupeRepeatedArabicPrefix(rawText: string): string {
-  const cleaned = (rawText ?? '').trim().replace(/\s+/g, ' ');
+  const cleaned = normalizeArabicWordWhitespace(rawText ?? '');
   if (!cleaned) return '';
 
   // 1) Space-separated exact consecutive duplicate prefix of k >= 3 words

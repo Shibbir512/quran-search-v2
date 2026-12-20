@@ -1,4 +1,5 @@
 import { toBanglaDigits } from './surahData';
+import { normalizeArabicWordWhitespace } from './arabicTrim';
 
 export interface SurahAyahText {
   ayah: number;
@@ -8,11 +9,21 @@ export interface SurahAyahText {
 const surahCache = new Map<number, SurahAyahText[]>();
 const inFlightRequests = new Map<number, Promise<SurahAyahText[]>>();
 
+async function fetchWithTimeout(url: string, timeoutMs = 12000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Fetches and caches all ayahs of a surah in Indo-Pak script from api.alquran.cloud.
- * Deduplicates concurrent requests for the same surah.
+ * Deduplicates concurrent requests and retries transient failures with backoff.
  */
-export async function fetchSurahVerses(surahNum: number): Promise<SurahAyahText[]> {
+export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promise<SurahAyahText[]> {
   const cached = surahCache.get(surahNum);
   if (cached) return cached;
 
@@ -21,25 +32,40 @@ export async function fetchSurahVerses(surahNum: number): Promise<SurahAyahText[
 
   const promise = (async () => {
     const url = `https://api.alquran.cloud/v1/surah/${surahNum}/quran-indopak`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(
-        `সার্ভার থেকে সূরা ${toBanglaDigits(surahNum)} লোড করা যায়নি (HTTP ${response.status})।`
-      );
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await fetchWithTimeout(url, 12000);
+        if (!response.ok) {
+          throw new Error(
+            `সার্ভার থেকে সূরা ${toBanglaDigits(surahNum)} লোড করা যায়নি (HTTP ${response.status})।`
+          );
+        }
+
+        const data = await response.json();
+        if (data.code !== 200 || !Array.isArray(data.data?.ayahs) || data.data.ayahs.length === 0) {
+          throw new Error('কুরআন API থেকে সঠিক ডাটা পাওয়া যায়নি।');
+        }
+
+        const parsed: SurahAyahText[] = data.data.ayahs.map((ayah: any) => ({
+          ayah: Number(ayah.numberInSurah),
+          arabic: normalizeArabicWordWhitespace(String(ayah.text || '')),
+        }));
+
+        surahCache.set(surahNum, parsed);
+        return parsed;
+      } catch (err) {
+        lastError = err;
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 350 * attempt));
+        }
+      }
     }
 
-    const data = await response.json();
-    if (data.code !== 200 || !data.data?.ayahs) {
-      throw new Error('কুরআন API থেকে সঠিক ডাটা পাওয়া যায়নি।');
-    }
-
-    const parsed: SurahAyahText[] = data.data.ayahs.map((ayah: any) => ({
-      ayah: Number(ayah.numberInSurah),
-      arabic: String(ayah.text || '').trim(),
-    }));
-
-    surahCache.set(surahNum, parsed);
-    return parsed;
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`সূরা ${toBanglaDigits(surahNum)} লোড করা যায়নি।`);
   })();
 
   inFlightRequests.set(surahNum, promise);
@@ -55,7 +81,7 @@ export async function fetchSurahVerses(surahNum: number): Promise<SurahAyahText[
  */
 export async function prefetchSurahs(
   surahNumbers: number[],
-  concurrency = 6,
+  concurrency = 4,
   onProgress?: (loaded: number, total: number) => void
 ): Promise<{ loaded: number; failedSurahs: number[] }> {
   const unique = Array.from(new Set(surahNumbers)).filter((n) => !surahCache.has(n));

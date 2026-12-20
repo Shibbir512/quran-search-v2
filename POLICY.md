@@ -1,6 +1,6 @@
-# AI Qur'an Examination Agent — Question Selection Policy (v2.1 — Three-Thirds & Sequential Order)
+# AI Qur'an Examination Agent — Question Selection Policy (v2.2 — Q1 Page-Start & Dynamic Slot Reclamation)
 
-> Supersedes v2.0 by adding mandatory Three-Thirds Syllabus Partitioning and Strict Ascending Sequential Ordering (`Q1 < Q2 < Q3`) across ALL 7 exam divisions while preserving every v1.0 & v2.0 rule.
+> Supersedes v2.1 by adding two mandatory rules: **(1) Q1 Page-Start Rule** (Question 1 must begin at Line 1 or the first ayah line after a Surah header/Bismillah) and **(2) Delete & Automatic Slot Reclamation** (usage tracking computed dynamically from active non-deleted papers only). Preserves every v1.0, v2.0, and v2.1 rule.
 
 ---
 
@@ -50,7 +50,9 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
 ---
 
 ## 3. Three-Question Structure & Difficulty Progression
-1. **Question 1 (Segment 1 — Easy):** Fluent, straightforward ayahs from Segment 1; avoid complex mutashabihat. Tests general memorization flow.
+1. **Question 1 (Segment 1 — Easy & Page-Start Rule):** Fluent, straightforward ayahs from Segment 1; avoid complex mutashabihat. Tests general memorization flow.
+   - **Q1 Page-Start Rule (HARD RULE):** Question 1 (`১ নং প্রশ্ন`) of EVERY exam paper MUST start at the **beginning of the Mushaf page** — specifically `startLine === 1` (or the very first ayah starting on that page when a Surah header/Bismillah occupies Lines `1–2`, e.g., Line `3`).
+   - **Exhaustion Fallback Only:** ONLY if all `startLine === 1` (or first-ayah-after-header) slots in the segment are exhausted by `maxReuse` limits may Q1 fall back to Lines `1–5` (top `Start` region). **Q1 MUST NEVER start on Lines `6–15`.**
 2. **Question 2 (Segment 2 — Mutashabihat Focus):** Must come from Segment 2 and include verified mutashabihat (same surah, different surah, or *alfaz-e-mutashabihat*).
 3. **Question 3 (Segment 3 — Overall Balance):** Must come from Segment 3, include verified mutashabihat (distinct from Q2), and balance total difficulty with Q1 & Q2 (e.g., `Easy → Medium → Hard` or `Easy → Hard → Medium`) while preserving strict chronological order (`Q1 < Q2 < Q3`).
 
@@ -71,6 +73,7 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
     - **Start:** Lines `1–5`
     - **Middle:** Lines `6–10`
     - **End:** Lines `11–15`
+  - Because **Q1 always occupies the `Start` region** (Page-Start Rule), select **Q2 and Q3** from the **`Middle` (`Lines 6–10`) and `End` (`Lines 11–15`)** regions (`Start → Middle → End` or `Start → End → Middle`) to preserve intra-paper visual diversity.
 - **Intra-Page Pool Diversity (Across the Question Pool on the Same Page):**
   - Read `minPool`, `slotMode`, `flexRange`, and `zones` strictly from `lockedPlan.blocks`.
   - Two questions starting on the same Mushaf page MUST NOT start in the same dynamic zone (`zones[z].startLine`–`zones[z].endLine`) unless that page explicitly uses its `flexRange` overflow.
@@ -79,11 +82,13 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
 
 ---
 
-## 6. Reuse, Batch Isolation & Paper Uniqueness Rules
-- **Max Question Reuse:** Each unique question may be used at most `lockedPlan.options.maxReuse` times across the entire generated exam dataset.
-- **Batch Isolation:** Zero repeat within any single batch (`maxRepeatsWithinSameBatch = 0`).
-- **Zero Pair-Overlap:** Any two exam papers across the entire dataset may share at most **1** question (never 2 or 3 shared questions, and never identical 3-question sets).
+## 6. Reuse, Batch Isolation, Paper Uniqueness & Automatic Slot Reclamation
+- **Max Question Reuse:** Each unique question may be used at most `lockedPlan.options.maxReuse` times across currently active (non-deleted) papers.
+- **Batch Isolation:** Zero repeat within any single active batch (`maxRepeatsWithinSameBatch = 0`).
+- **Zero Pair-Overlap:** Any two active exam papers across the entire dataset may share at most **1** question (never 2 or 3 shared questions, and never identical 3-question sets).
 - **Effective Divisor Rule:** Generation enforces `effectiveDivisor = min(maxReuse, targetBatches)` computed inside `examPreFlightEngine.ts`.
+- **Delete & Automatic Slot Reclamation (HARD RULE):** Whenever a generated exam paper OR an individual question is deleted by the user, its Mushaf location (`pageNo`, `startLine`, `zone`, `surah/ayah range`) MUST be released immediately so new questions can be generated again from that exact spot.
+- **Dynamic Active Usage Index:** Usage tracking (`usageCount`, `usedSlots`, `batchUsedQuestions`, and `pairOverlapSet`) MUST be computed dynamically from currently active (non-deleted) papers/questions (`buildActiveUsageIndex`). Persistent append-only "ever-used" blocklists that remain locked after deletion are strictly forbidden.
 
 ---
 

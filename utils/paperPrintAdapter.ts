@@ -2,9 +2,8 @@ import type { PrintablePaperLike } from '../components/PaperSheetContent';
 import type { PaperInput } from './questionService';
 import type { QuestionItem, QuestionPaperProps } from '../src/components/QuestionPaperPrintView';
 import { tajweedQuestions as bankTajweed, duaMasalaQuestions as bankDuaMasala } from './questionData';
-import { dedupeRepeatedArabicPrefix } from './arabicTrim';
-
-const DEFAULT_TANJIM_LOGO_URL = `${(typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/'}tanjim-logo.png`;
+import { dedupeRepeatedArabicPrefix, normalizeArabicWordWhitespace } from './arabicTrim';
+import { TANJIM_LOGO_DATA_URI } from '../src/utils/printAssets';
 
 function parseAsciiInt(raw: string | number | undefined, fallback = 0): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
@@ -17,13 +16,13 @@ function parseAsciiInt(raw: string | number | undefined, fallback = 0): number {
 }
 
 function splitStartEnd(rawText: string): { startText: string; endText: string } {
-  const cleaned = (rawText || '').trim().replace(/\s+/g, ' ');
+  const cleaned = normalizeArabicWordWhitespace(rawText || '');
   if (!cleaned) return { startText: '', endText: '' };
   const parts = cleaned.split(/\s*(?:\.{3,}|…|-{3,})\s*/);
   if (parts.length >= 2) {
     return {
       startText: dedupeRepeatedArabicPrefix(parts[0].trim()),
-      endText: parts.slice(1).join(' ').trim(),
+      endText: normalizeArabicWordWhitespace(parts.slice(1).join(' ')),
     };
   }
   const deduped = dedupeRepeatedArabicPrefix(cleaned);
@@ -72,7 +71,7 @@ export function toQuestionPaperProps(
           .filter((t): t is string => Boolean(t));
 
   return {
-    logoUrl: DEFAULT_TANJIM_LOGO_URL,
+    logoUrl: TANJIM_LOGO_DATA_URI,
     markaz: paper.madrasaName || paper.madrasa || paper.markaz,
     marhala: paper.marhala,
     paraGroup: paper.paraGroup,

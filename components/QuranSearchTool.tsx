@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Search, CheckSquare, Square, Loader2, BookOpen, Scissors } from 'lucide-react';
-import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage } from '../utils/quranData';
+import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage, toPrintPageNumber } from '../utils/quranData';
+import { getVerifiedPageRecord } from '../utils/mushafDataStore';
 import { surahList, getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
-import { smartTrimArabicAyahs } from '../utils/arabicTrim';
+import { normalizeArabicWordWhitespace, smartTrimArabicAyahs } from '../utils/arabicTrim';
 import { fetchSurahVerses } from '../utils/quranApiService';
 
 interface QuranSearchToolProps {
@@ -72,7 +73,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
           : '';
       options.push({
         value: pageNum,
-        text: `পৃষ্ঠা ${toBanglaDigits(i)} (মোট পৃষ্ঠা: ${toBanglaDigits(pageNum)})`,
+        text: `পৃষ্ঠা ${toBanglaDigits(i)} (প্রিন্ট পৃষ্ঠা: ${toBanglaDigits(toPrintPageNumber(pageNum))})`,
         summary,
       });
     }
@@ -232,7 +233,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
     [fullSelectedText]
   );
 
-  const normalizedFullSelectedText = fullSelectedText.trim().replace(/\s+/g, ' ');
+  const normalizedFullSelectedText = normalizeArabicWordWhitespace(fullSelectedText);
   const wasTrimmed =
     normalizedFullSelectedText.length > 0 && trimmedPreviewText !== normalizedFullSelectedText;
 
@@ -267,11 +268,16 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
     });
 
     const firstSelected = selectedVerses[0];
-    const autoPage =
+    const autoOnlinePage =
       findPageForVerse(firstSelected.surah, firstSelected.ayah) || detectedPage || selectedPage;
+    const onlineNum = parseInt(autoOnlinePage, 10);
+    const verifiedRecord = Number.isFinite(onlineNum) ? getVerifiedPageRecord(onlineNum) : undefined;
+    const printPage = verifiedRecord?.print_page
+      ? String(verifiedRecord.print_page)
+      : toPrintPageNumber(autoOnlinePage);
 
     onDataFetched({
-      page: autoPage,
+      page: printPage,
       surah: surahParts.join(', '),
       ayat: ayatParts.join(', '),
       text: useSmartTrim ? trimmedPreviewText : fullSelectedText,
@@ -487,7 +493,13 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
                     <>
                       <span className="mx-2 text-slate-300">·</span>
                       <span>
-                        হাফেজী পৃষ্ঠা: <strong className="text-teal-800">{toBanglaDigits(detectedPage)}</strong>
+                        হাফেজী পৃষ্ঠা (প্রিন্ট):{' '}
+                        <strong className="text-teal-800">
+                          {toBanglaDigits(
+                            getVerifiedPageRecord(parseInt(detectedPage, 10))?.print_page ??
+                              toPrintPageNumber(detectedPage)
+                          )}
+                        </strong>
                       </span>
                     </>
                   )}

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { A5PrintBatch, QuestionPaperProps } from './QuestionPaperPrintView';
+import { TANJIM_LOGO_DATA_URI, waitForPrintAssets } from '../utils/printAssets';
+import { validatePapersBeforePrint } from '../../utils/printValidation';
 
 export type DivisionKey =
   | 'p10_b1'
@@ -41,6 +43,8 @@ const DIVISION_META: Record<
   p20_13: { order: 6, label: '২০ পারা — পারা গ্রুপ: ১–১০ ও ২১–৩০' },
   p30: { order: 7, label: '৩০ পারা — পূর্ণ কুরআন (প্রযোজ্য নয়)' },
 };
+
+const ALL_MARKAZES_ID = '__ALL__';
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 const toBn = (val: string | number) =>
@@ -100,7 +104,9 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [printQueue, setPrintQueue] = useState<GeneratedExamPaper[]>([]);
+  const [printError, setPrintError] = useState<string | null>(null);
   const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const printBatchRef = useRef<HTMLDivElement>(null);
 
   // প্রথমবার বা ডেটা লোড হলে ডিফল্ট মারকায সেট করা
   useEffect(() => {
@@ -109,15 +115,36 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     }
   }, [markazList, selectedMarkazId]);
 
-  // ২. নির্বাচিত মারকাযের প্রশ্নগুলো ফিল্টার করা
+  // ২. নির্বাচিত মারকাযের (বা সকল মারকাযের) প্রশ্নগুলো ফিল্টার করা
   const markazPapers = useMemo(() => {
     return allPapers.filter((p) => {
-      if ((p.markazId || p.markaz) !== selectedMarkazId) return false;
+      if (
+        selectedMarkazId !== ALL_MARKAZES_ID &&
+        (p.markazId || p.markaz) !== selectedMarkazId
+      ) {
+        return false;
+      }
       if (filterMode === 'unprinted') return !p.isPrinted;
       if (filterMode === 'printed') return Boolean(p.isPrinted);
       return true;
     });
   }, [allPapers, selectedMarkazId, filterMode]);
+
+  // সকল মারকাযের (বর্তমান ফিল্টার অনুযায়ী) সব প্রশ্নপত্র — মারকায -> ৭-বিভাগ -> সিরিয়াল ক্রমে
+  const allMarkazesOrderedPapers = useMemo(() => {
+    const filtered = allPapers.filter((p) => {
+      if (filterMode === 'unprinted') return !p.isPrinted;
+      if (filterMode === 'printed') return Boolean(p.isPrinted);
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      const mDiff = a.markaz.localeCompare(b.markaz, 'bn');
+      if (mDiff !== 0) return mDiff;
+      const dDiff = DIVISION_META[a.division].order - DIVISION_META[b.division].order;
+      if (dDiff !== 0) return dDiff;
+      return a.serialNo - b.serialNo;
+    });
+  }, [allPapers, filterMode]);
 
   // ৩. পারা গ্রুপ অনুযায়ী ৭টি বিভাগের নির্ধারিত ক্রমে গ্রুপিং
   const groupedPapers = useMemo(() => {
@@ -132,9 +159,15 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
       .map(([division, papers]) => ({
         division,
         label: DIVISION_META[division].label,
-        papers: [...papers].sort((a, b) => a.serialNo - b.serialNo),
+        papers: [...papers].sort((a, b) => {
+          if (selectedMarkazId === ALL_MARKAZES_ID) {
+            const mDiff = a.markaz.localeCompare(b.markaz, 'bn');
+            if (mDiff !== 0) return mDiff;
+          }
+          return a.serialNo - b.serialNo;
+        }),
       }));
-  }, [markazPapers]);
+  }, [markazPapers, selectedMarkazId]);
 
   // মারকায বদলালে সিলেকশন রিসেট করা
   const handleMarkazChange = (newId: string) => {
@@ -191,7 +224,18 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
   // ৪. এক ক্লিকে সরাসরি ব্রাউজার প্রিন্ট (A5 Landscape)
   const triggerDirectPrint = (targetPapers: GeneratedExamPaper[]) => {
     if (targetPapers.length === 0) return;
-    setPrintQueue(targetPapers);
+    const validation = validatePapersBeforePrint(targetPapers);
+    if (!validation.valid) {
+      setPrintError(validation.summaryBn);
+      return;
+    }
+    setPrintError(null);
+
+    const prepared = targetPapers.map((p) => ({
+      ...p,
+      logoUrl: p.logoUrl || TANJIM_LOGO_DATA_URI,
+    }));
+    setPrintQueue(prepared);
 
     const handleAfterPrint = () => {
       if (onMarkAsPrinted) {
@@ -201,11 +245,10 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     };
     window.addEventListener('afterprint', handleAfterPrint);
 
-    // DOM রেন্ডার ও ফন্ট লোড নিশ্চিত করে প্রিন্ট ডায়ালগ খোলা
+    // DOM রেন্ডার, ফন্ট ও সকল <img> (লোগো ও জলছাপসহ) ডিকোড নিশ্চিত করে প্রিন্ট ডায়ালগ খোলা
     requestAnimationFrame(() => {
-      const ready = document.fonts?.ready ?? Promise.resolve();
-      ready.then(() => {
-        setTimeout(() => window.print(), 120);
+      waitForPrintAssets(printBatchRef.current).then(() => {
+        setTimeout(() => window.print(), 80);
       });
     });
   };
@@ -213,6 +256,12 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
   // ৫. এক ক্লিকে ব্যাচ PDF ডাউনলোড (প্রোগ্রেস বারসহ)
   const triggerPdfDownload = async (targetPapers: GeneratedExamPaper[]) => {
     if (!onExportPdf || targetPapers.length === 0) return;
+    const validation = validatePapersBeforePrint(targetPapers);
+    if (!validation.valid) {
+      setPrintError(validation.summaryBn);
+      return;
+    }
+    setPrintError(null);
     setPdfProgress({ done: 0, total: targetPapers.length });
     try {
       await onExportPdf(targetPapers, (done, total) => {
@@ -230,6 +279,21 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     <div style={{ fontFamily: "'Noto Sans Bengali', sans-serif" }}>
       {/* প্রিন্ট কন্ট্রোল প্যানেল — প্রিন্টের সময় স্বয়ংক্রিয়ভাবে লুকাবে */}
       <section className="no-print mx-auto max-w-5xl space-y-5 p-5">
+        {printError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+          >
+            <span>{printError}</span>
+            <button
+              type="button"
+              onClick={() => setPrintError(null)}
+              className="whitespace-nowrap text-xs font-semibold text-red-700 hover:underline"
+            >
+              বন্ধ করুন
+            </button>
+          </div>
+        )}
         {/* শীর্ষ বার: মারকায সিলেক্টর + প্রিন্ট অ্যাকশন বাটন */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -244,6 +308,11 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
               >
                 {markazList.length === 0 && (
                   <option value="">কোনো জেনারেটেড প্রশ্নপত্র পাওয়া যায়নি</option>
+                )}
+                {markazList.length > 1 && (
+                  <option value={ALL_MARKAZES_ID}>
+                    সকল মারকায (একসাথে — {toBn(allPapers.length)}টি প্রশ্ন)
+                  </option>
                 )}
                 {markazList.map((m) => (
                   <option key={m.markazId} value={m.markazId}>
@@ -293,13 +362,26 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
             </label>
 
             <div className="flex flex-wrap items-center gap-2">
+              {markazList.length > 1 && selectedMarkazId !== ALL_MARKAZES_ID && (
+                <button
+                  type="button"
+                  disabled={allMarkazesOrderedPapers.length === 0 || pdfProgress !== null}
+                  onClick={() => triggerDirectPrint(allMarkazesOrderedPapers)}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-40"
+                >
+                  সকল মারকায একসাথে প্রিন্ট ({toBn(allMarkazesOrderedPapers.length)}টি)
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={allOrderedPapers.length === 0 || pdfProgress !== null}
                 onClick={() => triggerDirectPrint(allOrderedPapers)}
                 className="rounded-lg bg-[#0F5C7A] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0c4a63] disabled:opacity-40"
               >
-                সবগুলো প্রিন্ট ({toBn(allOrderedPapers.length)}টি)
+                {selectedMarkazId === ALL_MARKAZES_ID
+                  ? `সকল মারকায প্রিন্ট (${toBn(allOrderedPapers.length)}টি)`
+                  : `সবগুলো প্রিন্ট (${toBn(allOrderedPapers.length)}টি)`}
               </button>
 
               <button
@@ -422,6 +504,11 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
                               <span className="font-semibold text-slate-800">
                                 প্রশ্নপত্র #{toBn(paper.serialNo)}
                               </span>
+                              {selectedMarkazId === ALL_MARKAZES_ID && (
+                                <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                                  {paper.markaz}
+                                </span>
+                              )}
                               <span className="text-xs text-slate-500">
                                 (পৃষ্ঠা:{' '}
                                 {paper.questions
@@ -461,7 +548,7 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
       </section>
 
       {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (স্ক্রিনে লুকানো থাকবে) */}
-      <div className="print-only-batch">
+      <div ref={printBatchRef} className="print-only-batch">
         <A5PrintBatch papers={printQueue} />
       </div>
     </div>
