@@ -21,7 +21,7 @@ function makeSampleProps(index: number): QuestionPaperProps {
       },
       {
         number: 2,
-        surahNo: 7,
+        surahNo: 8,
         ayahRange: '75-81',
         pageNo: 161,
         startText: 'قَالَ الْمَلَأُ الَّذِينَ اسْتَكْبَرُوا مِنْ قَوْمِهِ',
@@ -29,7 +29,7 @@ function makeSampleProps(index: number): QuestionPaperProps {
       },
       {
         number: 3,
-        surahNo: 43,
+        surahNo: 42,
         ayahRange: '41-50',
         pageNo: 493,
         startText: 'فَإِمَّا نَذْهَبَنَّ بِكَ فَإِنَّا',
@@ -41,62 +41,75 @@ function makeSampleProps(index: number): QuestionPaperProps {
   };
 }
 
-describe('A5PrintBatch (pre-cut A5 landscape print template)', () => {
-  it('renders strictly 1 .tanjim-a5-sheet per paper (3 papers -> 3 sheets) with no Bismillah, no Surah names, and no signature/date footer', () => {
+describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
+  it('renders strictly 1 .tanjim-a5-sheet per paper with double frame, 4 corner SVGs, watermark, 2-column oral sections, no Bismillah, no Surah names, and no signature/date footer', () => {
     const papers = [makeSampleProps(1), makeSampleProps(2), makeSampleProps(3)];
     const html = renderToStaticMarkup(<A5PrintBatch papers={papers} />);
 
-    // Strictly 1 sheet per paper (NO 2-up A4 stacking)
-    const sheetMatches = html.match(/class="tanjim-a5-sheet"/g) || [];
-    expect(sheetMatches).toHaveLength(3);
+    // Strictly 1 sheet per paper
+    expect(html.match(/class="tanjim-a5-sheet"/g) || []).toHaveLength(3);
 
-    // NO dashed cut line
+    // Double frame & 4 corner SVGs per sheet (3 * 4 = 12)
+    expect(html.match(/class="frame-outer"/g) || []).toHaveLength(3);
+    expect(html.match(/class="frame-inner"/g) || []).toHaveLength(3);
+    expect(html.match(/corner-ornament/g) || []).toHaveLength(12);
+
+    // Watermark & header logo both use tanjim-logo.png (no local file:// path)
+    expect(html.match(/class="watermark"/g) || []).toHaveLength(3);
+    expect(html).toContain('tanjim-logo.png');
+    expect(html).not.toContain('file:///home/bard');
+
+    // NO dashed cut line, NO <hr>, NO Bismillah, NO Surah names, NO signature/date footer
     expect(html.toLowerCase()).not.toContain('dashed');
-    expect(html.toLowerCase()).not.toContain('cut-line');
-
-    // NO Bismillah
+    expect(html).not.toContain('<hr');
     expect(html).not.toContain('بِسْمِ');
     expect(html).not.toContain('الرَّحْمٰنِ');
-
-    // Surah NUMBER only — NO Surah names
     expect(html).toContain('সূরা নং: ২');
     expect(html).not.toContain('আল-বাকারা');
-    expect(html).not.toContain('আল-আরাফ');
-    expect(html).not.toContain('আয-যুখরুফ');
-
-    // NO signature / date footer
     expect(html).not.toContain('স্বাক্ষর');
     expect(html).not.toContain('তারিখ');
 
-    // Includes all 3 exam sections & gap separator
-    expect(html).toContain('তানযীমুল মাদারিসিল কাওমিয়া নরসিংদী');
+    // All 3 dynamic sections & 2-column side-by-side layout
     expect(html).toContain('ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত');
+    expect(html).toContain('bottom-grid');
+    expect(html).toContain('bottom-col-left');
+    expect(html).toContain('bottom-col-right');
     expect(html).toContain('খ. তাজবীদ সংক্রান্ত প্রশ্ন');
     expect(html).toContain('গ. দোয়া ও মাসআলা');
+    expect(html).toContain('গুন্নাহর হরফ কয়টি ও কী কী?');
+    expect(html).toContain('অযুর ফরজ কয়টি ও কী কী?');
     expect(html).toContain('tanjim-gap');
-    expect(html).toContain('tanjim-logo.png');
-    expect(html).not.toContain('<hr');
-    expect(html).toContain('১ নং প্রশ্ন:');
-    expect(html).toContain('পৃষ্ঠা নং: ৪');
+    expect(html).toContain('-----');
   });
 
-  it('keeps exact A5 landscape @page, colors, logo, and sheet dimensions in questionPaperPrint.css', () => {
+  it('enforces pure B&W ink, double hairline border, watermark, 2-column vertical rule, and A5 landscape @page in CSS', () => {
     const cssPath = path.resolve(process.cwd(), 'src/styles/questionPaperPrint.css');
     const css = fs.readFileSync(cssPath, 'utf8');
 
+    // Zero colors / zero gray background fills
+    expect(css).not.toContain('#163d6e');
+    expect(css).not.toContain('#c81e2b');
+    expect(css).not.toContain('#cbd5e1');
+    expect(css).not.toContain('dashed');
+
+    // Page & sheet dimensions
     expect(css).toContain('size: A5 landscape;');
     expect(css).toContain('margin: 0;');
     expect(css).toContain('width: 210mm;');
     expect(css).toContain('height: 147mm;');
-    expect(css).toContain('padding: 7.5mm 12mm 6mm;');
-    expect(css).toContain('#163d6e');
-    expect(css).toContain('#c81e2b');
-    expect(css).toContain('width: 16.5mm;');
-    expect(css).toContain('height: 16.5mm;');
-    expect(css).toContain('padding-right: 3.5mm;');
-    expect(css).toContain('display: table;');
-    expect(css).toContain('margin: 0 auto;');
+
+    // Frame, header divider, watermark & 2-column vertical rule
+    expect(css).toContain('border: 1.15pt solid #000000;');
+    expect(css).toContain('border: 0.5pt solid #222222;');
     expect(css).toContain('border-bottom: 1pt solid #000000;');
-    expect(css).not.toContain('dashed');
+    expect(css).toContain('width: 58mm;');
+    expect(css).toContain('height: 58mm;');
+    expect(css).toContain('opacity: 0.05;');
+    expect(css).toContain('border-right: 0.5pt solid #444444;');
+
+    // Unused padding-top removed from .bottom-grid
+    const bottomGridMatch = css.match(/\.bottom-grid\s*\{[^}]*\}/);
+    expect(bottomGridMatch).not.toBeNull();
+    expect(bottomGridMatch![0]).not.toContain('padding-top');
   });
 });

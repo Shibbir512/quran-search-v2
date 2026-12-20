@@ -4,5 +4,6 @@ import react from '@vitejs/plugin-react'
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
-  base: '/quran-search-v2/', // Updated to match the repository name 'quran-search-v2'
+  // Vercel serves from root '/', while GitHub Pages serves from '/quran-search-v2/'
+  base: process.env.VERCEL ? '/' : '/quran-search-v2/',
 })

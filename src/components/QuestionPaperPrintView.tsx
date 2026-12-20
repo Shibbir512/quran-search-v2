@@ -49,18 +49,24 @@ function AutoFitArabicLine({
     const fit = () => {
       const el = ref.current;
       if (!el) return;
-      let size = 14.8; // ~11pt, A5 ল্যান্ডস্কেপ ১৮৬ মিমি প্রস্থের জন্য
+      let size = 14.8; // ~11pt, A5 ল্যান্ডস্কেপ ইনার ফ্রেমের জন্য
       el.style.fontSize = `${size}px`;
-      while (el.scrollWidth > el.clientWidth && size > 9.5) {
+      while (el.scrollWidth > el.clientWidth && size > 9) {
         size -= 0.35;
         el.style.fontSize = `${size.toFixed(1)}px`;
       }
     };
 
     fit();
+    let active = true;
     if (document.fonts?.ready) {
-      document.fonts.ready.then(fit);
+      document.fonts.ready.then(() => {
+        if (active) fit();
+      });
     }
+    return () => {
+      active = false;
+    };
   }, [startClean, endClean]);
 
   return (
@@ -70,12 +76,39 @@ function AutoFitArabicLine({
   );
 }
 
+const CornerOrnament: React.FC<{
+  positionClass: string;
+  transform: string;
+}> = ({ positionClass, transform }) => (
+  <svg
+    className={`corner-ornament ${positionClass}`}
+    width="24"
+    height="24"
+    viewBox="0 0 28 28"
+    xmlns="http://www.w3.org/2000/svg"
+    style={{ transform }}
+    aria-hidden="true"
+  >
+    <path d="M2 26 L2 5 Q2 2 5 2 L26 2" fill="none" stroke="#000000" strokeWidth="1.25" />
+    <path d="M5.5 24 L5.5 8 Q5.5 5.5 8 5.5 L24 5.5" fill="none" stroke="#000000" strokeWidth="0.55" />
+    <polygon
+      points="8.5,8.5 13,8.5 13,13 8.5,13"
+      fill="none"
+      stroke="#000000"
+      strokeWidth="0.75"
+      transform="rotate(45 10.75 10.75)"
+    />
+    <circle cx="10.75" cy="10.75" r="1.25" fill="#000000" />
+    <circle cx="2" cy="2" r="1.2" fill="#000000" />
+  </svg>
+);
+
 export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
   logoUrl = `${import.meta.env.BASE_URL}tanjim-logo.png`,
   examEdition = '২৩তম',
   hijriYear = '১৪৪৮',
   gregorianYear = '২০২৬',
-  markaz = 'দারুল উলুম দত্তপাড়া মাদরাসা, দত্তপাড়া, নরসিংদী সদর, নরসিংদী',
+  markaz = '',
   marhala,
   paraGroup,
   questions,
@@ -83,80 +116,92 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
   masalaQuestions,
 }) => {
   const examTitle = `${examEdition} কেন্দ্রীয় পরীক্ষা ${hijriYear} হিজরী, ${gregorianYear} ঈসাব্দ-এর প্রশ্নপত্র`;
+  const hasBottomOral = tajweedQuestions.length > 0 || masalaQuestions.length > 0;
 
   return (
     <article className="tanjim-a5-sheet">
-      {/* হেডার: বামে মনোগ্রাম লোগো, মাঝখানে ১ম ছবির শিরোনাম (কোনো বিসমিল্লাহ নেই) */}
-      <header className="tanjim-header">
-        <div className="tanjim-brand-table">
-          <div className="tanjim-brand-logo-cell">
-            <img src={logoUrl} alt="তানযীম লোগো" className="tanjim-logo" />
-          </div>
-          <div className="tanjim-brand-text-cell">
-            <h1 className="tanjim-org-name">তানযীমুল মাদারিসিল কাওমিয়া নরসিংদী</h1>
-            <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
+      <div className="frame-outer">
+        <div className="frame-inner">
+          <CornerOrnament positionClass="c-tl" transform="rotate(0deg)" />
+          <CornerOrnament positionClass="c-tr" transform="scaleX(-1)" />
+          <CornerOrnament positionClass="c-bl" transform="scaleY(-1)" />
+          <CornerOrnament positionClass="c-br" transform="scale(-1,-1)" />
+
+          <img src={logoUrl} className="watermark" alt="" aria-hidden="true" />
+
+          <div className="content-layer">
+            {/* হেডার: খাঁটি সাদা-কালো, কোনো বিসমিল্লাহ নেই */}
+            <header className="tanjim-header">
+              <div className="tanjim-brand-table">
+                <div className="tanjim-brand-logo-cell">
+                  <img src={logoUrl} alt="তানযীম লোগো" className="tanjim-logo" />
+                </div>
+                <div className="tanjim-brand-text-cell">
+                  <h1 className="tanjim-org-name">তানযীমুল মাদারিসিল কাওমিয়া নরসিংদী</h1>
+                  <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
+                </div>
+              </div>
+
+              <div className="tanjim-pill-wrap">
+                <span className="tanjim-exam-pill">{examTitle}</span>
+              </div>
+
+              <p className="tanjim-meta-line">
+                <strong>মারকায:</strong> {markaz}
+              </p>
+              <p className="tanjim-meta-line">
+                <strong>বিভাগ:</strong> হিফযুল কুরআন,&nbsp;&nbsp;&nbsp;
+                <strong>মারহালা:</strong> {marhala},&nbsp;&nbsp;&nbsp;
+                <strong>পারা গ্রুপ:</strong> {paraGroup}
+              </p>
+            </header>
+
+            {/* ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত (সূরার নাম ছাড়া) */}
+            <section>
+              <h2 className="sec-title">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</h2>
+              {questions.slice(0, 3).map((q) => (
+                <div key={q.number} className="tanjim-question-item">
+                  <div className="tanjim-q-meta">
+                    <strong>{toBnDigits(q.number)} নং প্রশ্ন:</strong>
+                    <span>সূরা নং: {toBnDigits(q.surahNo)}</span>
+                    <span>আয়াত নং: {toBnDigits(q.ayahRange)}</span>
+                    <span>পৃষ্ঠা নং: {toBnDigits(q.pageNo)}</span>
+                  </div>
+                  <AutoFitArabicLine startText={q.startText} endText={q.endText} />
+                </div>
+              ))}
+            </section>
+
+            {/* খ ও গ: পাশাপাশি ২ কলাম, শেষে কোনো স্বাক্ষর বা তারিখ নেই */}
+            {hasBottomOral && (
+              <div className="bottom-grid">
+                <div className="bottom-col-left">
+                  <h2 className="oral-title">খ. তাজবীদ সংক্রান্ত প্রশ্ন</h2>
+                  <ul className="tanjim-text-list">
+                    {tajweedQuestions.map((item, idx) => (
+                      <li key={idx}>
+                        <span className="tanjim-num">{toBnDigits(idx + 1)}.</span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="bottom-col-right">
+                  <h2 className="oral-title">গ. দোয়া ও মাসআলা</h2>
+                  <ul className="tanjim-text-list">
+                    {masalaQuestions.map((item, idx) => (
+                      <li key={idx}>
+                        <span className="tanjim-num">{toBnDigits(idx + 1)}.</span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-
-        <div className="tanjim-pill-wrap">
-          <span className="tanjim-exam-pill">{examTitle}</span>
-        </div>
-
-        <p className="tanjim-meta-line">
-          <strong>মারকায:</strong> {markaz}
-        </p>
-        <p className="tanjim-meta-line">
-          <strong>বিভাগ:</strong> হিফযুল কুরআন,&nbsp;&nbsp;&nbsp;
-          <strong>মারহালা:</strong> {marhala},&nbsp;&nbsp;&nbsp;
-          <strong>পারা গ্রুপ:</strong> {paraGroup}
-        </p>
-      </header>
-
-      {/* ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত (সূরার নাম ছাড়া) */}
-      <section className="tanjim-section">
-        <h2 className="tanjim-section-title">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</h2>
-        {questions.slice(0, 3).map((q) => (
-          <div key={q.number} className="tanjim-question-item">
-            <div className="tanjim-q-meta">
-              <strong>{toBnDigits(q.number)} নং প্রশ্ন:</strong>
-              <span>সূরা নং: {toBnDigits(q.surahNo)}</span>
-              <span>আয়াত নং: {toBnDigits(q.ayahRange)}</span>
-              <span>পৃষ্ঠা নং: {toBnDigits(q.pageNo)}</span>
-            </div>
-            <AutoFitArabicLine startText={q.startText} endText={q.endText} />
-          </div>
-        ))}
-      </section>
-
-      {/* খ. তাজবীদ সংক্রান্ত প্রশ্ন */}
-      {tajweedQuestions.length > 0 && (
-        <section className="tanjim-section">
-          <h2 className="tanjim-section-title">খ. তাজবীদ সংক্রান্ত প্রশ্ন</h2>
-          <ul className="tanjim-text-list">
-            {tajweedQuestions.map((item, idx) => (
-              <li key={idx}>
-                <span className="tanjim-num">{toBnDigits(idx + 1)}.</span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* গ. দোয়া ও মাসআলা (শেষে কোনো স্বাক্ষর বা তারিখ থাকবে না) */}
-      {masalaQuestions.length > 0 && (
-        <section className="tanjim-section">
-          <h2 className="tanjim-section-title">গ. দোয়া ও মাসআলা</h2>
-          <ul className="tanjim-text-list">
-            {masalaQuestions.map((item, idx) => (
-              <li key={idx}>
-                <span className="tanjim-num">{toBnDigits(idx + 1)}.</span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      </div>
     </article>
   );
 };

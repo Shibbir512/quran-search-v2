@@ -1,10 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap');
 
 .tanjim-a5-sheet {
+  position: relative;
   width: 210mm;
   height: 147mm; /* A5 (148mm) থেকে 1mm সেফটি মার্জিন যাতে ফাঁকা পেইজ না আসে */
   margin: 0 auto 12px;
-  padding: 7.5mm 12mm 6mm;
+  padding: 5.5mm 6.5mm;
   background: #ffffff;
   color: #000000;
   font-family: 'Noto Sans Bengali', sans-serif;
@@ -16,17 +17,73 @@
   break-inside: avoid;
 }
 
+.tanjim-a5-sheet * {
+  box-sizing: border-box;
+}
+
 .tanjim-a5-sheet:last-child {
   page-break-after: auto;
   break-after: auto;
 }
 
+/* Pure B&W double hairline border frame */
+.frame-outer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 1.15pt solid #000000;
+  padding: 1.25mm;
+  background: #ffffff;
+}
+
+.frame-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 0.5pt solid #222222;
+  padding: 5.5mm 8.5mm 5.5mm;
+}
+
+.corner-ornament {
+  position: absolute;
+  width: 7mm;
+  height: 7mm;
+  z-index: 3;
+  background: #ffffff;
+}
+
+.c-tl { top: -0.6mm; left: -0.6mm; }
+.c-tr { top: -0.6mm; right: -0.6mm; }
+.c-bl { bottom: -0.6mm; left: -0.6mm; }
+.c-br { bottom: -0.6mm; right: -0.6mm; }
+
+/* Subtle monochrome logo watermark — tuned light for crisp B&W laser printing */
+.watermark {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  width: 58mm;
+  height: 58mm;
+  margin-left: -29mm;
+  margin-top: -29mm;
+  opacity: 0.05;
+  z-index: 0;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+.content-layer {
+  position: relative;
+  z-index: 2;
+}
+
+/* Header — strictly pure B&W ink on #ffffff */
 .tanjim-header {
   width: 100%;
   text-align: center;
-  padding-bottom: 2.2mm;
+  padding-bottom: 2.8mm;
   border-bottom: 1pt solid #000000;
-  margin-bottom: 3mm;
+  margin-bottom: 3.8mm;
 }
 
 .tanjim-brand-table {
@@ -38,13 +95,13 @@
 .tanjim-brand-logo-cell {
   display: table-cell;
   vertical-align: middle;
-  padding-right: 3.5mm;
+  padding-right: 3mm;
 }
 
 .tanjim-logo {
   display: block;
-  width: 16.5mm;
-  height: 16.5mm;
+  width: 14.5mm;
+  height: 14.5mm;
   object-fit: contain;
 }
 
@@ -59,16 +116,16 @@
   margin: 0;
   font-size: 19pt;
   font-weight: 700;
-  color: #163d6e;
+  color: #000000;
   line-height: 1.18;
   white-space: nowrap;
 }
 
 .tanjim-org-subtitle {
-  margin: 0.4mm 0 0;
+  margin: 0.5mm 0 0;
   font-size: 9pt;
   font-weight: 600;
-  color: #c81e2b;
+  color: #000000;
 }
 
 .tanjim-pill-wrap {
@@ -78,43 +135,37 @@
 
 .tanjim-exam-pill {
   display: inline-block;
-  padding: 0.9mm 5.5mm 1.2mm;
+  padding: 0.85mm 5.5mm 1.15mm;
   border: 1.1pt solid #000000;
   border-radius: 999px;
-  font-size: 10.2pt;
+  font-size: 10pt;
   font-weight: 700;
   color: #000000;
   line-height: 1.3;
+  background: transparent;
 }
 
 .tanjim-meta-line {
   margin: 0.5mm 0;
   font-size: 8.6pt;
   color: #000000;
-  line-height: 1.3;
+  line-height: 1.34;
   text-align: center;
 }
 
-.tanjim-section {
-  margin-bottom: 3.2mm;
-}
-
-.tanjim-section:last-child {
-  margin-bottom: 0;
-}
-
-.tanjim-section-title {
-  margin: 0 0 1.6mm;
-  padding-bottom: 0.6mm;
-  border-bottom: 0.6pt solid #cbd5e1;
+/* Sections — crisp #000000 ink, zero gray fill */
+.sec-title {
+  margin: 0 0 2mm;
+  padding-bottom: 0.7mm;
+  border-bottom: 0.6pt solid #000000;
   font-size: 9.2pt;
   font-weight: 700;
-  color: #163d6e;
-  line-height: 1.3;
+  color: #000000;
+  line-height: 1.28;
 }
 
 .tanjim-question-item {
-  margin-bottom: 2.8mm;
+  margin-bottom: 4.2mm;
   page-break-inside: avoid;
   break-inside: avoid;
 }
@@ -124,14 +175,19 @@
 }
 
 .tanjim-q-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: flex-start;
-  gap: 14px;
   font-size: 8.6pt;
   color: #000000;
-  margin-bottom: 0.6mm;
+  margin-bottom: 0.7mm;
   line-height: 1.28;
+  text-align: left;
+}
+
+.tanjim-q-meta strong {
+  margin-right: 4mm;
+}
+
+.tanjim-q-meta span {
+  margin-right: 4.5mm;
 }
 
 .tanjim-q-arabic {
@@ -140,18 +196,51 @@
   font-family: 'Amiri', 'Noto Naskh Arabic', serif;
   font-weight: 400;
   font-size: 11pt;
-  line-height: 1.75;
+  line-height: 1.8;
   text-align: center;
   white-space: nowrap;
   color: #000000;
+  letter-spacing: 0;
 }
 
 .tanjim-gap {
-  display: inline-block;
   margin: 0 2mm;
   font-family: sans-serif;
-  font-size: 9pt;
+  font-size: 9.2pt;
   letter-spacing: 0;
+}
+
+/* Clean 2-column side-by-side oral sections — zero background fill */
+.bottom-grid {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 5.5mm;
+  table-layout: fixed;
+  border-top: 0.6pt solid #000000;
+}
+
+.bottom-col-left {
+  display: table-cell;
+  width: 50%;
+  vertical-align: top;
+  padding: 2.5mm 4mm 0 0;
+  border-right: 0.5pt solid #444444;
+}
+
+.bottom-col-right {
+  display: table-cell;
+  width: 50%;
+  vertical-align: top;
+  padding: 2.5mm 0 0 4.5mm;
+}
+
+.oral-title {
+  margin: 0 0 1.4mm;
+  font-size: 9pt;
+  font-weight: 700;
+  color: #000000;
+  line-height: 1.28;
 }
 
 .tanjim-text-list {
@@ -161,11 +250,10 @@
 }
 
 .tanjim-text-list li {
-  font-size: 8.8pt;
-  line-height: 1.48;
+  font-size: 8.6pt;
+  line-height: 1.55;
   color: #000000;
-  margin-bottom: 0.8mm;
-  padding-left: 3.5mm;
+  margin-bottom: 1mm;
 }
 
 .tanjim-text-list li:last-child {
@@ -174,7 +262,7 @@
 
 .tanjim-num {
   font-weight: 700;
-  margin-right: 1.2mm;
+  margin-right: 1.4mm;
 }
 
 @media print {
