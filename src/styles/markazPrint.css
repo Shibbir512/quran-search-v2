@@ -1,0 +1,16 @@
+.print-only-batch {
+  display: none;
+}
+
+@media print {
+  .no-print,
+  nav,
+  aside,
+  header.app-header {
+    display: none !important;
+  }
+
+  .print-only-batch {
+    display: block !important;
+  }
+}

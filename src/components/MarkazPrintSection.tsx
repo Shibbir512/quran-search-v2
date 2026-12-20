@@ -1,0 +1,469 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { A5PrintBatch, QuestionPaperProps } from './QuestionPaperPrintView';
+
+export type DivisionKey =
+  | 'p10_b1'
+  | 'p10_b2'
+  | 'p10_b3'
+  | 'p20_12'
+  | 'p20_23'
+  | 'p20_13'
+  | 'p30';
+
+export interface GeneratedExamPaper extends QuestionPaperProps {
+  id: string;
+  serialNo: number;
+  markazId: string;
+  markaz: string;
+  division: DivisionKey;
+  batchNo?: number;
+  isPrinted?: boolean;
+}
+
+interface MarkazPrintSectionProps {
+  allPapers: GeneratedExamPaper[];
+  onExportPdf?: (
+    papers: GeneratedExamPaper[],
+    onProgress: (done: number, total: number) => void
+  ) => Promise<void>;
+  onMarkAsPrinted?: (paperIds: string[]) => void;
+}
+
+const DIVISION_META: Record<
+  DivisionKey,
+  { order: number; label: string }
+> = {
+  p10_b1: { order: 1, label: '১০ পারা — পারা গ্রুপ: ১–১০' },
+  p10_b2: { order: 2, label: '১০ পারা — পারা গ্রুপ: ১১–২০' },
+  p10_b3: { order: 3, label: '১০ পারা — পারা গ্রুপ: ২১–৩০' },
+  p20_12: { order: 4, label: '২০ পারা — পারা গ্রুপ: ১–২০' },
+  p20_23: { order: 5, label: '২০ পারা — পারা গ্রুপ: ১১–৩০' },
+  p20_13: { order: 6, label: '২০ পারা — পারা গ্রুপ: ১–১০ ও ২১–৩০' },
+  p30: { order: 7, label: '৩০ পারা — পূর্ণ কুরআন (প্রযোজ্য নয়)' },
+};
+
+const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const toBn = (val: string | number) =>
+  String(val).replace(/\d/g, (d) => BN_DIGITS[Number(d)]);
+
+function GroupCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onChange: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      className="h-4 w-4 cursor-pointer accent-[#0F5C7A]"
+    />
+  );
+}
+
+export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
+  allPapers,
+  onExportPdf,
+  onMarkAsPrinted,
+}) => {
+  // ১. সব মারকাযের তালিকা ও মোট প্রশ্ন সংখ্যা বের করা
+  const markazList = useMemo(() => {
+    const map = new Map<string, { markazId: string; name: string; count: number }>();
+    for (const p of allPapers) {
+      const key = p.markazId || p.markaz;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { markazId: key, name: p.markaz, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, 'bn')
+    );
+  }, [allPapers]);
+
+  const [selectedMarkazId, setSelectedMarkazId] = useState<string>(
+    markazList[0]?.markazId ?? ''
+  );
+  const [filterMode, setFilterMode] = useState<'all' | 'unprinted' | 'printed'>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [printQueue, setPrintQueue] = useState<GeneratedExamPaper[]>([]);
+  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+
+  // প্রথমবার বা ডেটা লোড হলে ডিফল্ট মারকায সেট করা
+  useEffect(() => {
+    if (!selectedMarkazId && markazList.length > 0) {
+      setSelectedMarkazId(markazList[0].markazId);
+    }
+  }, [markazList, selectedMarkazId]);
+
+  // ২. নির্বাচিত মারকাযের প্রশ্নগুলো ফিল্টার করা
+  const markazPapers = useMemo(() => {
+    return allPapers.filter((p) => {
+      if ((p.markazId || p.markaz) !== selectedMarkazId) return false;
+      if (filterMode === 'unprinted') return !p.isPrinted;
+      if (filterMode === 'printed') return Boolean(p.isPrinted);
+      return true;
+    });
+  }, [allPapers, selectedMarkazId, filterMode]);
+
+  // ৩. পারা গ্রুপ অনুযায়ী ৭টি বিভাগের নির্ধারিত ক্রমে গ্রুপিং
+  const groupedPapers = useMemo(() => {
+    const map = new Map<DivisionKey, GeneratedExamPaper[]>();
+    for (const p of markazPapers) {
+      const arr = map.get(p.division) ?? [];
+      arr.push(p);
+      map.set(p.division, arr);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => DIVISION_META[a].order - DIVISION_META[b].order)
+      .map(([division, papers]) => ({
+        division,
+        label: DIVISION_META[division].label,
+        papers: [...papers].sort((a, b) => a.serialNo - b.serialNo),
+      }));
+  }, [markazPapers]);
+
+  // মারকায বদলালে সিলেকশন রিসেট করা
+  const handleMarkazChange = (newId: string) => {
+    setSelectedMarkazId(newId);
+    setSelectedIds(new Set());
+  };
+
+  // সিলেকশন হেল্পারসমূহ
+  const allVisibleSelected =
+    markazPapers.length > 0 &&
+    markazPapers.every((p) => selectedIds.has(p.id));
+
+  const toggleAllMarkaz = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(markazPapers.map((p) => p.id)));
+    }
+  };
+
+  const toggleGroup = (papers: GeneratedExamPaper[]) => {
+    const next = new Set(selectedIds);
+    const allInGroup = papers.every((p) => next.has(p.id));
+    for (const p of papers) {
+      if (allInGroup) next.delete(p.id);
+      else next.add(p.id);
+    }
+    setSelectedIds(next);
+  };
+
+  const toggleSingle = (id: string) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  };
+
+  const toggleExpand = (div: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [div]: !prev[div] }));
+  };
+
+  // নির্বাচিত প্রশ্নগুলো পারা গ্রুপের ক্রম বজায় রেখে বের করা
+  const selectedOrderedPapers = useMemo(() => {
+    return groupedPapers.flatMap((g) =>
+      g.papers.filter((p) => selectedIds.has(p.id))
+    );
+  }, [groupedPapers, selectedIds]);
+
+  const allOrderedPapers = useMemo(
+    () => groupedPapers.flatMap((g) => g.papers),
+    [groupedPapers]
+  );
+
+  // ৪. এক ক্লিকে সরাসরি ব্রাউজার প্রিন্ট (A5 Landscape)
+  const triggerDirectPrint = (targetPapers: GeneratedExamPaper[]) => {
+    if (targetPapers.length === 0) return;
+    setPrintQueue(targetPapers);
+
+    const handleAfterPrint = () => {
+      if (onMarkAsPrinted) {
+        onMarkAsPrinted(targetPapers.map((p) => p.id));
+      }
+      window.removeEventListener('afterprint', handleAfterPrint);
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+
+    // DOM রেন্ডার ও ফন্ট লোড নিশ্চিত করে প্রিন্ট ডায়ালগ খোলা
+    requestAnimationFrame(() => {
+      const ready = document.fonts?.ready ?? Promise.resolve();
+      ready.then(() => {
+        setTimeout(() => window.print(), 120);
+      });
+    });
+  };
+
+  // ৫. এক ক্লিকে ব্যাচ PDF ডাউনলোড (প্রোগ্রেস বারসহ)
+  const triggerPdfDownload = async (targetPapers: GeneratedExamPaper[]) => {
+    if (!onExportPdf || targetPapers.length === 0) return;
+    setPdfProgress({ done: 0, total: targetPapers.length });
+    try {
+      await onExportPdf(targetPapers, (done, total) => {
+        setPdfProgress({ done, total });
+      });
+      if (onMarkAsPrinted) {
+        onMarkAsPrinted(targetPapers.map((p) => p.id));
+      }
+    } finally {
+      setPdfProgress(null);
+    }
+  };
+
+  return (
+    <div style={{ fontFamily: "'Noto Sans Bengali', sans-serif" }}>
+      {/* প্রিন্ট কন্ট্রোল প্যানেল — প্রিন্টের সময় স্বয়ংক্রিয়ভাবে লুকাবে */}
+      <section className="no-print mx-auto max-w-5xl space-y-5 p-5">
+        {/* শীর্ষ বার: মারকায সিলেক্টর + প্রিন্ট অ্যাকশন বাটন */}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="flex-1">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                মারকায নির্বাচন করুন
+              </label>
+              <select
+                value={selectedMarkazId}
+                onChange={(e) => handleMarkazChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0F5C7A] focus:outline-none"
+              >
+                {markazList.length === 0 && (
+                  <option value="">কোনো জেনারেটেড প্রশ্নপত্র পাওয়া যায়নি</option>
+                )}
+                {markazList.map((m) => (
+                  <option key={m.markazId} value={m.markazId}>
+                    {m.name} ({toBn(m.count)}টি প্রশ্ন)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* ফিল্টার: সব / বাকি / সম্পন্ন */}
+            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs">
+              {(
+                [
+                  ['all', 'সবগুলো'],
+                  ['unprinted', 'প্রিন্ট বাকি'],
+                  ['printed', 'প্রিন্ট সম্পন্ন'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setFilterMode(mode)}
+                  className={`rounded-md px-3 py-1.5 font-medium transition ${
+                    filterMode === mode
+                      ? 'bg-[#0F5C7A] text-white'
+                      : 'text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* অ্যাকশন বাটন সারি */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
+              <GroupCheckbox
+                checked={allVisibleSelected}
+                indeterminate={selectedIds.size > 0 && !allVisibleSelected}
+                onChange={toggleAllMarkaz}
+              />
+              <span>
+                সব নির্বাচন করুন ({toBn(selectedOrderedPapers.length)} /{' '}
+                {toBn(allOrderedPapers.length)} টি নির্বাচিত)
+              </span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={allOrderedPapers.length === 0 || pdfProgress !== null}
+                onClick={() => triggerDirectPrint(allOrderedPapers)}
+                className="rounded-lg bg-[#0F5C7A] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0c4a63] disabled:opacity-40"
+              >
+                সবগুলো প্রিন্ট ({toBn(allOrderedPapers.length)}টি)
+              </button>
+
+              <button
+                type="button"
+                disabled={selectedOrderedPapers.length === 0 || pdfProgress !== null}
+                onClick={() => triggerDirectPrint(selectedOrderedPapers)}
+                className="rounded-lg bg-[#14B8A6] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0d9488] disabled:opacity-40"
+              >
+                নির্বাচিতগুলো প্রিন্ট ({toBn(selectedOrderedPapers.length)}টি)
+              </button>
+
+              {onExportPdf && (
+                <button
+                  type="button"
+                  disabled={
+                    (selectedOrderedPapers.length === 0 &&
+                      allOrderedPapers.length === 0) ||
+                    pdfProgress !== null
+                  }
+                  onClick={() =>
+                    triggerPdfDownload(
+                      selectedOrderedPapers.length > 0
+                        ? selectedOrderedPapers
+                        : allOrderedPapers
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-40"
+                >
+                  {pdfProgress
+                    ? `PDF তৈরি হচ্ছে (${toBn(pdfProgress.done)}/${toBn(
+                        pdfProgress.total
+                      )})...`
+                    : selectedOrderedPapers.length > 0
+                    ? `নির্বাচিত PDF (${toBn(selectedOrderedPapers.length)}টি)`
+                    : `সবগুলো PDF (${toBn(allOrderedPapers.length)}টি)`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* পারা গ্রুপ অনুযায়ী প্রশ্নের তালিকা */}
+        {groupedPapers.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">
+            এই মারকায ও ফিল্টারে কোনো প্রশ্নপত্র নেই।
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {groupedPapers.map(({ division, label, papers }) => {
+              const selectedInGroup = papers.filter((p) =>
+                selectedIds.has(p.id)
+              ).length;
+              const isAllGroup = selectedInGroup === papers.length;
+              const isSomeGroup = selectedInGroup > 0 && !isAllGroup;
+              const isOpen = Boolean(expandedGroups[division]);
+
+              return (
+                <div
+                  key={division}
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                >
+                  {/* গ্রুপ হেডার */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <GroupCheckbox
+                        checked={isAllGroup}
+                        indeterminate={isSomeGroup}
+                        onChange={() => toggleGroup(papers)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(division)}
+                        className="text-left"
+                      >
+                        <div className="text-sm font-bold text-slate-900">
+                          {label}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          মোট {toBn(papers.length)}টি প্রশ্নপত্র • নির্বাচিত{' '}
+                          {toBn(selectedInGroup)}টি
+                        </div>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => triggerDirectPrint(papers)}
+                        className="rounded-md border border-[#0F5C7A] px-3 py-1 text-xs font-semibold text-[#0F5C7A] hover:bg-[#0F5C7A] hover:text-white"
+                      >
+                        এই গ্রুপ প্রিন্ট ({toBn(papers.length)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(division)}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        {isOpen ? 'সংকুচিত করুন ▲' : 'প্রশ্ন দেখুন ▼'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* গ্রুপের ভেতরের প্রশ্নগুলোর তালিকা */}
+                  {isOpen && (
+                    <div className="divide-y divide-slate-100 px-4">
+                      {papers.map((paper) => {
+                        const checked = selectedIds.has(paper.id);
+                        return (
+                          <label
+                            key={paper.id}
+                            className="flex cursor-pointer flex-wrap items-center justify-between gap-2 py-2.5 text-sm hover:bg-slate-50/80"
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleSingle(paper.id)}
+                                className="h-4 w-4 accent-[#0F5C7A]"
+                              />
+                              <span className="font-semibold text-slate-800">
+                                প্রশ্নপত্র #{toBn(paper.serialNo)}
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                (পৃষ্ঠা:{' '}
+                                {paper.questions
+                                  .map((q) => toBn(q.pageNo))
+                                  .join(', ')}
+                                )
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {paper.isPrinted && (
+                                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                                  প্রিন্ট সম্পন্ন
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  triggerDirectPrint([paper]);
+                                }}
+                                className="rounded border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100"
+                              >
+                                একক প্রিন্ট
+                              </button>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (স্ক্রিনে লুকানো থাকবে) */}
+      <div className="print-only-batch">
+        <A5PrintBatch papers={printQueue} />
+      </div>
+    </div>
+  );
+};

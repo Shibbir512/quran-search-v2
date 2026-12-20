@@ -263,8 +263,14 @@ export async function exportPdfChunksSequentially(
         progress.overallCompleted = overallCompleted;
         callbacks.onProgress({ ...progress });
 
-        // Yield to event loop so browser UI stays responsive
-        await new Promise((r) => setTimeout(r, 8));
+        // Yield via requestAnimationFrame so browser UI stays responsive on 100-300+ page exports
+        await new Promise<void>((resolve) => {
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(() => resolve(), 8);
+          }
+        });
       }
 
       pdf.save(chunk.fileName);
@@ -289,4 +295,24 @@ export async function exportPdfChunksSequentially(
       host.parentNode.removeChild(host);
     }
   }
+}
+
+/**
+ * Safe wrapper for MarkazPrintSection: splits papers into 50-paper PDF files,
+ * exports sequentially via jsPDF + html2canvas, and reports live (done, total) progress.
+ */
+export async function exportPapersInSafeChunks(
+  papers: Array<PrintablePaperLike | PaperInput>,
+  onProgress: (done: number, total: number) => void,
+  options: { chunkSize?: number; filePrefix?: string } = {}
+): Promise<BatchPdfProgress> {
+  const safeChunkSize = Math.min(50, Math.max(1, options.chunkSize ?? 50));
+  const chunks = buildPdfExportChunks(papers, {
+    mode: 'fixed',
+    chunkSize: safeChunkSize,
+    filePrefix: options.filePrefix || 'Quran_Exam_Markaz',
+  });
+  return exportPdfChunksSequentially(chunks, {
+    onProgress: (p) => onProgress(p.overallCompleted, p.overallTotal),
+  });
 }

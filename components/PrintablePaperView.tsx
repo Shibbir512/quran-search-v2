@@ -24,8 +24,30 @@ import {
   A5PrintBatch,
   QuestionPaperPrintView,
 } from '../src/components/QuestionPaperPrintView';
+import {
+  MarkazPrintSection,
+  type DivisionKey,
+  type GeneratedExamPaper,
+} from '../src/components/MarkazPrintSection';
+import { exportPapersInSafeChunks } from '../utils/batchPdfService';
 import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
+
+function resolveDivisionKey(marhala: string, paraGroup: string): DivisionKey {
+  const m = (marhala || '').trim();
+  const pg = (paraGroup || '').replace(/\s+/g, '').replace(/[–—]/g, '-');
+  if (m.includes('দশ') || m.includes('১০')) {
+    if (pg === '১১-২০' || pg === '11-20') return 'p10_b2';
+    if (pg === '২১-৩০' || pg === '21-30') return 'p10_b3';
+    return 'p10_b1';
+  }
+  if (m.includes('বিশ') || m.includes('২০')) {
+    if (pg === '১১-৩০' || pg === '11-30') return 'p20_23';
+    if (pg.includes('২১-৩০') || pg.includes('21-30')) return 'p20_13';
+    return 'p20_12';
+  }
+  return 'p30';
+}
 
 interface PrintablePaperViewProps {
   paper: SavedQuestionPaper | null;
@@ -60,6 +82,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
   const [isBatchModalOpen, setBatchModalOpen] = useState(false);
   const [singleCopiesModalOpen, setSingleCopiesModalOpen] = useState(false);
   const [multiPdfModalOpen, setMultiPdfModalOpen] = useState(false);
+  const [printTab, setPrintTab] = useState<'markaz_center' | 'question_bank'>('markaz_center');
 
   // Persistent Print History state (stored locally; firestore.rules stays untouched)
   const [printHistory, setPrintHistory] = useState<PrintLogEntry[]>(() => loadPrintHistory());
@@ -102,6 +125,66 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     }
     return map;
   }, [allPapers, printHistory]);
+
+  // Adapt saved papers into GeneratedExamPaper[] for MarkazPrintSection (preserves canonical 7-division ordering & B&W A5 props)
+  const markazGeneratedPapers: GeneratedExamPaper[] = useMemo(
+    () =>
+      allPapers.map((p, idx) => ({
+        ...toQuestionPaperProps(p),
+        id: p.id,
+        serialNo: idx + 1,
+        markazId: p.madrasa || p.madrasaName || p.markaz,
+        markaz: p.madrasaName || p.madrasa || p.markaz,
+        division: resolveDivisionKey(p.marhala, p.paraGroup),
+        isPrinted: (printStatsMap.get(p.id)?.totalPrints || 0) > 0,
+      })),
+    [allPapers, printStatsMap]
+  );
+
+  const handleMarkazMarkAsPrinted = (paperIds: string[]) => {
+    if (paperIds.length === 0) return;
+    const byId = new Map(allPapers.map((p) => [p.id, p]));
+    const entries = paperIds
+      .map((id) => byId.get(id))
+      .filter((p): p is SavedQuestionPaper => Boolean(p))
+      .map((p) => ({
+        paperId: p.id,
+        zone: p.markaz,
+        markazCode: p.madrasa,
+        markazName: p.madrasaName || p.madrasa,
+        copies: 1,
+        method: 'browser_print' as const,
+      }));
+    const updated = recordPrintEntries(entries);
+    setPrintHistory(updated);
+  };
+
+  const handleMarkazExportPdf = async (
+    targetPapers: GeneratedExamPaper[],
+    onProgress: (done: number, total: number) => void
+  ) => {
+    const byId = new Map(allPapers.map((p) => [p.id, p]));
+    const savedSubset = targetPapers
+      .map((gp) => byId.get(gp.id))
+      .filter((p): p is SavedQuestionPaper => Boolean(p));
+    if (savedSubset.length === 0) return;
+
+    await exportPapersInSafeChunks(savedSubset, onProgress, {
+      chunkSize: 50,
+      filePrefix: 'Quran_Exam_Markaz',
+    });
+
+    const entries = savedSubset.map((p) => ({
+      paperId: p.id,
+      zone: p.markaz,
+      markazCode: p.madrasa,
+      markazName: p.madrasaName || p.madrasa,
+      copies: 1,
+      method: 'pdf_export' as const,
+    }));
+    const updated = recordPrintEntries(entries);
+    setPrintHistory(updated);
+  };
 
   // Initialize single-paper print-time Markaz defaults whenever selected paper changes
   useEffect(() => {
@@ -408,6 +491,42 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         )}
 
         <div className="max-w-6xl space-y-5">
+          {/* Mode Tabs: Markaz-wise Print Center (new default) vs Saved Question Bank Sets */}
+          <div className="no-print flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setPrintTab('markaz_center')}
+                className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                  printTab === 'markaz_center'
+                    ? 'bg-[#0F5C7A] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                মারকাযভিত্তিক প্রিন্ট সেন্টার
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintTab('question_bank')}
+                className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                  printTab === 'question_bank'
+                    ? 'bg-[#0F5C7A] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                প্রশ্ন ব্যাংক (সেট ও কপি)
+              </button>
+            </div>
+          </div>
+
+          {printTab === 'markaz_center' ? (
+            <MarkazPrintSection
+              allPapers={markazGeneratedPapers}
+              onExportPdf={handleMarkazExportPdf}
+              onMarkAsPrinted={handleMarkazMarkAsPrinted}
+            />
+          ) : (
+            <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
@@ -811,6 +930,8 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
                 );
               })}
             </div>
+          )}
+            </>
           )}
         </div>
       </>
