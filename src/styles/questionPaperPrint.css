@@ -41,15 +41,17 @@
   width: 100%;
   height: 100%;
   border: 0.5pt solid #222222;
-  padding: 5.5mm 8.5mm 5.5mm;
+  padding: 4.5mm 8.5mm 6mm;
 }
 
+/* ৪ কোণার PNG নকশা (কোনো transform থাকবে না) */
 .corner-ornament {
   position: absolute;
   width: 7mm;
   height: 7mm;
+  display: block;
   z-index: 3;
-  background: #ffffff;
+  pointer-events: none;
 }
 
 .c-tl { top: -0.6mm; left: -0.6mm; }
@@ -81,9 +83,9 @@
 .tanjim-header {
   width: 100%;
   text-align: center;
-  padding-bottom: 2.8mm;
+  padding-bottom: 2.2mm;
   border-bottom: 1pt solid #000000;
-  margin-bottom: 3.8mm;
+  margin-bottom: 0;
 }
 
 .tanjim-brand-table {
@@ -98,11 +100,14 @@
   padding-right: 3mm;
 }
 
+/* লোগোকে ২-লাইন শিরোনামের সমান উঁচু করে ঠিক মাঝখানে নামানো */
 .tanjim-logo {
   display: block;
-  width: 14.5mm;
-  height: 14.5mm;
+  width: 15.5mm;
+  height: 15.5mm;
   object-fit: contain;
+  position: relative;
+  top: 1.5mm;
 }
 
 .tanjim-brand-text-cell {
@@ -122,29 +127,35 @@
 }
 
 .tanjim-org-subtitle {
-  margin: -1.8mm 0 0;
+  margin: 0.4mm 0 0;
   font-size: 9pt;
   font-weight: 600;
   color: #000000;
   text-align: center;
-  width: 100%;
 }
 
 .tanjim-pill-wrap {
   text-align: center;
-  margin: 2.2mm 0 1.8mm;
+  margin: 1.8mm 0 1.4mm;
 }
 
+/* ওভাল বক্সে বাংলা লেখা হুবহু মাঝখানে রাখার জন্য (html2canvas ফিক্স) */
 .tanjim-exam-pill {
   display: inline-block;
-  padding: 0.85mm 5.5mm 1.15mm;
+  padding: 0.3mm 6mm 2.7mm;
   border: 1.1pt solid #000000;
   border-radius: 999px;
   font-size: 10pt;
   font-weight: 700;
   color: #000000;
-  line-height: 1.3;
+  line-height: 1.15;
   background: transparent;
+}
+
+.tanjim-exam-pill-text {
+  display: inline-block;
+  position: relative;
+  top: -3px;
 }
 
 .tanjim-meta-line {
@@ -157,38 +168,37 @@
 
 /* Sections — crisp #000000 ink, zero gray fill */
 .sec-title {
-  margin: 0 0 2mm;
-  padding-bottom: 0.7mm;
+  margin: 0 0 2.4mm;
+  padding: 1.2mm 0 3mm;
   border-bottom: 0.6pt solid #000000;
-  font-size: 9.2pt;
+  font-size: 9pt;
   font-weight: 700;
   color: #000000;
-  line-height: 1.28;
+  line-height: 1.2;
 }
 
 .sec-title-row {
-  display: table;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   width: 100%;
-  border-collapse: collapse;
+  gap: 8mm;
 }
 
 .sec-title-left {
-  display: table-cell;
   text-align: left;
-  vertical-align: baseline;
 }
 
 .sec-title-marks {
-  display: table-cell;
   text-align: right;
-  vertical-align: baseline;
   white-space: nowrap;
   font-size: 8.6pt;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .tanjim-question-item {
-  margin-bottom: 4.2mm;
+  margin-bottom: 3mm;
   page-break-inside: avoid;
   break-inside: avoid;
 }
@@ -200,8 +210,8 @@
 .tanjim-q-meta {
   font-size: 8.6pt;
   color: #000000;
-  margin-bottom: 0.7mm;
-  line-height: 1.28;
+  margin-bottom: 0.5mm;
+  line-height: 1.25;
   text-align: left;
 }
 
@@ -216,10 +226,10 @@
 .tanjim-q-arabic {
   margin: 0;
   width: 100%;
-  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  font-family: 'AlQuran IndoPak', 'Amiri', 'Noto Naskh Arabic', serif;
   font-weight: 400;
-  font-size: 11pt;
-  line-height: 1.8;
+  font-size: 10.8pt;
+  line-height: 1.65;
   text-align: center;
   white-space: nowrap;
   color: #000000;
@@ -227,9 +237,13 @@
 }
 
 .tanjim-gap {
+  display: inline-block;
   margin: 0 2mm;
-  font-family: sans-serif;
-  font-size: 9.2pt;
+  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  font-size: 10pt;
+  vertical-align: middle;
+  position: relative;
+  top: 2px;
   letter-spacing: 0;
 }
 
@@ -238,7 +252,7 @@
   display: table;
   width: 100%;
   border-collapse: collapse;
-  margin-top: 5.5mm;
+  margin-top: 3.5mm;
   table-layout: fixed;
   border-top: 0.6pt solid #000000;
 }
@@ -247,7 +261,7 @@
   display: table-cell;
   width: 50%;
   vertical-align: top;
-  padding: 2.5mm 4mm 0 0;
+  padding: 2mm 4mm 1mm 0;
   border-right: 0.5pt solid #444444;
 }
 
@@ -255,7 +269,7 @@
   display: table-cell;
   width: 50%;
   vertical-align: top;
-  padding: 2.5mm 0 0 4.5mm;
+  padding: 2mm 0 1mm 4.5mm;
 }
 
 .oral-title {
@@ -273,10 +287,10 @@
 }
 
 .tanjim-text-list li {
-  font-size: 8.6pt;
-  line-height: 1.55;
+  font-size: 8.4pt;
+  line-height: 1.45;
   color: #000000;
-  margin-bottom: 1mm;
+  margin-bottom: 0.8mm;
 }
 
 .tanjim-text-list li:last-child {

@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { dedupeRepeatedArabicPrefix } from '../../utils/arabicTrim';
+import { CornerOrnaments } from './CornerOrnaments';
 
 export interface QuestionItem {
   number: number;    // ১, ২, ৩
@@ -11,15 +13,15 @@ export interface QuestionItem {
 
 export interface QuestionPaperProps {
   logoUrl?: string;           // public/tanjim-logo.png
-  examEdition?: string;       // যেমন: "২৩তম"
+  examEdition?: string;       // যেমন: "২৪তম"
   hijriYear?: string;         // যেমন: "১৪৪৮"
-  gregorianYear?: string;     // যেমন: "২০২৬"
+  gregorianYear?: string;     // যেমন: "২০২৭"
   markaz?: string;
   marhala: string;            // যেমন: "৩০ পারা", "২০ পারা", "১০ পারা"
   paraGroup: string;          // যেমন: "প্রযোজ্য নয়", "১–১০"
   questions: QuestionItem[];  // ক. তিলাওয়াতের ৩টি প্রশ্ন
   tajweedQuestions: string[]; // খ. তাজবীদ সংক্রান্ত প্রশ্ন
-  masalaQuestions: string[];  // গ. দোয়া ও মাসআলা
+  masalaQuestions: string[];  // গ. মাসায়েল
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -28,10 +30,11 @@ function toBnDigits(value: string | number): string {
 }
 
 function cleanArabic(text: string): string {
-  return text
+  const cleaned = text
     .replace(/["“”'‘’]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+  return dedupeRepeatedArabicPrefix(cleaned);
 }
 
 function AutoFitArabicLine({
@@ -49,9 +52,9 @@ function AutoFitArabicLine({
     const fit = () => {
       const el = ref.current;
       if (!el) return;
-      let size = 14.8; // ~11pt, A5 ল্যান্ডস্কেপ ইনার ফ্রেমের জন্য
+      let size = 16; // AlQuran IndoPak A5 ল্যান্ডস্কেপ ইনার ফ্রেমের জন্য
       el.style.fontSize = `${size}px`;
-      while (el.scrollWidth > el.clientWidth && size > 9) {
+      while (el.scrollWidth > el.clientWidth && size > 9.5) {
         size -= 0.35;
         el.style.fontSize = `${size.toFixed(1)}px`;
       }
@@ -76,35 +79,8 @@ function AutoFitArabicLine({
   );
 }
 
-const CornerOrnament: React.FC<{
-  positionClass: string;
-  transform: string;
-}> = ({ positionClass, transform }) => (
-  <svg
-    className={`corner-ornament ${positionClass}`}
-    width="24"
-    height="24"
-    viewBox="0 0 28 28"
-    xmlns="http://www.w3.org/2000/svg"
-    style={{ transform }}
-    aria-hidden="true"
-  >
-    <path d="M2 26 L2 5 Q2 2 5 2 L26 2" fill="none" stroke="#000000" strokeWidth="1.25" />
-    <path d="M5.5 24 L5.5 8 Q5.5 5.5 8 5.5 L24 5.5" fill="none" stroke="#000000" strokeWidth="0.55" />
-    <polygon
-      points="8.5,8.5 13,8.5 13,13 8.5,13"
-      fill="none"
-      stroke="#000000"
-      strokeWidth="0.75"
-      transform="rotate(45 10.75 10.75)"
-    />
-    <circle cx="10.75" cy="10.75" r="1.25" fill="#000000" />
-    <circle cx="2" cy="2" r="1.2" fill="#000000" />
-  </svg>
-);
-
 export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
-  logoUrl = `${import.meta.env.BASE_URL}tanjim-logo.png`,
+  logoUrl = `${(typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/'}tanjim-logo.png`,
   examEdition = '২৪তম',
   hijriYear = '১৪৪৮',
   gregorianYear = '২০২৭',
@@ -122,10 +98,7 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
     <article className="tanjim-a5-sheet">
       <div className="frame-outer">
         <div className="frame-inner">
-          <CornerOrnament positionClass="c-tl" transform="rotate(0deg)" />
-          <CornerOrnament positionClass="c-tr" transform="scaleX(-1)" />
-          <CornerOrnament positionClass="c-bl" transform="scaleY(-1)" />
-          <CornerOrnament positionClass="c-br" transform="scale(-1,-1)" />
+          <CornerOrnaments />
 
           <img src={logoUrl} className="watermark" alt="" aria-hidden="true" />
 
@@ -138,12 +111,14 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
                 </div>
                 <div className="tanjim-brand-text-cell">
                   <h1 className="tanjim-org-name">তানযীমুল মাদারিসিল কাওমিয়া নরসিংদী</h1>
+                  <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
                 </div>
               </div>
-              <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
 
               <div className="tanjim-pill-wrap">
-                <span className="tanjim-exam-pill">{examTitle}</span>
+                <span className="tanjim-exam-pill">
+                  <span className="tanjim-exam-pill-text">{examTitle}</span>
+                </span>
               </div>
 
               <p className="tanjim-meta-line">

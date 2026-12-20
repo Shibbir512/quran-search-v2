@@ -2,8 +2,9 @@ import type { PrintablePaperLike } from '../components/PaperSheetContent';
 import type { PaperInput } from './questionService';
 import type { QuestionItem, QuestionPaperProps } from '../src/components/QuestionPaperPrintView';
 import { tajweedQuestions as bankTajweed, duaMasalaQuestions as bankDuaMasala } from './questionData';
+import { dedupeRepeatedArabicPrefix } from './arabicTrim';
 
-const DEFAULT_TANJIM_LOGO_URL = `${import.meta.env.BASE_URL}tanjim-logo.png`;
+const DEFAULT_TANJIM_LOGO_URL = `${(typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/'}tanjim-logo.png`;
 
 function parseAsciiInt(raw: string | number | undefined, fallback = 0): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
@@ -21,11 +22,12 @@ function splitStartEnd(rawText: string): { startText: string; endText: string } 
   const parts = cleaned.split(/\s*(?:\.{3,}|…|-{3,})\s*/);
   if (parts.length >= 2) {
     return {
-      startText: parts[0].trim(),
+      startText: dedupeRepeatedArabicPrefix(parts[0].trim()),
       endText: parts.slice(1).join(' ').trim(),
     };
   }
-  const words = cleaned.split(' ');
+  const deduped = dedupeRepeatedArabicPrefix(cleaned);
+  const words = deduped.split(' ');
   const mid = Math.ceil(words.length / 2);
   return {
     startText: words.slice(0, mid).join(' '),

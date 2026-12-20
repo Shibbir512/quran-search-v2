@@ -49,15 +49,24 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     // Strictly 1 sheet per paper
     expect(html.match(/class="tanjim-a5-sheet"/g) || []).toHaveLength(3);
 
-    // Double frame & 4 corner SVGs per sheet (3 * 4 = 12)
+    // Double frame & 4 pre-mirrored PNG corner ornaments per sheet (3 * 4 = 12, ZERO inline SVGs)
     expect(html.match(/class="frame-outer"/g) || []).toHaveLength(3);
     expect(html.match(/class="frame-inner"/g) || []).toHaveLength(3);
-    expect(html.match(/corner-ornament/g) || []).toHaveLength(12);
+    expect(html.match(/<img[^>]*class="corner-ornament c-(?:tl|tr|bl|br)"/g) || []).toHaveLength(12);
+    expect(html.match(/data:image\/png;base64,/g) || []).toHaveLength(12);
+    expect(html).not.toContain('<svg');
+    expect(html).toContain('class="tanjim-exam-pill-text"');
 
     // Watermark & header logo both use tanjim-logo.png (no local file:// path)
     expect(html.match(/class="watermark"/g) || []).toHaveLength(3);
     expect(html).toContain('tanjim-logo.png');
     expect(html).not.toContain('file:///home/bard');
+
+    // Zero transform attributes on corner SVGs (html2canvas bug fix)
+    expect(html).not.toContain('scaleX(-1)');
+    expect(html).not.toContain('scaleY(-1)');
+    expect(html).not.toContain('rotate(45');
+    expect(html).not.toContain('rotate(90deg)');
 
     // NO dashed cut line, NO <hr>, NO Bismillah, NO Surah names, NO signature/date footer
     expect(html.toLowerCase()).not.toContain('dashed');
@@ -112,9 +121,59 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(css).toContain('opacity: 0.05;');
     expect(css).toContain('border-right: 0.5pt solid #444444;');
 
+    // Uses project Indo-Pak Arabic font, pill baseline fix, PNG corner ornaments, aligned header logo/section row, and Arabic gap
+    expect(css).toContain("'AlQuran IndoPak'");
+    expect(css).toContain('width: 15.5mm;');
+    expect(css).toContain('height: 15.5mm;');
+    expect(css).toContain('top: 1.5mm;');
+    expect(css).toContain('margin-bottom: 0;');
+    expect(css).toContain('padding: 1.2mm 0 3mm;');
+    expect(css).toContain('align-items: center;');
+    expect(css).toContain('padding: 0.3mm 6mm 2.7mm;');
+    expect(css).toContain('line-height: 1.15;');
+    expect(css).toContain('top: -3px;');
+    expect(css).toContain('display: block;');
+    expect(css).not.toContain('transform:');
+    expect(css).toContain('padding: 4.5mm 8.5mm 6mm;');
+    expect(css).toContain('display: flex;');
+    expect(css).toContain('top: 2px;');
+
     // Unused padding-top removed from .bottom-grid
     const bottomGridMatch = css.match(/\.bottom-grid\s*\{[^}]*\}/);
     expect(bottomGridMatch).not.toBeNull();
     expect(bottomGridMatch![0]).not.toContain('padding-top');
+  });
+
+  it('deduplicates consecutive repeated 3+ word Arabic opening prefixes (both glued and space-separated)', () => {
+    const gluedDup = makeSampleProps(1);
+    gluedDup.questions[0] = {
+      number: 1,
+      surahNo: 2,
+      ayahRange: '93-96',
+      pageNo: 15,
+      startText:
+        'وَإِذْ أَخَذْنَا مِيثَٰقَكُمْ وَرَفَعْنَاوَإِذْ أَخَذْنَا مِيثَٰقَكُمْ وَرَفَعْنَا فَوْقَكُمُ الطُّورَ',
+      endText: 'وَاللَّهُ بَصِيرٌ بِمَا يَعْمَلُونَ',
+    };
+
+    const spacedDup = makeSampleProps(2);
+    spacedDup.questions[0] = {
+      number: 1,
+      surahNo: 2,
+      ayahRange: '93-96',
+      pageNo: 15,
+      startText:
+        'وَإِذْ أَخَذْنَا مِيثَٰقَكُمْ وَرَفَعْنَا وَإِذْ أَخَذْنَا مِيثَٰقَكُمْ وَرَفَعْنَا فَوْقَكُمُ الطُّورَ',
+      endText: 'وَاللَّهُ بَصِيرٌ بِمَا يَعْمَلُونَ',
+    };
+
+    const htmlGlued = renderToStaticMarkup(<A5PrintBatch papers={[gluedDup]} />);
+    const htmlSpaced = renderToStaticMarkup(<A5PrintBatch papers={[spacedDup]} />);
+
+    for (const rendered of [htmlGlued, htmlSpaced]) {
+      const occurrences = rendered.match(/وَإِذْ أَخَذْنَا مِيثَٰقَكُمْ وَرَفَعْنَا/g) || [];
+      expect(occurrences).toHaveLength(1);
+      expect(rendered).toContain('فَوْقَكُمُ الطُّورَ');
+    }
   });
 });

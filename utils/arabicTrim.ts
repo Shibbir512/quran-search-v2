@@ -59,6 +59,44 @@ function isActualWord(token: string): boolean {
 }
 
 /**
+ * Removes an accidentally duplicated consecutive 3+ word Arabic opening prefix
+ * (handles both space-separated and glued without a space).
+ */
+export function dedupeRepeatedArabicPrefix(rawText: string): string {
+  const cleaned = (rawText ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+
+  // 1) Space-separated exact consecutive duplicate prefix of k >= 3 words
+  const tokens = cleaned.split(' ');
+  for (let k = Math.min(12, Math.floor(tokens.length / 2)); k >= 3; k--) {
+    let matches = true;
+    for (let i = 0; i < k; i++) {
+      if (tokens[i] !== tokens[k + i]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return dedupeRepeatedArabicPrefix([...tokens.slice(0, k), ...tokens.slice(2 * k)].join(' '));
+    }
+  }
+
+  // 2) Glued duplicate prefix (e.g. "وَرَفَعْنَاوَإِذْ ..." with no space between repeats)
+  for (let len = Math.min(160, Math.floor(cleaned.length / 2)); len >= 12; len--) {
+    const first = cleaned.slice(0, len);
+    if (!first.includes(' ')) continue;
+    const wordCount = first.trim().split(/\s+/).length;
+    if (wordCount < 3) continue;
+    const second = cleaned.slice(len, len * 2);
+    if (first === second && (cleaned.length === len * 2 || cleaned[len * 2] === ' ')) {
+      return dedupeRepeatedArabicPrefix(first + cleaned.slice(len * 2));
+    }
+  }
+
+  return cleaned;
+}
+
+/**
  * স্মার্ট অটো-ট্রিম ফাংশন (মেটাডাটা সহ)
  * ইউনিকোড হরকত/তাশদিদ এবং যুক্তাক্ষর অক্ষুণ্ণ রাখে।
  */
@@ -75,7 +113,7 @@ export function smartTrimArabicAyahsWithMeta(
   );
   const separator = options.separator ?? ' ... ';
 
-  const cleaned = (rawText ?? '').trim().replace(/\s+/g, ' ');
+  const cleaned = dedupeRepeatedArabicPrefix(rawText ?? '');
   if (!cleaned) {
     return {
       text: '',
