@@ -105,9 +105,9 @@ const CornerOrnament: React.FC<{
 
 export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
   logoUrl = `${import.meta.env.BASE_URL}tanjim-logo.png`,
-  examEdition = '২৩তম',
+  examEdition = '২৪তম',
   hijriYear = '১৪৪৮',
-  gregorianYear = '২০২৬',
+  gregorianYear = '২০২৭',
   markaz = '',
   marhala,
   paraGroup,
@@ -138,9 +138,9 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
                 </div>
                 <div className="tanjim-brand-text-cell">
                   <h1 className="tanjim-org-name">তানযীমুল মাদারিসিল কাওমিয়া নরসিংদী</h1>
-                  <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
                 </div>
               </div>
+              <p className="tanjim-org-subtitle">(নরসিংদী জেলা কওমী মাদরাসা পরিষদ)</p>
 
               <div className="tanjim-pill-wrap">
                 <span className="tanjim-exam-pill">{examTitle}</span>
@@ -152,13 +152,17 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
               <p className="tanjim-meta-line">
                 <strong>বিভাগ:</strong> হিফযুল কুরআন,&nbsp;&nbsp;&nbsp;
                 <strong>মারহালা:</strong> {marhala},&nbsp;&nbsp;&nbsp;
-                <strong>পারা গ্রুপ:</strong> {paraGroup}
+                <strong>পারা গ্রুপ:</strong> {paraGroup},&nbsp;&nbsp;&nbsp;
+                <strong>পূর্ণমান:</strong> ২০০
               </p>
             </header>
 
             {/* ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত (সূরার নাম ছাড়া) */}
             <section>
-              <h2 className="sec-title">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</h2>
+              <h2 className="sec-title sec-title-row">
+                <span className="sec-title-left">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</span>
+                <span className="sec-title-marks">মান: ১০০</span>
+              </h2>
               {questions.slice(0, 3).map((q) => (
                 <div key={q.number} className="tanjim-question-item">
                   <div className="tanjim-q-meta">
@@ -176,7 +180,10 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
             {hasBottomOral && (
               <div className="bottom-grid">
                 <div className="bottom-col-left">
-                  <h2 className="oral-title">খ. তাজবীদ সংক্রান্ত প্রশ্ন</h2>
+                  <h2 className="oral-title sec-title-row">
+                    <span className="sec-title-left">খ. তাজবীদ সংক্রান্ত প্রশ্ন</span>
+                    <span className="sec-title-marks">মান: ৫০</span>
+                  </h2>
                   <ul className="tanjim-text-list">
                     {tajweedQuestions.map((item, idx) => (
                       <li key={idx}>
@@ -187,7 +194,10 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
                   </ul>
                 </div>
                 <div className="bottom-col-right">
-                  <h2 className="oral-title">গ. দোয়া ও মাসআলা</h2>
+                  <h2 className="oral-title sec-title-row">
+                    <span className="sec-title-left">গ. মাসায়েল</span>
+                    <span className="sec-title-marks">মান: ৫০</span>
+                  </h2>
                   <ul className="tanjim-text-list">
                     {masalaQuestions.map((item, idx) => (
                       <li key={idx}>

@@ -69,13 +69,18 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(html).not.toContain('স্বাক্ষর');
     expect(html).not.toContain('তারিখ');
 
-    // All 3 dynamic sections & 2-column side-by-side layout
+    // All 3 dynamic sections, marks, updated exam edition/year & 2-column side-by-side layout
+    expect(html).toContain('২৪তম কেন্দ্রীয় পরীক্ষা ১৪৪৮ হিজরী, ২০২৭ ঈসাব্দ-এর প্রশ্নপত্র');
+    expect(html).toContain('পূর্ণমান:</strong> ২০০');
     expect(html).toContain('ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত');
+    expect(html).toContain('মান: ১০০');
     expect(html).toContain('bottom-grid');
     expect(html).toContain('bottom-col-left');
     expect(html).toContain('bottom-col-right');
     expect(html).toContain('খ. তাজবীদ সংক্রান্ত প্রশ্ন');
-    expect(html).toContain('গ. দোয়া ও মাসআলা');
+    expect(html).toContain('গ. মাসায়েল');
+    expect(html).not.toContain('দোয়া ও মাসআলা');
+    expect(html).toContain('মান: ৫০');
     expect(html).toContain('গুন্নাহর হরফ কয়টি ও কী কী?');
     expect(html).toContain('অযুর ফরজ কয়টি ও কী কী?');
     expect(html).toContain('tanjim-gap');
