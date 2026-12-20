@@ -20,10 +20,21 @@ import {
 import {
   PolicyEngineError,
   createPolicyEngineContext,
+  generateLockedExamBatch,
   isMutashabihatStrictlyInDecade,
+  resolveCanonicalEligibleRange,
   selectExamBatch,
   selectExamPaper,
+  type ExamDivision,
 } from '../utils/questionSelectionEngine';
+import {
+  DEFAULT_PREFLIGHT_OPTIONS,
+  assertPlanIsLockedAndValid,
+  buildPreFlightPlan,
+  lockPreFlightPlan,
+  type ExamCounts,
+  type PreFlightOptions,
+} from '../src/lib/examPreFlightEngine';
 import { buildPdfExportChunks } from '../utils/batchPdfService';
 import type { MushafDataset, MutashabihatDataset } from '../utils/mushafTypes';
 
@@ -235,12 +246,14 @@ test('Policy v1.0 selects valid 3-question papers for all decade modes with midd
     'Q3 mutashabihat must be distinct from Q2'
   );
 
-  // Also test single-decade modes ('1-10', '11-20', '21-30')
+  // Also test single-decade modes ('1-10', '11-20', '21-30') on the tiny 4-page sample fixture
   for (const mode of ['1-10', '11-20', '21-30'] as const) {
     const paper = selectExamPaper(ctx, {
       decadeMode: mode,
       verificationPolicy: 'verified_only',
       seed: 202,
+      enforcePageSpacing: false,
+      enforceZeroPairOverlap: false,
     });
     for (const q of paper.questions) {
       assert.equal(q.decade, mode);
@@ -270,6 +283,7 @@ test('Policy v1.0 batch generation rotates candidates across centers and updates
     verificationPolicy: 'allow_sample',
     baseSeed: 500,
     batchId: 'test_batch',
+    enforceZeroPairOverlap: false,
   });
 
   assert.equal(papers.length, 30);
@@ -312,6 +326,8 @@ test('Policy v1.0 achieves 3-region diversity, difficulty balance, and 3,000-pap
     verificationPolicy: 'verified_only',
     baseSeed: 1000,
     batchId: 'perf_3000',
+    enforcePageSpacing: false,
+    enforceZeroPairOverlap: false,
   });
   const elapsedMs = Date.now() - t0;
 
@@ -432,18 +448,26 @@ test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf
   const shortText = 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ الرَّحْمَٰنِ الرَّحِيمِ مَالِكِ يَوْمِ الدِّينِ';
   assert.equal(smartTrimArabicAyahs(shortText), shortText);
 
-  // 3. Long range preserves harakat & tashdid with 4 start + 4 end words
+  // 3. Explicit 4 start + 4 end words option preserves harakat & tashdid
   const longText =
     'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ لِيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ أُولُو الْأَلْبَابِ الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ';
   assert.equal(
-    smartTrimArabicAyahs(longText),
+    smartTrimArabicAyahs(longText, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }),
     'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ ... الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ'
   );
+
+  // 3b. Default keeps 8 opening words and 6 closing words
+  const longerText =
+    'وَإِذْ قُلْنَا لِلْمَلَائِكَةِ اسْجُدُوا لِآدَمَ فَسَجَدُوا إِلَّا إِبْلِيسَ أَبَىٰ وَاسْتَكْبَرَ وَكَانَ مِنَ الْكَافِرِينَ وَقُلْنَا يَا آدَمُ اسْكُنْ أَنتَ وَزَوْجُكَ الْجَنَّةَ وَكُلَا مِنْهَا رَغَدًا حَيْثُ شِئْتُمَا';
+  const defaultTrimRes = smartTrimArabicAyahsWithMeta(longerText);
+  assert.equal(defaultTrimRes.wasTrimmed, true);
+  assert.equal(defaultTrimRes.openingPhrase.split(' ').length, 8);
+  assert.equal(defaultTrimRes.closingPhrase.split(' ').length, 6);
 
   // 4. Waqf marks & ayah numbers are not counted as words
   const textWithMarkers =
     'كِتَابٌ ۖ أُنزِلَ ۚ إِلَيْكَ ١ مُبَارَكٌ لِيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ ٢ أُولُو الْأَلْبَابِ ۖ الصَّادِقُونَ ۚ الْمُتَّقُونَ الْعَابِدُونَ ٣ الشَّاكِرُونَ';
-  const markerRes = smartTrimArabicAyahs(textWithMarkers);
+  const markerRes = smartTrimArabicAyahs(textWithMarkers, { startWords: 4, endWords: 4, maxWordsPerSide: 6 });
   assert.equal(markerRes.startsWith('كِتَابٌ ۖ أُنزِلَ ۚ إِلَيْكَ ١ مُبَارَكٌ'), true);
   assert.equal(markerRes.endsWith('الصَّادِقُونَ ۚ الْمُتَّقُونَ الْعَابِدُونَ ٣ الشَّاكِرُونَ'), true);
   assert.ok(markerRes.includes(' ... '));
@@ -452,7 +476,7 @@ test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf
   const textWithDanglingStart =
     'جَعَلَ اللَّهُ النُّورَ فِي السَّمَاوَاتِ وَالْأَرْضِ وَمَا بَيْنَهُمَا مِنَ الْآيَاتِ الْبَيِّنَاتِ لِقَوْمٍ يَعْقِلُونَ';
   assert.equal(
-    smartTrimArabicAyahs(textWithDanglingStart).startsWith('جَعَلَ اللَّهُ النُّورَ فِي السَّمَاوَاتِ ... '),
+    smartTrimArabicAyahs(textWithDanglingStart, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }).startsWith('جَعَلَ اللَّهُ النُّورَ فِي السَّمَاوَاتِ ... '),
     true
   );
 
@@ -460,7 +484,7 @@ test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf
   const textWithDanglingEnd =
     'كَتَبَ اللَّهُ الرَّحْمَةَ عَلَى نَفْسِهِ لِيَجْمَعَنَّكُمْ يَوْمَ الْقِيَامَةِ مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ';
   assert.equal(
-    smartTrimArabicAyahs(textWithDanglingEnd).endsWith(' ... مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ'),
+    smartTrimArabicAyahs(textWithDanglingEnd, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }).endsWith(' ... مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ'),
     true
   );
 
@@ -480,7 +504,269 @@ test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf
   const messyText =
     '  كِتَابٌ   أُنزِلَ\nإِلَيْكَ   مُبَارَكٌ   لِيَدَّبَّرُوا\n\nآيَاتِهِ  وَلِيَتَذَكَّرَ  أُولُو  الْأَلْبَابِ  الصَّادِقُونَ  الْمُتَّقُونَ  الْعَابِدُونَ  الشَّاكِرُونَ  ';
   assert.equal(
-    smartTrimArabicAyahs(messyText),
+    smartTrimArabicAyahs(messyText, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }),
     'كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ ... الصَّادِقُونَ الْمُتَّقُونَ الْعَابِدُونَ الشَّاكِرُونَ'
   );
+});
+
+test('Policy v2.0 Pre-Flight Gate rejects unlocked or stale plans and locks valid parameters', async () => {
+  const fullMushaf = await loadFullMushafDataset();
+  const eligibleRange = resolveCanonicalEligibleRange(fullMushaf);
+
+  assert.equal(eligibleRange.startSurahMin, 2);
+  assert.equal(eligibleRange.startPage, 4);
+  assert.equal(eligibleRange.endPageStrict, 597);
+  assert.equal(eligibleRange.endSurahMax, 88);
+  assert.equal(eligibleRange.endAyahMax, 26);
+
+  const counts: ExamCounts = {
+    p10_b1: 10,
+    p10_b2: 10,
+    p10_b3: 10,
+    p20_12: 10,
+    p20_23: 10,
+    p20_13: 10,
+    p30: 20,
+  };
+  const options: PreFlightOptions = {
+    ...DEFAULT_PREFLIGHT_OPTIONS,
+    targetBatches: 2,
+    maxReuse: 4,
+    maxPerPageLimit: 8,
+  };
+
+  assert.throws(
+    () => assertPlanIsLockedAndValid(null, counts, options, eligibleRange),
+    /PREFLIGHT_NOT_LOCKED/
+  );
+
+  const plan = buildPreFlightPlan(counts, options, eligibleRange);
+  assert.equal(plan.effectiveDivisor, 2);
+  assert.equal(plan.twentyParaRecipes.p20_12.twoFirstOneSecond, 5);
+  assert.equal(plan.twentyParaRecipes.p20_12.oneFirstTwoSecond, 5);
+
+  const locked = lockPreFlightPlan(plan);
+  assert.doesNotThrow(() => assertPlanIsLockedAndValid(locked, counts, options, eligibleRange));
+
+  // Mutating any input invalidates the signature and throws PREFLIGHT_STALE
+  assert.throws(
+    () =>
+      assertPlanIsLockedAndValid(
+        locked,
+        { ...counts, p30: 21 },
+        options,
+        eligibleRange
+      ),
+    /PREFLIGHT_STALE/
+  );
+  assert.throws(
+    () =>
+      assertPlanIsLockedAndValid(
+        locked,
+        counts,
+        { ...options, maxReuse: 5 },
+        eligibleRange
+      ),
+    /PREFLIGHT_STALE/
+  );
+});
+
+test('Policy v2.0 Paper Assembly enforces 88:26 clamping, |page_i - page_j| >= 2, 7 divisions, and zero pair-overlap', async () => {
+  const fullMushaf = await loadFullMushafDataset();
+  const defaultMut = await loadDefaultMutashabihatDataset();
+  const ctx = createPolicyEngineContext(fullMushaf, defaultMut, {
+    verificationPolicy: 'verified_only',
+  });
+  const eligibleRange = resolveCanonicalEligibleRange(fullMushaf);
+
+  // 1. Canonical candidate boundary check across all decades (2:16 .. 88:26)
+  for (const decade of ['1-10', '11-20', '21-30'] as const) {
+    const candidates = ctx.candidatesByDecade.get(decade) || [];
+    assert.ok(candidates.length > 0, `Expected candidates for ${decade}`);
+    for (const cand of candidates) {
+      assert.ok(cand.surah_number >= 2, `Surah ${cand.surah_number} must be >= 2`);
+      if (cand.surah_number === 2) {
+        assert.ok(cand.from_ayah >= 16, `Surah 2 question must start >= 2:16, got 2:${cand.from_ayah}`);
+      }
+      assert.ok(cand.surah_number <= 88, `Surah ${cand.surah_number} must be <= 88 (no 89+)`);
+      if (cand.surah_number === 88) {
+        assert.ok(cand.to_ayah <= 26, `Surah 88 question must clamp at 88:26, got 88:${cand.to_ayah}`);
+      }
+      for (const m of cand.middleMutashabihat) {
+        assert.ok(
+          !(m.primary_surah === 88 && m.primary_ayah >= 26),
+          `Mutashabihat anchor cannot sit on boundary 88:26 (${m.id})`
+        );
+      }
+    }
+  }
+
+  // 2. Locked multi-division assembly (all 7 divisions = 98 papers)
+  const counts: ExamCounts = {
+    p10_b1: 12,
+    p10_b2: 12,
+    p10_b3: 12,
+    p20_12: 12,
+    p20_23: 12,
+    p20_13: 12,
+    p30: 26,
+  };
+  const preFlightOptions: PreFlightOptions = {
+    ...DEFAULT_PREFLIGHT_OPTIONS,
+    targetBatches: 1,
+    maxReuse: 4,
+    maxPerPageLimit: 8,
+  };
+  const lockedPlan = lockPreFlightPlan(
+    buildPreFlightPlan(counts, preFlightOptions, eligibleRange)
+  );
+
+  const divisions: ExamDivision[] = [
+    'p10_b1',
+    'p10_b2',
+    'p10_b3',
+    'p20_12',
+    'p20_23',
+    'p20_13',
+    'p30',
+  ];
+
+  const targets = divisions.flatMap((division) =>
+    Array.from({ length: counts[division] }, (_, idx) => ({
+      examCenterCode: `${division}_${idx + 1}`,
+      examCenterName: `${division.toUpperCase()} Center ${idx + 1}`,
+      markaz: 'Dhaka',
+      marhala: division,
+      paraGroup: division,
+      decadeMode: (division === 'p30'
+        ? 'all_three'
+        : division === 'p10_b2' || division === 'p20_23'
+          ? '11-20'
+          : division === 'p10_b3'
+            ? '21-30'
+            : '1-10') as '1-10' | '11-20' | '21-30' | 'all_three',
+      division,
+    }))
+  );
+
+  // Verify unlocked call is rejected by generateLockedExamBatch
+  assert.throws(
+    () =>
+      generateLockedExamBatch(ctx, null, counts, preFlightOptions, targets.slice(0, 1), {
+        verificationPolicy: 'verified_only',
+      }),
+    /PREFLIGHT_NOT_LOCKED/
+  );
+
+  const { papers } = generateLockedExamBatch(
+    ctx,
+    lockedPlan,
+    counts,
+    preFlightOptions,
+    targets,
+    {
+      verificationPolicy: 'verified_only',
+      baseSeed: 9001,
+      batchId: 'v2_full_assembly',
+    }
+  );
+
+  assert.equal(papers.length, targets.length);
+
+  // Verify invariants across all assembled papers
+  const seenPairs = new Set<string>();
+  const seenIdsInBatch = new Set<string>();
+  const toPageSpan = (start: number, end: number) =>
+    Array.from({ length: Math.max(1, end - start + 1) }, (_, k) => start + k);
+
+  const p20Ratios: Record<'p20_12' | 'p20_23' | 'p20_13', { twoOne: number; oneTwo: number }> = {
+    p20_12: { twoOne: 0, oneTwo: 0 },
+    p20_23: { twoOne: 0, oneTwo: 0 },
+    p20_13: { twoOne: 0, oneTwo: 0 },
+  };
+
+  for (let pIdx = 0; pIdx < papers.length; pIdx++) {
+    const paper = papers[pIdx];
+    const div = targets[pIdx].division!;
+    const qs = paper.questions;
+    assert.equal(qs.length, 3);
+
+    // Canonical 2:16..88:26 + middle placement + length
+    for (const q of qs) {
+      const qId = `${q.surah_number}:${q.ayat_range_label}`;
+      assert.ok(q.line_count >= 10 && q.line_count <= 12);
+      assert.ok(q.surah_number >= 2 && q.surah_number <= 88);
+      if (q.surah_number === 2) assert.ok(q.from_ayah >= 16);
+      if (q.surah_number === 88) assert.ok(q.to_ayah <= 26);
+
+      assert.equal(
+        seenIdsInBatch.has(qId),
+        false,
+        `Question ${qId} repeated inside the same batch (${div})`
+      );
+      seenIdsInBatch.add(qId);
+    }
+
+    // Strict |page_i - page_j| >= 2 on every pair in the paper
+    for (let i = 0; i < qs.length; i++) {
+      for (let j = i + 1; j < qs.length; j++) {
+        const pagesA = toPageSpan(qs[i].online_page, qs[i].end_online_page);
+        const pagesB = toPageSpan(qs[j].online_page, qs[j].end_online_page);
+        const minDiff = Math.min(
+          ...pagesA.flatMap((pa) => pagesB.map((pb) => Math.abs(pa - pb)))
+        );
+        assert.ok(
+          minDiff >= 2,
+          `Page collision inside paper #${pIdx} (${div}): ${pagesA.join(',')} vs ${pagesB.join(',')} (minDiff=${minDiff})`
+        );
+      }
+    }
+
+    // Strict zero pair-overlap across all papers
+    const ids = qs.map((q) => `${q.surah_number}:${q.ayat_range_label}`).sort();
+    const pairs = [
+      `${ids[0]}::${ids[1]}`,
+      `${ids[0]}::${ids[2]}`,
+      `${ids[1]}::${ids[2]}`,
+    ];
+    for (const pairKey of pairs) {
+      assert.equal(
+        seenPairs.has(pairKey),
+        false,
+        `Zero pair-overlap violated: pair ${pairKey} appeared in >1 paper`
+      );
+      seenPairs.add(pairKey);
+    }
+
+    // Check 20-Para 2:1 / 1:2 recipe adherence
+    if (div === 'p20_12') {
+      const b1Count = qs.filter((q) => q.decade === '1-10').length;
+      if (b1Count === 2) p20Ratios.p20_12.twoOne++;
+      else if (b1Count === 1) p20Ratios.p20_12.oneTwo++;
+      else assert.fail(`Invalid p20_12 distribution: ${qs.map((q) => q.decade).join(',')}`);
+    } else if (div === 'p20_23') {
+      const b2Count = qs.filter((q) => q.decade === '11-20').length;
+      if (b2Count === 2) p20Ratios.p20_23.twoOne++;
+      else if (b2Count === 1) p20Ratios.p20_23.oneTwo++;
+      else assert.fail(`Invalid p20_23 distribution: ${qs.map((q) => q.decade).join(',')}`);
+    } else if (div === 'p20_13') {
+      const b1Count = qs.filter((q) => q.decade === '1-10').length;
+      if (b1Count === 2) p20Ratios.p20_13.twoOne++;
+      else if (b1Count === 1) p20Ratios.p20_13.oneTwo++;
+      else assert.fail(`Invalid p20_13 distribution: ${qs.map((q) => q.decade).join(',')}`);
+    }
+  }
+
+  assert.equal(p20Ratios.p20_12.twoOne, lockedPlan.twentyParaRecipes.p20_12.twoFirstOneSecond);
+  assert.equal(p20Ratios.p20_12.oneTwo, lockedPlan.twentyParaRecipes.p20_12.oneFirstTwoSecond);
+  assert.equal(p20Ratios.p20_23.twoOne, lockedPlan.twentyParaRecipes.p20_23.twoFirstOneSecond);
+  assert.equal(p20Ratios.p20_23.oneTwo, lockedPlan.twentyParaRecipes.p20_23.oneFirstTwoSecond);
+  assert.equal(p20Ratios.p20_13.twoOne, lockedPlan.twentyParaRecipes.p20_13.twoFirstOneSecond);
+  assert.equal(p20Ratios.p20_13.oneTwo, lockedPlan.twentyParaRecipes.p20_13.oneFirstTwoSecond);
+
+  // Verify total slot conservation and per-page load balance across all 3 blocks
+  const [block1, block2, block3] = lockedPlan.blocks;
+  assert.equal(block1.slots + block2.slots + block3.slots, targets.length * 3);
+  const avgLoads = [block1.avgPerPage, block2.avgPerPage, block3.avgPerPage];
+  assert.ok(Math.max(...avgLoads) - Math.min(...avgLoads) <= 0.1);
 });

@@ -255,7 +255,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
     const finalMadrasaName = resolvedMadrasaObj ? resolvedMadrasaObj.name : finalMadrasaCode;
 
     if (!selectedMarhala || !selectedParaGroup || !finalMarkazName || !finalMadrasaCode) {
-      setValidationError('অনুগ্রহ করে মারহালা, পাড়া গ্রুপ, মারকায এবং মাদরাসা পূরণ করুন।');
+      setValidationError('অনুগ্রহ করে মারহালা, পাড়া গ্রুপ, জোন (থানা) এবং মারকায পূরণ করুন।');
       return;
     }
 
@@ -358,7 +358,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
 
         {/* Madrasa Metadata Section */}
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900">মাদরাসা ও পরীক্ষার তথ্য</h2>
+          <h2 className="text-sm font-semibold text-slate-900">মারকায ও পরীক্ষার তথ্য</h2>
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -423,20 +423,20 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
             {isManualEntry ? (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">মারকাযের নাম</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">জোনের নাম (থানা)</label>
                   <input
                     type="text"
-                    placeholder="মারকাযের নাম লিখুন"
+                    placeholder="থানা ভিত্তিক জোনের নাম লিখুন"
                     value={customMarkaz}
                     onChange={(e) => setCustomMarkaz(e.target.value)}
                     className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">মাদরাসার নাম</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">মারকাযের নাম</label>
                   <input
                     type="text"
-                    placeholder="মাদরাসার নাম লিখুন"
+                    placeholder="মারকাযের নাম লিখুন"
                     value={customMadrasa}
                     onChange={(e) => setCustomMadrasa(e.target.value)}
                     className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
@@ -446,13 +446,13 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
             ) : (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">মারকায</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">জোন (থানা)</label>
                   <select
                     value={selectedMarkaz}
                     onChange={handleMarkazChange}
                     className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                   >
-                    <option value="">মারকায নির্বাচন করুন</option>
+                    <option value="">জোন (থানা) নির্বাচন করুন</option>
                     {markazData.map((markaz) => (
                       <option key={markaz.name} value={markaz.name}>
                         {markaz.name}
@@ -462,7 +462,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">মাদরাসা</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">মারকায</label>
                   <select
                     value={selectedMadrasa}
                     onChange={(e) => {
@@ -474,7 +474,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                     disabled={!selectedMarkaz}
                     className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-400"
                   >
-                    <option value="">মাদরাসা নির্বাচন করুন</option>
+                    <option value="">মারকায নির্বাচন করুন</option>
                     {availableMadrasas.map((madrasa) => (
                       <option key={madrasa.code} value={madrasa.code}>
                         {madrasa.code} - {madrasa.name}
@@ -488,7 +488,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                   <div className="sm:col-span-2">
                     <input
                       type="text"
-                      placeholder="মাদরাসার নাম লিখুন..."
+                      placeholder="মারকাযের নাম লিখুন..."
                       value={customMadrasa}
                       onChange={(e) => setCustomMadrasa(e.target.value)}
                       className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"

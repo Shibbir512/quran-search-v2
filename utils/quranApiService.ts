@@ -104,6 +104,13 @@ export async function fetchAyahRangeText(
 }
 
 /**
+ * Synchronously returns cached verses for a surah, if already loaded.
+ */
+export function getCachedSurahVerses(surahNum: number): SurahAyahText[] | null {
+  return surahCache.get(surahNum) ?? null;
+}
+
+/**
  * Synchronously builds combined Arabic text from already-cached surah verses.
  */
 export function getCachedAyahRangeText(

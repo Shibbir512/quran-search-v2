@@ -488,7 +488,7 @@ const DashboardApp: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="মাদরাসা, কোড বা মারকায খুঁজুন..."
+              placeholder="মারকায, কোড বা জোন খুঁজুন..."
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
 
@@ -524,7 +524,7 @@ const DashboardApp: React.FC = () => {
               onChange={handleMarkazChange}
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             >
-              <option value="">সকল মারকায</option>
+              <option value="">সকল জোন (থানা)</option>
               {markazData.map((markaz) => (
                 <option key={markaz.name} value={markaz.name}>
                   {markaz.name}
@@ -538,7 +538,7 @@ const DashboardApp: React.FC = () => {
               disabled={!selectedMarkaz || selectedMarkaz === 'অন্যান্য'}
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-400"
             >
-              <option value="">সকল মাদরাসা</option>
+              <option value="">সকল মারকায</option>
               {availableMadrasas.map((mad) => (
                 <option key={mad.code} value={mad.code}>
                   {mad.code} - {mad.name}
@@ -715,10 +715,10 @@ const DashboardApp: React.FC = () => {
                         : ''}
                     </th>
                     <th scope="col" className="px-5 py-3">
-                      মাদরাসা
+                      মারকায
                     </th>
                     <th scope="col" className="px-5 py-3 whitespace-nowrap">
-                      মারকায
+                      জোন (থানা)
                     </th>
                     <th scope="col" className="px-5 py-3 whitespace-nowrap">
                       মারহালা / পাড়া

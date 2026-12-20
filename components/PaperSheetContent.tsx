@@ -110,11 +110,11 @@ const PaperSheetContent: React.FC<PaperSheetContentProps> = ({
       {/* Metadata Grid */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-8 pb-5 mb-6 border-b border-slate-300 text-sm">
         <div className="flex gap-2">
-          <span className="font-semibold text-slate-700 whitespace-nowrap">মাদরাসা:</span>
+          <span className="font-semibold text-slate-700 whitespace-nowrap">মারকায:</span>
           <span className="text-slate-900">{paper.madrasaName || paper.madrasa}</span>
         </div>
         <div className="flex gap-2">
-          <span className="font-semibold text-slate-700 whitespace-nowrap">মারকায:</span>
+          <span className="font-semibold text-slate-700 whitespace-nowrap">জোন (থানা):</span>
           <span className="text-slate-900">{paper.markaz}</span>
         </div>
         <div className="flex gap-2">

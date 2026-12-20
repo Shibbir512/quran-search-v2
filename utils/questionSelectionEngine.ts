@@ -8,9 +8,104 @@ import {
 import {
   appendToHistoryIndex,
   buildHistoryIndex,
+  canonicalPairKey,
   rangeSignature,
   type HistoryIndex,
 } from './historyService';
+import {
+  DEFAULT_ELIGIBLE_RANGE,
+  assertPlanIsLockedAndValid,
+  type BlockPlan,
+  type EligibleRangeConfig,
+  type ExamCounts,
+  type LockedExamPlan,
+  type PreFlightOptions,
+} from '../src/lib/examPreFlightEngine';
+
+export type ExamDivision = keyof ExamCounts;
+
+export function decadeModeToDivision(decadeMode: DecadeMode): ExamDivision {
+  if (decadeMode === '1-10') return 'p10_b1';
+  if (decadeMode === '11-20') return 'p10_b2';
+  if (decadeMode === '21-30') return 'p10_b3';
+  return 'p30';
+}
+
+function compareSurahAyah(s1: number, a1: number, s2: number, a2: number): number {
+  if (s1 !== s2) return s1 - s2;
+  return a1 - a2;
+}
+
+/**
+ * Policy v2.0 canonical Surah/Ayah inclusion check driven by EligibleRangeConfig:
+ * Excludes Surah 1 & 2:1-15 (opening 3 pages), excludedSurahs, and clamps strictly at endSurahMax:endAyahMax (88:26).
+ */
+export function isSurahAyahEligible(
+  surah: number,
+  ayah: number,
+  range: EligibleRangeConfig = DEFAULT_ELIGIBLE_RANGE
+): boolean {
+  if (range.excludedSurahs.includes(surah)) return false;
+  if (surah === 2 && ayah < 16) return false;
+  if (compareSurahAyah(surah, ayah, range.startSurahMin, 1) < 0) return false;
+  if (compareSurahAyah(surah, ayah, range.endSurahMax, range.endAyahMax) > 0) return false;
+  return true;
+}
+
+/**
+ * Resolves EligibleRangeConfig from the loaded Mushaf dataset without altering DEFAULT_ELIGIBLE_RANGE math.
+ */
+export function resolveCanonicalEligibleRange(
+  mushafDataset?: MushafDataset
+): EligibleRangeConfig {
+  if (!mushafDataset || mushafDataset.pages.length === 0) {
+    return DEFAULT_ELIGIBLE_RANGE;
+  }
+
+  const maxPage = Math.max(...mushafDataset.pages.map((p) => p.page_number));
+  if (maxPage < 611) {
+    return DEFAULT_ELIGIBLE_RANGE;
+  }
+
+  const counts: [number, number, number] = [0, 0, 0];
+  let startPage = DEFAULT_ELIGIBLE_RANGE.startPage;
+  let endPageStrict = DEFAULT_ELIGIBLE_RANGE.endPageStrict;
+  const seenPages: number[] = [];
+
+  for (const page of mushafDataset.pages) {
+    const hasEligible = page.lines.some(
+      (line) =>
+        line.line_type === 'text' &&
+        line.segments.some((seg) =>
+          isSurahAyahEligible(seg.surah_number, seg.ayah_number, DEFAULT_ELIGIBLE_RANGE)
+        )
+    );
+    if (!hasEligible) continue;
+    seenPages.push(page.page_number);
+    const decade =
+      page.decade ||
+      (page.juz_number <= 10 ? '1-10' : page.juz_number <= 20 ? '11-20' : '21-30');
+    if (decade === '1-10') counts[0]++;
+    else if (decade === '11-20') counts[1]++;
+    else counts[2]++;
+  }
+
+  if (seenPages.length > 0) {
+    startPage = Math.min(...seenPages);
+    endPageStrict = Math.max(...seenPages);
+  }
+
+  return {
+    ...DEFAULT_ELIGIBLE_RANGE,
+    mushafEdition: 'indopak_15_line_611',
+    startPage,
+    endPageStrict,
+    blockPages:
+      counts[0] > 0 && counts[1] > 0 && counts[2] > 0
+        ? counts
+        : DEFAULT_ELIGIBLE_RANGE.blockPages,
+  };
+}
 import type {
   AyahRangeLineMetrics,
   DecadeId,
@@ -69,6 +164,7 @@ export interface SelectedQuestionItem {
 
 export interface SelectedExamPaper {
   decade_mode: DecadeMode;
+  division?: ExamDivision;
   questions: [SelectedQuestionItem, SelectedQuestionItem, SelectedQuestionItem];
   region_diversity_count: number;
   regions_used: PageRegion[];
@@ -80,6 +176,9 @@ export interface SelectedExamPaper {
 
 export interface ExamSelectionOptions {
   decadeMode: DecadeMode;
+  division?: ExamDivision;
+  /** Explicit per-slot decade assignment (e.g. for 20-Para 2:1 / 1:2 recipes) */
+  decadesOverride?: [DecadeId, DecadeId, DecadeId];
   examCenterCode?: string;
   examCenterName?: string;
   markaz?: string;
@@ -88,11 +187,21 @@ export interface ExamSelectionOptions {
   examDate?: string;
   targetMinLines?: number;
   targetMaxLines?: number;
-  /**
-   * 'verified_only' enforces POLICY.md Section 5 (only verification_status === 'verified').
-   * 'allow_sample' allows testing with sample datasets (still enforces all other Policy v1.0 rules).
-   */
   verificationPolicy?: VerificationPolicy;
+  /** Enforce |page_i - page_j| >= 2 inside each 3-question paper (Policy v2.0, default true) */
+  enforcePageSpacing?: boolean;
+  /** Enforce max 1 shared question between any two papers (Policy v2.0, default true) */
+  enforceZeroPairOverlap?: boolean;
+  /** Enforce max reuse cap for any unique question */
+  maxReuse?: number;
+  /** Set of question IDs ("surah:from-to") already used in the active batch (batch isolation) */
+  batchUsedIds?: Set<string>;
+  /** Dynamic shortlist cap read from lockedPlan or pool size */
+  candidateShortlistCap?: number;
+  /** Block targets (minPool, slotMode, flexRange, zones) read strictly from lockedPlan.blocks */
+  blockPlansByDecade?: Record<DecadeId, BlockPlan>;
+  /** Tracks dynamic zone IDs and pool counts already used per Mushaf page */
+  pageZoneUsage?: Map<number, { usedZones: Set<string>; count: number }>;
   /** Optional deterministic seed for reproducible selection */
   seed?: number;
   batchId?: string;
@@ -156,6 +265,18 @@ function rangesOverlap(
   return a.from_ayah <= b.to_ayah && b.from_ayah <= a.to_ayah;
 }
 
+/**
+ * Policy v2.0 Section 5: Reject same-page or adjacent-page collisions (|page_i - page_j| >= 2).
+ */
+export function hasPageCollision(a: RangeCandidate, b: RangeCandidate): boolean {
+  for (const pa of a.metrics.pages_covered) {
+    for (const pb of b.metrics.pages_covered) {
+      if (Math.abs(pa - pb) < 2) return true;
+    }
+  }
+  return false;
+}
+
 function isPageEligible(
   index: MushafIndex,
   pageNumber: number,
@@ -172,7 +293,8 @@ function isPageEligible(
 }
 
 /**
- * Builds all valid 10–12 line (configurable) Mushaf range candidates inside a given decade.
+ * Builds all valid 10–12 line (configurable) Mushaf range candidates inside a given decade,
+ * enforcing Policy v2.0 canonical Surah/Ayah boundaries (2:16 through 88:26 clamping).
  */
 export function buildDecadeCandidates(
   index: MushafIndex,
@@ -182,17 +304,28 @@ export function buildDecadeCandidates(
     targetMinLines?: number;
     targetMaxLines?: number;
     verificationPolicy?: VerificationPolicy;
+    eligibleRange?: EligibleRangeConfig;
+    enforceCanonicalBoundaries?: boolean;
   } = {}
 ): RangeCandidate[] {
   const minLines = options.targetMinLines ?? 10;
   const maxLines = options.targetMaxLines ?? 12;
   const verificationPolicy = options.verificationPolicy ?? 'verified_only';
+  const enforceCanonical = options.enforceCanonicalBoundaries ?? true;
+  const eligibleRange = options.eligibleRange ?? DEFAULT_ELIGIBLE_RANGE;
 
   // Index mutashabihat entries by surah:ayah
   const allMutByAyah = new Map<string, MutashabihatEntry[]>();
   const eligibleMutByAyah = new Map<string, MutashabihatEntry[]>();
 
   for (const entry of mutashabihatDataset.entries) {
+    if (
+      enforceCanonical &&
+      !isSurahAyahEligible(entry.primary_surah, entry.primary_ayah, eligibleRange)
+    ) {
+      continue;
+    }
+
     const key = `${entry.primary_surah}:${entry.primary_ayah}`;
     const allList = allMutByAyah.get(key) || [];
     allList.push(entry);
@@ -203,7 +336,13 @@ export function buildDecadeCandidates(
       entry.verified === true ||
       entry.verification_status === 'verified';
 
-    if (verifiedOk && isMutashabihatStrictlyInDecade(entry, targetDecade)) {
+    const refsInCanonical =
+      !enforceCanonical ||
+      entry.references.every((r) =>
+        isSurahAyahEligible(r.surah_number, r.ayah_number, eligibleRange)
+      );
+
+    if (verifiedOk && refsInCanonical && isMutashabihatStrictlyInDecade(entry, targetDecade)) {
       const eList = eligibleMutByAyah.get(key) || [];
       eList.push(entry);
       eligibleMutByAyah.set(key, eList);
@@ -212,13 +351,17 @@ export function buildDecadeCandidates(
 
   const candidates: RangeCandidate[] = [];
 
-  index.surahAyahs.forEach((ayahs, surahNumber) => {
+  index.surahAyahs.forEach((rawAyahs, surahNumber) => {
+    const ayahs = enforceCanonical
+      ? rawAyahs.filter((a) => isSurahAyahEligible(surahNumber, a, eligibleRange))
+      : rawAyahs;
+
     for (let i = 0; i < ayahs.length; i++) {
       const fromAyah = ayahs[i];
 
       for (let j = i; j < ayahs.length; j++) {
         const toAyah = ayahs[j];
-        // Require contiguous ayah numbering
+        // Require contiguous ayah numbering (also halts at 88:26 clamping boundary)
         if (j > i && ayahs[j] !== ayahs[j - 1] + 1) break;
 
         const metrics = calculateAyahRangeLines(index, surahNumber, fromAyah, toAyah);
@@ -321,7 +464,6 @@ function scoreCandidateRepetition(
   const centerAlreadyUsed =
     examCenterCode && historyIndex.centerRangeSet.has(`${examCenterCode}:${rSig}`) ? 1 : 0;
 
-  // Lower score is better (less repetition)
   return centerAlreadyUsed * 100000 + rangeUses * 100 + mutUses * 25 + pageUses * 5;
 }
 
@@ -398,6 +540,7 @@ function buildPaperHistoryRecords(
 export interface PolicyEngineContext {
   mushafIndex: MushafIndex;
   mutashabihatDataset: MutashabihatDataset;
+  eligibleRange: EligibleRangeConfig;
   candidatesByDecade: Map<DecadeId, RangeCandidate[]>;
 }
 
@@ -412,6 +555,8 @@ export function createPolicyEngineContext(
     targetMinLines?: number;
     targetMaxLines?: number;
     verificationPolicy?: VerificationPolicy;
+    eligibleRange?: EligibleRangeConfig;
+    enforceCanonicalBoundaries?: boolean;
   } = {}
 ): PolicyEngineContext {
   const verificationPolicy = options.verificationPolicy ?? 'verified_only';
@@ -432,25 +577,31 @@ export function createPolicyEngineContext(
     }
   }
 
+  const eligibleRange =
+    options.eligibleRange ?? resolveCanonicalEligibleRange(mushafDataset);
   const mushafIndex = buildMushafIndex(mushafDataset);
   const candidatesByDecade = new Map<DecadeId, RangeCandidate[]>();
 
   (['1-10', '11-20', '21-30'] as DecadeId[]).forEach((decade) => {
     candidatesByDecade.set(
       decade,
-      buildDecadeCandidates(mushafIndex, mutashabihatDataset, decade, options)
+      buildDecadeCandidates(mushafIndex, mutashabihatDataset, decade, {
+        ...options,
+        eligibleRange,
+      })
     );
   });
 
   return {
     mushafIndex,
     mutashabihatDataset,
+    eligibleRange,
     candidatesByDecade,
   };
 }
 
 /**
- * Selects a 3-question exam paper strictly following POLICY.md (Version 1.0).
+ * Selects a 3-question exam paper strictly following POLICY.md (Version 2.0).
  */
 export function selectExamPaper(
   context: PolicyEngineContext,
@@ -458,26 +609,43 @@ export function selectExamPaper(
   historyIndex: HistoryIndex = buildHistoryIndex([])
 ): SelectedExamPaper {
   const verificationPolicy = options.verificationPolicy ?? 'verified_only';
+  const enforcePageSpacing = options.enforcePageSpacing ?? true;
+  const enforceZeroPairOverlap = options.enforceZeroPairOverlap ?? true;
   const rng = createSeededRng(options.seed ?? 1447);
   const warnings: string[] = [];
 
-  const q1Decade: DecadeId =
-    options.decadeMode === 'all_three' ? '1-10' : options.decadeMode;
-  const q2Decade: DecadeId =
-    options.decadeMode === 'all_three' ? '11-20' : options.decadeMode;
-  const q3Decade: DecadeId =
-    options.decadeMode === 'all_three' ? '21-30' : options.decadeMode;
+  const [q1Decade, q2Decade, q3Decade]: [DecadeId, DecadeId, DecadeId] =
+    options.decadesOverride ?? [
+      options.decadeMode === 'all_three' ? '1-10' : options.decadeMode,
+      options.decadeMode === 'all_three' ? '11-20' : options.decadeMode,
+      options.decadeMode === 'all_three' ? '21-30' : options.decadeMode,
+    ];
 
-  const q1PoolAll = context.candidatesByDecade.get(q1Decade) || [];
-  const q2PoolAll = context.candidatesByDecade.get(q2Decade) || [];
-  const q3PoolAll = context.candidatesByDecade.get(q3Decade) || [];
+  const isAllowedByReuseAndBatch = (c: RangeCandidate) => {
+    if (options.batchUsedIds?.has(c.id)) return false;
+    if (options.maxReuse !== undefined) {
+      const used = historyIndex.rangeCounts.get(c.id) || 0;
+      if (used >= options.maxReuse) return false;
+    }
+    return true;
+  };
+
+  const q1PoolAll = (context.candidatesByDecade.get(q1Decade) || []).filter(
+    isAllowedByReuseAndBatch
+  );
+  const q2PoolAll = (context.candidatesByDecade.get(q2Decade) || []).filter(
+    isAllowedByReuseAndBatch
+  );
+  const q3PoolAll = (context.candidatesByDecade.get(q3Decade) || []).filter(
+    isAllowedByReuseAndBatch
+  );
 
   // Q1 (Easy): zero mutashabihat preferred; strictly avoid complex mutashabihat (difficulty >= 3)
   let q1Candidates = q1PoolAll.filter((c) => c.inDecadeMutashabihat.length === 0);
   if (q1Candidates.length === 0) {
     q1Candidates = q1PoolAll.filter((c) => !c.hasComplexMutashabihat);
     if (q1Candidates.length > 0) {
-      warnings.push('Q1 fell back to mild mutashabihat (difficulty <= 2) due to limited sample pool.');
+      warnings.push('Q1 fell back to mild mutashabihat (difficulty <= 2) due to limited pool.');
     }
   }
   if (q1Candidates.length === 0) {
@@ -509,9 +677,9 @@ export function selectExamPaper(
     );
   }
 
-  // Pre-compute repetition scores once and shortlist per region so 3,000-paper batches run fast
-  // while preserving Start / Middle / End diversity.
-  const rankPoolWithDiversity = (pool: RangeCandidate[], perRegionLimit = 8, totalCap = 24) => {
+  // Dynamic shortlist across Start / Middle / End regions (no hard-coded per-page targets)
+  const shortlistCap = options.candidateShortlistCap ?? 30;
+  const rankPoolWithDiversity = (pool: RangeCandidate[], totalCap: number) => {
     const scored = pool.map((c) => ({
       c,
       rep: scoreCandidateRepetition(c, historyIndex, options.examCenterCode),
@@ -519,13 +687,14 @@ export function selectExamPaper(
     }));
     scored.sort((a, b) => a.rep + a.jitter - (b.rep + b.jitter));
 
+    const regionQuota = Math.max(1, Math.ceil(totalCap / 3));
     const regionCounts: Record<PageRegion, number> = { start: 0, middle: 0, end: 0 };
     const picked: Array<{ c: RangeCandidate; rep: number }> = [];
     const seen = new Set<string>();
 
     for (const item of scored) {
       const reg = item.c.metrics.start_region;
-      if (regionCounts[reg] < perRegionLimit) {
+      if (regionCounts[reg] < regionQuota) {
         picked.push({ c: item.c, rep: item.rep });
         seen.add(item.c.id);
         regionCounts[reg]++;
@@ -544,9 +713,9 @@ export function selectExamPaper(
     return picked;
   };
 
-  const q1Top = rankPoolWithDiversity(q1Candidates, 8, 24);
-  const q2Top = rankPoolWithDiversity(q2Candidates, 7, 21);
-  const q3Top = rankPoolWithDiversity(q3Candidates, 7, 21);
+  const q1Top = rankPoolWithDiversity(q1Candidates, shortlistCap);
+  const q2Top = rankPoolWithDiversity(q2Candidates, shortlistCap);
+  const q3Top = rankPoolWithDiversity(q3Candidates, shortlistCap);
 
   let bestCombo: {
     q1: RangeCandidate;
@@ -561,23 +730,42 @@ export function selectExamPaper(
   for (const { c: q1, rep: rep1 } of q1Top) {
     for (const { c: q2, rep: rep2 } of q2Top) {
       if (rangesOverlap(q1, q2)) continue;
+      if (enforcePageSpacing && hasPageCollision(q1, q2)) continue;
+      if (
+        enforceZeroPairOverlap &&
+        historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q2.id))
+      ) {
+        continue;
+      }
+
       const q2MutIds = new Set(q2.middleMutashabihat.map((m) => m.id));
       const q2Diff: DifficultyLevel = q2.difficulty === 'easy' ? 'medium' : q2.difficulty;
 
       for (const { c: q3, rep: rep3 } of q3Top) {
         if (rangesOverlap(q1, q3) || rangesOverlap(q2, q3)) continue;
+        if (enforcePageSpacing && (hasPageCollision(q1, q3) || hasPageCollision(q2, q3))) {
+          continue;
+        }
+        if (
+          enforceZeroPairOverlap &&
+          (historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q3.id)) ||
+            historyIndex.pairSignatures.has(canonicalPairKey(q2.id, q3.id)))
+        ) {
+          continue;
+        }
 
-        // Distinct mutashabihat from Q2 (POLICY.md Section 2)
+        // Distinct mutashabihat from Q2 (POLICY.md Section 3)
         const sharesMutashabihat = q3.middleMutashabihat.some((m) =>
           q2MutIds.has(m.id)
         );
         if (sharesMutashabihat) continue;
 
-        // Region diversity across Q1, Q2, Q3 (POLICY.md Section 4)
+        // Region diversity across Q1, Q2, Q3 (POLICY.md Section 5)
         const r1 = q1.metrics.start_region;
         const r2 = q2.metrics.start_region;
         const r3 = q3.metrics.start_region;
-        const diversityCount = r1 === r2 && r2 === r3 ? 1 : r1 !== r2 && r2 !== r3 && r1 !== r3 ? 3 : 2;
+        const diversityCount =
+          r1 === r2 && r2 === r3 ? 1 : r1 !== r2 && r2 !== r3 && r1 !== r3 ? 3 : 2;
         const diversityBonus = diversityCount === 3 ? -800 : diversityCount === 2 ? -200 : 0;
 
         // Difficulty balance: Q1 is 'easy'; Q2 & Q3 aim for complementary ('medium' + 'hard')
@@ -585,7 +773,28 @@ export function selectExamPaper(
         const isBalancedPair = q2Diff !== q3Diff;
         const balanceBonus = isBalancedPair ? -400 : 0;
 
-        const totalScore = rep1 + rep2 + rep3 + diversityBonus + balanceBonus + rng() * 0.25;
+        // Intra-page dynamic zone & flexRange penalty read strictly from lockedPlan.blocks
+        let zonePenalty = 0;
+        if (options.blockPlansByDecade && options.pageZoneUsage) {
+          const checkZone = (cand: RangeCandidate) => {
+            const bp = options.blockPlansByDecade![cand.metrics.decade];
+            if (!bp || bp.zones.length === 0) return 0;
+            const zone = bp.zones.find(
+              (z) => cand.metrics.start_line >= z.startLine && cand.metrics.start_line <= z.endLine
+            );
+            const usage = options.pageZoneUsage!.get(cand.metrics.start_page);
+            if (!usage) return 0;
+            let p = 0;
+            if (usage.count >= bp.flexRange[1]) p += 5000;
+            else if (bp.slotMode > 0 && usage.count >= bp.slotMode) p += 60;
+            if (zone && usage.usedZones.has(zone.id)) p += 250;
+            return p;
+          };
+          zonePenalty = checkZone(q1) + checkZone(q2) + checkZone(q3);
+        }
+
+        const totalScore =
+          rep1 + rep2 + rep3 + diversityBonus + balanceBonus + zonePenalty + rng() * 0.25;
 
         if (!bestCombo || totalScore < bestCombo.totalScore) {
           bestCombo = {
@@ -605,7 +814,7 @@ export function selectExamPaper(
   if (!bestCombo) {
     throw new PolicyEngineError(
       'NO_VALID_COMBINATION',
-      `Could not find a non-overlapping Q1/Q2/Q3 combination with distinct Mutashabihat for decade mode "${options.decadeMode}".`
+      `Could not find a non-overlapping Q1/Q2/Q3 combination satisfying Policy v2.0 constraints for "${options.division || options.decadeMode}".`
     );
   }
 
@@ -633,6 +842,7 @@ export function selectExamPaper(
 
   return {
     decade_mode: options.decadeMode,
+    ...(options.division ? { division: options.division } : {}),
     questions,
     region_diversity_count: bestCombo.diversityCount,
     regions_used: [q1Item.start_region, q2Item.start_region, q3Item.start_region],
@@ -650,11 +860,189 @@ export interface BatchCenterTarget {
   marhala: string;
   paraGroup: string;
   decadeMode: DecadeMode;
+  division?: ExamDivision;
+  batchIndex?: number;
 }
 
 /**
- * Generates an entire batch of Policy v1.0 papers (up to 3,000+),
- * continuously updating the HistoryIndex to minimize repetition across centers.
+ * Resolves exact per-question decade triples across all 7 Policy v2.0 divisions,
+ * honoring lockedPlan.twentyParaRecipes (2:1 / 1:2 load balancing).
+ */
+export function buildDivisionDecadeSequence(
+  division: ExamDivision,
+  count: number,
+  lockedPlan: LockedExamPlan
+): Array<[DecadeId, DecadeId, DecadeId]> {
+  const triples: Array<[DecadeId, DecadeId, DecadeId]> = [];
+  if (division === 'p10_b1') {
+    for (let i = 0; i < count; i++) triples.push(['1-10', '1-10', '1-10']);
+    return triples;
+  }
+  if (division === 'p10_b2') {
+    for (let i = 0; i < count; i++) triples.push(['11-20', '11-20', '11-20']);
+    return triples;
+  }
+  if (division === 'p10_b3') {
+    for (let i = 0; i < count; i++) triples.push(['21-30', '21-30', '21-30']);
+    return triples;
+  }
+  if (division === 'p30') {
+    for (let i = 0; i < count; i++) triples.push(['1-10', '11-20', '21-30']);
+    return triples;
+  }
+
+  const pairMap: Record<'p20_12' | 'p20_23' | 'p20_13', [DecadeId, DecadeId]> = {
+    p20_12: ['1-10', '11-20'],
+    p20_23: ['11-20', '21-30'],
+    p20_13: ['1-10', '21-30'],
+  };
+  const [dFirst, dSecond] = pairMap[division];
+  const recipe = lockedPlan.twentyParaRecipes[division];
+  const totalRecipe = recipe.twoFirstOneSecond + recipe.oneFirstTwoSecond;
+
+  for (let i = 0; i < count; i++) {
+    const useTwoFirst =
+      totalRecipe > 0
+        ? i < recipe.twoFirstOneSecond || (i >= totalRecipe && i % 2 === 0)
+        : i % 2 === 0;
+    triples.push(
+      useTwoFirst ? [dFirst, dFirst, dSecond] : [dFirst, dSecond, dSecond]
+    );
+  }
+  return triples;
+}
+
+/**
+ * Policy v2.0 Locked Batch Generator:
+ * Enforces assertPlanIsLockedAndValid() on line 1, plus |page_i - page_j| >= 2,
+ * 88:26 clamping, batch isolation, maxReuse, and zero pair-overlap.
+ */
+export function generateLockedExamBatch(
+  context: PolicyEngineContext,
+  lockedPlan: LockedExamPlan | null,
+  currentCounts: ExamCounts,
+  currentOptions: PreFlightOptions,
+  targets: BatchCenterTarget[],
+  options: {
+    examDate?: string;
+    verificationPolicy?: VerificationPolicy;
+    baseSeed?: number;
+    batchId?: string;
+    initialHistory?: QuestionHistoryRecord[];
+  } = {}
+): {
+  papers: SelectedExamPaper[];
+  historyIndex: HistoryIndex;
+} {
+  // MANDATORY PRE-FLIGHT GATE (POLICY.md Section 1)
+  assertPlanIsLockedAndValid(lockedPlan, currentCounts, currentOptions);
+
+  // Read all block targets & recipes strictly from lockedPlan
+  const [block1, block2, block3] = lockedPlan.blocks;
+  const blockPlansByDecade: Record<DecadeId, BlockPlan> = {
+    '1-10': block1,
+    '11-20': block2,
+    '21-30': block3,
+  };
+
+  const historyIndex = buildHistoryIndex(
+    options.initialHistory ? [...options.initialHistory] : []
+  );
+  const baseSeed = options.baseSeed ?? 1447;
+  const papers: SelectedExamPaper[] = [];
+  const batchUsedMap = new Map<number, Set<string>>();
+  const pageZoneUsage = new Map<number, { usedZones: Set<string>; count: number }>();
+  const targetBatches = lockedPlan.options.targetBatches;
+  const perBatchSize = Math.max(1, Math.ceil(targets.length / targetBatches));
+
+  // Pre-compute 20-para recipe queues per division strictly from lockedPlan.twentyParaRecipes
+  const divisionGroups = new Map<ExamDivision, number[]>();
+  targets.forEach((t, idx) => {
+    const div: ExamDivision =
+      t.division ||
+      (t.decadeMode === '1-10'
+        ? 'p10_b1'
+        : t.decadeMode === '11-20'
+        ? 'p10_b2'
+        : t.decadeMode === '21-30'
+        ? 'p10_b3'
+        : 'p30');
+    const arr = divisionGroups.get(div) || [];
+    arr.push(idx);
+    divisionGroups.set(div, arr);
+  });
+
+  const decadesByIndex: Array<[DecadeId, DecadeId, DecadeId]> = new Array(targets.length);
+  divisionGroups.forEach((indices, div) => {
+    const seq = buildDivisionDecadeSequence(div, indices.length, lockedPlan);
+    indices.forEach((targetIdx, pos) => {
+      decadesByIndex[targetIdx] = seq[pos];
+    });
+  });
+
+  // Dynamic shortlist cap derived from lockedPlan.blocks minPool (no hard-coded 4 or 5)
+  const maxBlockPool = Math.max(block1.minPool, block2.minPool, block3.minPool, 24);
+  const shortlistCap = Math.min(48, Math.max(24, Math.ceil(maxBlockPool / 4)));
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    const bIdx = target.batchIndex ?? Math.floor(i / perBatchSize);
+    let batchUsedIds = batchUsedMap.get(bIdx);
+    if (!batchUsedIds) {
+      batchUsedIds = new Set<string>();
+      batchUsedMap.set(bIdx, batchUsedIds);
+    }
+
+    const selected = selectExamPaper(
+      context,
+      {
+        decadeMode: target.decadeMode,
+        division: target.division,
+        decadesOverride: decadesByIndex[i],
+        examCenterCode: target.examCenterCode,
+        examCenterName: target.examCenterName,
+        markaz: target.markaz,
+        marhala: target.marhala,
+        paraGroup: target.paraGroup,
+        examDate: options.examDate,
+        verificationPolicy: options.verificationPolicy,
+        enforcePageSpacing: true,
+        enforceZeroPairOverlap: true,
+        maxReuse: lockedPlan.options.maxReuse,
+        batchUsedIds,
+        candidateShortlistCap: shortlistCap,
+        blockPlansByDecade,
+        pageZoneUsage,
+        seed: baseSeed + i,
+        batchId: options.batchId ? `${options.batchId}_b${bIdx + 1}` : undefined,
+      },
+      historyIndex
+    );
+
+    papers.push(selected);
+    selected.questions.forEach((q) => {
+      batchUsedIds!.add(`${q.surah_number}:${q.from_ayah}-${q.to_ayah}`);
+      const bp = blockPlansByDecade[q.decade];
+      const matchedZone = bp?.zones.find(
+        (z) => q.start_line >= z.startLine && q.start_line <= z.endLine
+      );
+      const entry = pageZoneUsage.get(q.online_page) ?? {
+        usedZones: new Set<string>(),
+        count: 0,
+      };
+      entry.count += 1;
+      if (matchedZone) entry.usedZones.add(matchedZone.id);
+      pageZoneUsage.set(q.online_page, entry);
+    });
+    appendToHistoryIndex(historyIndex, selected.history_records);
+  }
+
+  return { papers, historyIndex };
+}
+
+/**
+ * Generates a batch of Policy v2.0 papers while remaining compatible with callers
+ * that pass BatchCenterTarget[] directly (enforcing |page_i - page_j| >= 2, 88:26 clamping, and zero pair-overlap).
  */
 export function selectExamBatch(
   context: PolicyEngineContext,
@@ -662,6 +1050,9 @@ export function selectExamBatch(
   options: {
     examDate?: string;
     verificationPolicy?: VerificationPolicy;
+    enforcePageSpacing?: boolean;
+    enforceZeroPairOverlap?: boolean;
+    maxReuse?: number;
     baseSeed?: number;
     batchId?: string;
     initialHistory?: QuestionHistoryRecord[];
@@ -682,6 +1073,7 @@ export function selectExamBatch(
       context,
       {
         decadeMode: target.decadeMode,
+        division: target.division,
         examCenterCode: target.examCenterCode,
         examCenterName: target.examCenterName,
         markaz: target.markaz,
@@ -689,6 +1081,9 @@ export function selectExamBatch(
         paraGroup: target.paraGroup,
         examDate: options.examDate,
         verificationPolicy: options.verificationPolicy,
+        enforcePageSpacing: options.enforcePageSpacing ?? true,
+        enforceZeroPairOverlap: options.enforceZeroPairOverlap ?? true,
+        maxReuse: options.maxReuse,
         seed: baseSeed + i,
         batchId: options.batchId,
       },

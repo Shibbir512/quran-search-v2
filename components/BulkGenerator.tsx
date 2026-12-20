@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   FileUp,
   Layers,
   Loader2,
+  Lock,
   PauseCircle,
   Pencil,
   Play,
@@ -16,9 +18,11 @@ import {
   RotateCcw,
   Scissors,
   Search,
+  ShieldCheck,
   Shuffle,
   Sparkles,
   Trash2,
+  Unlock,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -49,10 +53,22 @@ import {
 } from '../utils/historyService';
 import {
   createPolicyEngineContext,
+  decadeModeToDivision,
+  generateLockedExamBatch,
   selectExamPaper,
   type BatchCenterTarget,
+  type ExamDivision,
   type SelectedExamPaper,
 } from '../utils/questionSelectionEngine';
+import { PreFlightGate } from '../src/components/PreFlightGate';
+import { MushafPageViewer } from './MushafPageViewer';
+import {
+  DEFAULT_PREFLIGHT_OPTIONS,
+  assertPlanIsLockedAndValid,
+  type ExamCounts,
+  type LockedExamPlan,
+  type PreFlightOptions,
+} from '../src/lib/examPreFlightEngine';
 import {
   makeDeterministicPaperId,
   saveQuestionPapersBatchChunked,
@@ -92,20 +108,63 @@ interface FlatCenter {
 
 type BankAssignMode = 'rotate' | 'random' | 'fixed';
 
-const DECADE_OPTIONS: Array<{
-  value: DecadeMode;
+interface DivisionOption {
+  value: ExamDivision;
   label: string;
   marhala: string;
   paraGroup: string;
-}> = [
-  { value: '1-10', label: '১ম দশক (পারা ১–১০)', marhala: 'দশ পারা', paraGroup: '১-১০' },
-  { value: '11-20', label: '২য় দশক (পারা ১১–২০)', marhala: 'দশ পারা', paraGroup: '১১-২০' },
-  { value: '21-30', label: '৩য় দশক (পারা ২১–৩০)', marhala: 'দশ পারা', paraGroup: '২১-৩০' },
+  legacyDecadeMode: DecadeMode;
+}
+
+const DIVISION_OPTIONS: DivisionOption[] = [
   {
-    value: 'all_three',
-    label: 'তিন দশক একত্রে (১-১০, ১১-২০, ২১-৩০)',
+    value: 'p10_b1',
+    label: '১০ পারা — ১ম ব্লক (পারা ১–১০)',
+    marhala: 'দশ পারা',
+    paraGroup: '১-১০',
+    legacyDecadeMode: '1-10',
+  },
+  {
+    value: 'p10_b2',
+    label: '১০ পারা — ২য় ব্লক (পারা ১১–২০)',
+    marhala: 'দশ পারা',
+    paraGroup: '১১-২০',
+    legacyDecadeMode: '11-20',
+  },
+  {
+    value: 'p10_b3',
+    label: '১০ পারা — ৩য় ব্লক (পারা ২১–৩০)',
+    marhala: 'দশ পারা',
+    paraGroup: '২১-৩০',
+    legacyDecadeMode: '21-30',
+  },
+  {
+    value: 'p20_12',
+    label: '২০ পারা — ব্লক ১+২ (পারা ১–২০ · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraGroup: '১-২০',
+    legacyDecadeMode: '1-10',
+  },
+  {
+    value: 'p20_23',
+    label: '২০ পারা — ব্লক ২+৩ (পারা ১১–৩০ · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraGroup: '১১-৩০',
+    legacyDecadeMode: '11-20',
+  },
+  {
+    value: 'p20_13',
+    label: '২০ পারা — ব্লক ১+৩ (পারা ১–১০ ও ২১–৩০ · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraGroup: '১-১০ - ২১-৩০',
+    legacyDecadeMode: '1-10',
+  },
+  {
+    value: 'p30',
+    label: '৩০ পারা — তিন দশক একত্রে (পারা ১–৩০)',
     marhala: 'ত্রিশ পারা',
     paraGroup: '১-৩০',
+    legacyDecadeMode: 'all_three',
   },
 ];
 
@@ -124,7 +183,51 @@ const REGION_LABEL: Record<string, string> = {
   end: 'শেষ (১১–১৫)',
 };
 
+const ZERO_EXAM_COUNTS: ExamCounts = {
+  p10_b1: 0,
+  p10_b2: 0,
+  p10_b3: 0,
+  p20_12: 0,
+  p20_23: 0,
+  p20_13: 0,
+  p30: 0,
+};
+
+const DIVISION_KEYS: ExamDivision[] = [
+  'p10_b1',
+  'p10_b2',
+  'p10_b3',
+  'p20_12',
+  'p20_23',
+  'p20_13',
+  'p30',
+];
+
+const DIVISION_SHORT_LABEL: Record<ExamDivision, string> = {
+  p10_b1: '১–১০',
+  p10_b2: '১১–২০',
+  p10_b3: '২১–৩০',
+  p20_12: '১–২০',
+  p20_23: '১১–৩০',
+  p20_13: '১–১০ ও ২১–৩০',
+  p30: '১–৩০',
+};
+
+function sumRowCounts(row?: ExamCounts): number {
+  if (!row) return 0;
+  return (
+    row.p10_b1 +
+    row.p10_b2 +
+    row.p10_b3 +
+    row.p20_12 +
+    row.p20_23 +
+    row.p20_13 +
+    row.p30
+  );
+}
+
 const PREVIEW_PAGE_SIZE = 25;
+const QUOTA_PAGE_SIZE = 30;
 
 const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   ownerId,
@@ -169,9 +272,22 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     () => !mushafDataset.verified
   );
 
-  // Configuration controls
+  // Configuration controls & Policy v2.0 Pre-Flight state
   const [examTitle, setExamTitle] = useState('বার্ষিক কেন্দ্রীয় পরীক্ষা — ১৪৪৭ হিজরী');
-  const [decadeMode, setDecadeMode] = useState<DecadeMode>('all_three');
+  const [counts, setCounts] = useState<ExamCounts>({
+    p10_b1: 0,
+    p10_b2: 0,
+    p10_b3: 0,
+    p20_12: 0,
+    p20_23: 0,
+    p20_13: 0,
+    p30: 0,
+  });
+  const [preFlightOptions, setPreFlightOptions] = useState<PreFlightOptions>(
+    DEFAULT_PREFLIGHT_OPTIONS
+  );
+  const [lockedPlan, setLockedPlan] = useState<LockedExamPlan | null>(null);
+  const [generatedPlanSignature, setGeneratedPlanSignature] = useState<string>('');
 
   // Built-in centers flattened
   const builtInCenters: FlatCenter[] = useMemo(
@@ -188,29 +304,37 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
   const [customCenterText, setCustomCenterText] = useState('');
   const [showCustomCenterBox, setShowCustomCenterBox] = useState(false);
+  const [markazQuotas, setMarkazQuotas] = useState<Record<string, ExamCounts>>({});
+  const [quotaPage, setQuotaPage] = useState(1);
 
-  const importedCenters: FlatCenter[] = useMemo(() => {
-    if (!customCenterText.trim()) return [];
+  const importedParsed = useMemo(() => {
+    if (!customCenterText.trim()) return { centers: [] as FlatCenter[], quotas: {} as Record<string, ExamCounts> };
     const lines = customCenterText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const parsed: FlatCenter[] = [];
+    const parsedCenters: FlatCenter[] = [];
+    const parsedQuotas: Record<string, ExamCounts> = {};
     lines.forEach((line, idx) => {
       const parts = line.split(',').map((p) => p.trim());
-      if (parts.length >= 2) {
-        parsed.push({
-          code: parts[0] || `C${idx + 1}`,
-          name: parts[1],
-          markaz: parts[2] || 'কাস্টম মারকায',
-        });
-      } else {
-        parsed.push({
-          code: `C${idx + 1}`,
-          name: parts[0],
-          markaz: 'কাস্টম মারকায',
-        });
+      const code = parts[0] || `C${idx + 1}`;
+      const name = parts.length >= 2 ? parts[1] : parts[0];
+      const zone = parts.length >= 3 && parts[2] ? parts[2] : 'কাস্টম জোন';
+      parsedCenters.push({ code, name, markaz: zone });
+      if (parts.length >= 4) {
+        const num = (i: number) => Math.max(0, parseInt(parts[i] || '0', 10) || 0);
+        parsedQuotas[code] = {
+          p10_b1: num(3),
+          p10_b2: num(4),
+          p10_b3: num(5),
+          p20_12: num(6),
+          p20_23: num(7),
+          p20_13: num(8),
+          p30: num(9),
+        };
       }
     });
-    return parsed.slice(0, 3000);
+    return { centers: parsedCenters.slice(0, 3000), quotas: parsedQuotas };
   }, [customCenterText]);
+
+  const importedCenters = importedParsed.centers;
 
   const allAvailableCenters = useMemo(
     () => (importedCenters.length > 0 ? importedCenters : builtInCenters),
@@ -223,13 +347,24 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     () => new Set(builtInCenters.map((c) => c.code))
   );
 
-  // Sync selection when switching between built-in and imported center list
+  // Sync selection & CSV quotas when switching between built-in and imported center list
   useEffect(() => {
     setSelectedCenterCodes(new Set(allAvailableCenters.map((c) => c.code)));
-  }, [allAvailableCenters]);
-
-  const [targetPaperCount, setTargetPaperCount] = useState<number>(86);
-  const [useTargetScale, setUseTargetScale] = useState<boolean>(false);
+    setQuotaPage(1);
+    if (Object.keys(importedParsed.quotas).length > 0) {
+      setMarkazQuotas(importedParsed.quotas);
+      const nextTotals: ExamCounts = { ...ZERO_EXAM_COUNTS };
+      for (const c of importedParsed.centers) {
+        const q = importedParsed.quotas[c.code];
+        if (!q) continue;
+        DIVISION_KEYS.forEach((k) => {
+          nextTotals[k] += q[k];
+        });
+      }
+      setCounts(nextTotals);
+      setLockedPlan(null);
+    }
+  }, [allAvailableCenters, importedParsed]);
 
   // Tajweed & Dua/Masala auto-assignment rules
   const [autoAssignBank, setAutoAssignBank] = useState<boolean>(true);
@@ -255,6 +390,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   // Single paper inline edit modal
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [editDraftPaper, setEditDraftPaper] = useState<PaperInput | null>(null);
+  const [previewQuestionIdx, setPreviewQuestionIdx] = useState<number>(0);
+  const [showMushafPane, setShowMushafPane] = useState<boolean>(true);
   const [isBatchPdfOpen, setBatchPdfOpen] = useState(false);
 
   // Approval & Chunked Save states
@@ -328,11 +465,90 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     [allAvailableCenters, selectedCenterCodes]
   );
 
-  const effectivePaperCount = useMemo(() => {
-    if (selectedCentersList.length === 0) return 0;
-    if (!useTargetScale) return Math.min(3000, selectedCentersList.length);
-    return Math.min(3000, Math.max(1, targetPaperCount));
-  }, [selectedCentersList.length, useTargetScale, targetPaperCount]);
+  const aggregatedQuotaCounts: ExamCounts = useMemo(() => {
+    const totals: ExamCounts = { ...ZERO_EXAM_COUNTS };
+    for (const c of selectedCentersList) {
+      const row = markazQuotas[c.code];
+      if (!row) continue;
+      DIVISION_KEYS.forEach((k) => {
+        totals[k] += row[k];
+      });
+    }
+    return totals;
+  }, [selectedCentersList, markazQuotas]);
+
+  const totalAssignedQuota = useMemo(
+    () => sumRowCounts(aggregatedQuotaCounts),
+    [aggregatedQuotaCounts]
+  );
+
+  const quotasMatchPlanCounts = useMemo(
+    () =>
+      totalAssignedQuota === 0 ||
+      DIVISION_KEYS.every((k) => aggregatedQuotaCounts[k] === counts[k]),
+    [totalAssignedQuota, aggregatedQuotaCounts, counts]
+  );
+
+  const syncPreFlightFromQuotas = (
+    nextQuotas: Record<string, ExamCounts>,
+    nextSelected = selectedCenterCodes
+  ) => {
+    const totals: ExamCounts = { ...ZERO_EXAM_COUNTS };
+    for (const c of allAvailableCenters) {
+      if (!nextSelected.has(c.code)) continue;
+      const row = nextQuotas[c.code];
+      if (!row) continue;
+      DIVISION_KEYS.forEach((k) => {
+        totals[k] += row[k];
+      });
+    }
+    setCounts(totals);
+    setLockedPlan(null);
+  };
+
+  const handleQuotaCellChange = (code: string, divKey: ExamDivision, rawVal: string) => {
+    const val = Math.max(0, parseInt(rawVal || '0', 10) || 0);
+    const nextSelected = new Set(selectedCenterCodes);
+    if (val > 0) nextSelected.add(code);
+    const prevRow = markazQuotas[code] || ZERO_EXAM_COUNTS;
+    const nextQuotas = {
+      ...markazQuotas,
+      [code]: { ...prevRow, [divKey]: val },
+    };
+    setSelectedCenterCodes(nextSelected);
+    setMarkazQuotas(nextQuotas);
+    syncPreFlightFromQuotas(nextQuotas, nextSelected);
+  };
+
+  const handleClearAllQuotas = () => {
+    setMarkazQuotas({});
+    setCounts({ ...ZERO_EXAM_COUNTS });
+    setLockedPlan(null);
+  };
+
+  const totalQuotaPages = Math.max(1, Math.ceil(filteredCenters.length / QUOTA_PAGE_SIZE));
+  const pagedQuotaCenters = useMemo(() => {
+    const safePage = Math.min(quotaPage, totalQuotaPages);
+    const start = (safePage - 1) * QUOTA_PAGE_SIZE;
+    return filteredCenters.slice(start, start + QUOTA_PAGE_SIZE);
+  }, [filteredCenters, quotaPage, totalQuotaPages]);
+
+  const totalPapersFromCounts = useMemo(
+    () =>
+      counts.p10_b1 +
+      counts.p10_b2 +
+      counts.p10_b3 +
+      counts.p20_12 +
+      counts.p20_23 +
+      counts.p20_13 +
+      counts.p30,
+    [counts]
+  );
+
+  const primaryDecadeMode: DecadeMode = useMemo(() => {
+    const active = DIVISION_OPTIONS.find((d) => counts[d.value] > 0);
+    return active ? active.legacyDecadeMode : 'all_three';
+  }, [counts]);
 
   // Helper to pick Tajweed & Dua/Masala items for paper index
   const pickBankItems = (paperIdx: number) => {
@@ -462,17 +678,27 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     setRandomSampleActive(false);
 
     if (selectedCentersList.length === 0) {
-      setGenError('অন্তত একটি পরীক্ষাকেন্দ্র (মাদরাসা) নির্বাচন করুন।');
+      setGenError('অন্তত একটি মারকায নির্বাচন করুন।');
       return;
     }
 
-    const decadeCfg = DECADE_OPTIONS.find((d) => d.value === decadeMode) || DECADE_OPTIONS[3];
+    // লক করা না থাকলে বা সংখ্যা বদলে গেলে এখানেই থেমে যাবে
+    try {
+      assertPlanIsLockedAndValid(lockedPlan, counts, preFlightOptions);
+    } catch (err: any) {
+      setGenError(
+        err?.message ||
+          'PREFLIGHT_NOT_LOCKED: প্রশ্ন তৈরি শুরুর আগে প্রি-ফ্লাইট প্ল্যান কনফার্ম ও লক করতে হবে।'
+      );
+      return;
+    }
+
     const verificationPolicy: VerificationPolicy = allowSampleLines
       ? 'allow_sample'
       : 'verified_only';
 
     setGenerating(true);
-    setGenProgressText('Policy v1.0 ক্যান্ডিডেট ইনডেক্স প্রস্তুত হচ্ছে...');
+    setGenProgressText('Policy v2.0 ক্যান্ডিডেট ইনডেক্স প্রস্তুত হচ্ছে...');
 
     try {
       const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
@@ -481,28 +707,81 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
       const newBatchId = `bulk_${Date.now()}`;
       const existingHistory = loadQuestionHistory();
-      const historyIndex = buildHistoryIndex([...existingHistory]);
       const baseSeed = Math.floor(Date.now() % 1000000);
 
-      // Build target centers up to effectivePaperCount (1..3,000)
+      // Build target centers strictly from examiner's per-Markaz × Marhala/Para-Group quotas when set
+      // (falls back to round-robin only if all Markaz quota cells are 0).
       const targets: BatchCenterTarget[] = [];
-      for (let i = 0; i < effectivePaperCount; i++) {
-        const src = selectedCentersList[i % selectedCentersList.length];
-        const round = Math.floor(i / selectedCentersList.length) + 1;
-        const multiSetSuffix =
-          effectivePaperCount > selectedCentersList.length ? ` (সেট ${toBanglaDigits(round)})` : '';
-        targets.push({
-          examCenterCode:
-            effectivePaperCount > selectedCentersList.length
-              ? `${src.code}_S${round}`
-              : src.code,
-          examCenterName: `${src.name}${multiSetSuffix}`,
-          markaz: src.markaz,
-          marhala: decadeCfg.marhala,
-          paraGroup: decadeCfg.paraGroup,
-          decadeMode,
-        });
+      if (totalAssignedQuota > 0) {
+        if (!DIVISION_KEYS.every((k) => aggregatedQuotaCounts[k] === lockedPlan.counts[k])) {
+          setGenerating(false);
+          setGenError(
+            'মারকাযভিত্তিক কোটার যোগফল ও Pre-Flight লক করা সংখ্যা মিলছে না। "কোটা থেকে সিঙ্ক করুন" ক্লিক করে পুনরায় লক করুন।'
+          );
+          return;
+        }
+        for (const divOpt of DIVISION_OPTIONS) {
+          for (const src of selectedCentersList) {
+            const qty = markazQuotas[src.code]?.[divOpt.value] || 0;
+            for (let s = 1; s <= qty; s++) {
+              targets.push({
+                examCenterCode: qty > 1 ? `${src.code}_${divOpt.value}_S${s}` : src.code,
+                examCenterName: qty > 1 ? `${src.name} (সেট ${toBanglaDigits(s)})` : src.name,
+                markaz: src.markaz,
+                marhala: divOpt.marhala,
+                paraGroup: divOpt.paraGroup,
+                decadeMode: divOpt.legacyDecadeMode,
+                division: divOpt.value,
+              });
+            }
+          }
+        }
+      } else {
+        let globalIdx = 0;
+        for (const divOpt of DIVISION_OPTIONS) {
+          const divCount = lockedPlan.counts[divOpt.value];
+          for (let k = 0; k < divCount; k++) {
+            const src = selectedCentersList[globalIdx % selectedCentersList.length];
+            const round = Math.floor(globalIdx / selectedCentersList.length) + 1;
+            const multiSetSuffix =
+              lockedPlan.totalPapers > selectedCentersList.length
+                ? ` (সেট ${toBanglaDigits(round)})`
+                : '';
+            targets.push({
+              examCenterCode:
+                lockedPlan.totalPapers > selectedCentersList.length
+                  ? `${src.code}_S${round}`
+                  : src.code,
+              examCenterName: `${src.name}${multiSetSuffix}`,
+              markaz: src.markaz,
+              marhala: divOpt.marhala,
+              paraGroup: divOpt.paraGroup,
+              decadeMode: divOpt.legacyDecadeMode,
+              division: divOpt.value,
+            });
+            globalIdx++;
+          }
+        }
       }
+
+      setGenProgressText(
+        `Pre-Flight Lock অনুযায়ী ${toBanglaDigits(targets.length)} টি প্রশ্নপত্র নির্বাচন চলছে...`
+      );
+      await new Promise((r) => setTimeout(r, 0));
+
+      const { papers: selectedPapers } = generateLockedExamBatch(
+        ctx,
+        lockedPlan,
+        counts,
+        preFlightOptions,
+        targets,
+        {
+          verificationPolicy,
+          baseSeed,
+          batchId: newBatchId,
+          initialHistory: existingHistory,
+        }
+      );
 
       const rawSelections: Array<{
         index: number;
@@ -512,37 +791,15 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       }> = [];
       const usedSurahs = new Set<number>();
 
-      // Generate in slices of 200 to keep UI thread smooth
-      const SLICE = 200;
-      for (let start = 0; start < targets.length; start += SLICE) {
-        const end = Math.min(start + SLICE, targets.length);
-        for (let i = start; i < end; i++) {
-          const target = targets[i];
-          const seedUsed = baseSeed + i;
-          const selected = selectExamPaper(
-            ctx,
-            {
-              decadeMode: target.decadeMode,
-              examCenterCode: target.examCenterCode,
-              examCenterName: target.examCenterName,
-              markaz: target.markaz,
-              marhala: target.marhala,
-              paraGroup: target.paraGroup,
-              verificationPolicy,
-              seed: seedUsed,
-              batchId: newBatchId,
-            },
-            historyIndex
-          );
-          appendToHistoryIndex(historyIndex, selected.history_records);
-          selected.questions.forEach((q) => usedSurahs.add(q.surah_number));
-          rawSelections.push({ index: i, target, selected, seedUsed });
-        }
-        setGenProgressText(
-          `প্রশ্নপত্র নির্বাচন চলছে: ${toBanglaDigits(end)} / ${toBanglaDigits(targets.length)}...`
-        );
-        await new Promise((r) => setTimeout(r, 0));
-      }
+      selectedPapers.forEach((selected, i) => {
+        selected.questions.forEach((q) => usedSurahs.add(q.surah_number));
+        rawSelections.push({
+          index: i,
+          target: targets[i],
+          selected,
+          seedUsed: baseSeed + i,
+        });
+      });
 
       // Fetch unique surahs once from api.alquran.cloud
       const uniqueSurahList = Array.from(usedSurahs);
@@ -564,6 +821,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       }
 
       setGenProgressText('স্মার্ট অটো-ট্রিম ও প্রিভিউ তৈরি হচ্ছে...');
+      const SLICE = 200;
       const builtItems: BulkDraftItem[] = [];
       for (let start = 0; start < rawSelections.length; start += SLICE) {
         const end = Math.min(start + SLICE, rawSelections.length);
@@ -583,6 +841,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       }
 
       setBatchId(newBatchId);
+      setGeneratedPlanSignature(lockedPlan.signature);
       setDraftItems(builtItems);
       setPreviewPage(1);
 
@@ -593,7 +852,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         createdAtIso: new Date().toISOString(),
         updatedAtIso: new Date().toISOString(),
         approved: false,
-        decadeMode,
+        decadeMode: primaryDecadeMode,
         examTitle: examTitle.trim(),
         items: builtItems,
         committedDocIds: [],
@@ -632,6 +891,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         ctx,
         {
           decadeMode: existing.meta.decadeMode,
+          division: decadeModeToDivision(existing.meta.decadeMode),
           examCenterCode: existing.meta.examCenterCode,
           examCenterName: existing.meta.examCenterName,
           markaz: existing.meta.markaz,
@@ -640,6 +900,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           verificationPolicy,
           seed: newSeed,
           batchId,
+          maxReuse: lockedPlan?.options.maxReuse,
         },
         history
       );
@@ -734,7 +995,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             createdAtIso: new Date().toISOString(),
             updatedAtIso: new Date().toISOString(),
             approved: true,
-            decadeMode,
+            decadeMode: primaryDecadeMode,
             examTitle: examTitle.trim(),
             items: draftItems,
             committedDocIds: p.committedDocIds,
@@ -768,7 +1029,6 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   const handleResumeCheckpoint = () => {
     if (!pendingCheckpoint) return;
     setBatchId(pendingCheckpoint.batchId);
-    setDecadeMode(pendingCheckpoint.decadeMode);
     setExamTitle(pendingCheckpoint.examTitle);
     setDraftItems(pendingCheckpoint.items);
     setCommittedDocIds(new Set(pendingCheckpoint.committedDocIds));
@@ -833,6 +1093,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     const item = draftItems[itemIdx];
     if (!item) return;
     setEditingItemIndex(itemIdx);
+    setPreviewQuestionIdx(0);
+    setShowMushafPane(true);
     setEditDraftPaper({
       ...item.paper,
       quranQuestions: item.paper.quranQuestions.map((q) => ({ ...q })),
@@ -859,7 +1121,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-full mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Policy v1.0 · ১৫-লাইন ইন্দোপাক অটো-জেনারেটর</span>
+            <span>Policy v2.0 · Pre-Flight Locked · ১৫-লাইন ইন্দোপাক</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
             বাল্ক প্রশ্নপত্র জেনারেটর (সর্বোচ্চ ৩,০০০টি)
@@ -1037,10 +1299,24 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         </section>
       )}
 
+      {/* Mandatory Pre-Flight Gate (mounted at top before Generate Questions button) */}
+      <PreFlightGate
+        counts={counts}
+        options={preFlightOptions}
+        lockedPlan={lockedPlan}
+        onChangeCounts={setCounts}
+        onChangeOptions={setPreFlightOptions}
+        onLockPlan={(locked) => {
+          setGenError(null);
+          setLockedPlan(locked);
+        }}
+        onUnlockPlan={() => setLockedPlan(null)}
+      />
+
       {/* Configuration Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Policy & Bank Rules */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Layers className="w-4 h-4 text-teal-700" />
             <span>১. পরীক্ষা ও প্রশ্ন নির্বাচন সেটিংস</span>
@@ -1056,23 +1332,6 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               onChange={(e) => setExamTitle(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              দশক সিলেকশন (Policy v1.0)
-            </label>
-            <select
-              value={decadeMode}
-              onChange={(e) => setDecadeMode(e.target.value as DecadeMode)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-            >
-              {DECADE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
           </div>
 
           {/* Tajweed & Dua/Masala Auto-Assignment */}
@@ -1150,68 +1409,23 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             )}
           </div>
 
-          {/* Batch Scaling up to 3,000 */}
-          <div className="pt-3 border-t border-slate-100 space-y-2.5">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useTargetScale}
-                onChange={(e) => setUseTargetScale(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-              />
-              <span>কাস্টম মোট প্রশ্নপত্র সংখ্যা নির্ধারণ করুন (সর্বোচ্চ ৩,০০০)</span>
-            </label>
-
-            {useTargetScale && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={3000}
-                    value={targetPaperCount}
-                    onChange={(e) =>
-                      setTargetPaperCount(
-                        Math.min(3000, Math.max(1, Number(e.target.value) || 1))
-                      )
-                    }
-                    className="w-28 px-3 py-1.5 text-sm border border-slate-300 rounded-lg tabular-nums"
-                  />
-                  <div className="flex flex-wrap gap-1.5">
-                    {[50, 100, 500, 1000, 3000].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setTargetPaperCount(preset)}
-                        className={`text-xs px-2.5 py-1 rounded-md border tabular-nums ${
-                          targetPaperCount === preset
-                            ? 'bg-teal-700 text-white border-teal-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {toBanglaDigits(preset)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  নির্বাচিত কেন্দ্রগুলোর মধ্য থেকে ক্রমান্বয়ে {toBanglaDigits(effectivePaperCount)} টি ইউনিক প্রশ্নপত্র তৈরি হবে।
-                </p>
-              </div>
-            )}
-          </div>
         </section>
 
-        {/* Right: Exam Center Selector */}
-        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col space-y-3">
+        {/* Full-width: Markaz × Marhala/Para-Group Quota Matrix */}
+        <section className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900">
-              ২. পরীক্ষাকেন্দ্র / মাদরাসা নির্বাচন (
-              <span className="text-teal-700 tabular-nums">
-                {toBanglaDigits(selectedCentersList.length)} / {toBanglaDigits(allAvailableCenters.length)}
-              </span>
-              )
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                ২. মারকায ও মারহালা/পারা গ্রুপ অনুযায়ী প্রশ্নপত্রের সংখ্যা নির্ধারণ (
+                <span className="text-teal-700 tabular-nums">
+                  {toBanglaDigits(selectedCentersList.length)} / {toBanglaDigits(allAvailableCenters.length)} মারকায · মোট {toBanglaDigits(totalAssignedQuota)} টি প্রশ্নপত্র
+                </span>
+                )
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                প্রতিটি মারকাযের ঘরে সংখ্যা বসালেই উপরের Pre-Flight Gate-এর মোট হিসাব স্বয়ংক্রিয়ভাবে আপডেট হবে। সব ঘর ০ রাখলে Pre-Flight Gate-এর সংখ্যা নির্বাচিত মারকাযগুলোতে সমানভাবে বণ্টন হবে।
+              </p>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
               <button
@@ -1219,13 +1433,24 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                 onClick={() => setShowCustomCenterBox((v) => !v)}
                 className="text-sky-700 hover:text-sky-900 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200"
               >
-                {showCustomCenterBox ? 'তালিকায় ফিরুন' : 'CSV / ৩,০০০ কেন্দ্র পেস্ট'}
+                {showCustomCenterBox ? 'তালিকায় ফিরুন' : 'CSV / ৩,০০০ মারকায পেস্ট'}
               </button>
+              {totalAssignedQuota > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllQuotas}
+                  className="text-rose-700 hover:text-rose-900 px-2.5 py-1 rounded-md bg-rose-50 border border-rose-200"
+                >
+                  কোটা শূন্য করুন
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() =>
-                  setSelectedCenterCodes(new Set(allAvailableCenters.map((c) => c.code)))
-                }
+                onClick={() => {
+                  const next = new Set(allAvailableCenters.map((c) => c.code));
+                  setSelectedCenterCodes(next);
+                  if (Object.keys(markazQuotas).length > 0) syncPreFlightFromQuotas(markazQuotas, next);
+                }}
                 className="text-teal-700 hover:text-teal-900"
               >
                 সব নির্বাচন
@@ -1233,7 +1458,11 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               <span className="text-slate-300">|</span>
               <button
                 type="button"
-                onClick={() => setSelectedCenterCodes(new Set())}
+                onClick={() => {
+                  const next = new Set<string>();
+                  setSelectedCenterCodes(next);
+                  if (Object.keys(markazQuotas).length > 0) syncPreFlightFromQuotas(markazQuotas, next);
+                }}
                 className="text-slate-500 hover:text-slate-800"
               >
                 সব বাতিল
@@ -1241,37 +1470,64 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             </div>
           </div>
 
+          {!quotasMatchPlanCounts && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <span>
+                সতর্কতা: নিচের মারকায কোটার যোগফল ({toBanglaDigits(totalAssignedQuota)}) ও উপরের Pre-Flight সংখ্যা ({toBanglaDigits(totalPapersFromCounts)}) মিলছে না।
+              </span>
+              <button
+                type="button"
+                onClick={() => syncPreFlightFromQuotas(markazQuotas, selectedCenterCodes)}
+                className="px-3 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold"
+              >
+                কোটা থেকে সিঙ্ক করুন
+              </button>
+            </div>
+          )}
+
           {showCustomCenterBox ? (
             <div className="space-y-2 flex-1">
               <p className="text-xs text-slate-500">
-                প্রতি লাইনে <code className="bg-slate-100 px-1 rounded">কোড,মাদরাসার নাম,মারকায</code> ফরম্যাটে সর্বোচ্চ ৩,০০০ কেন্দ্র পেস্ট করুন (খালি রাখলে ডিফল্ট মাদরাসা তালিকা ব্যবহৃত হবে):
+                প্রতি লাইনে{' '}
+                <code className="bg-slate-100 px-1 rounded">
+                  কোড,মারকাযের নাম,জোন,১-১০,১১-২০,২১-৩০,১-২০,১১-৩০,১-১০ ও ২১-৩০,১-৩০
+                </code>{' '}
+                ফরম্যাটে (অথবা শুধু প্রথম ৩ কলাম) সর্বোচ্চ ৩,০০০ মারকায পেস্ট করুন:
               </p>
               <textarea
                 value={customCenterText}
                 onChange={(e) => setCustomCenterText(e.target.value)}
-                placeholder={'1001,দারুল উলুম দত্তপাড়া মাদরাসা,নরসিংদী সদর\n1002,জামিয়া কুরআনিয়া মে’রাজুল উলুম,নরসিংদী সদর'}
+                placeholder={
+                  '1001,দারুল উলুম দত্তপাড়া মাদরাসা,নরসিংদী সদর,5,4,3,2,2,1,6\n1002,জামিয়া কুরআনিয়া মে’রাজুল উলুম,নরসিংদী সদর,3,3,2,1,1,0,4'
+                }
                 className="w-full h-56 p-3 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 font-mono"
               />
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="relative sm:col-span-2">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={centerSearch}
-                    onChange={(e) => setCenterSearch(e.target.value)}
-                    placeholder="কোড বা মাদরাসা খুঁজুন..."
+                    onChange={(e) => {
+                      setCenterSearch(e.target.value);
+                      setQuotaPage(1);
+                    }}
+                    placeholder="কোড বা মারকায খুঁজুন..."
                     className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
                 <select
                   value={centerMarkazFilter}
-                  onChange={(e) => setCenterMarkazFilter(e.target.value)}
+                  onChange={(e) => {
+                    setCenterMarkazFilter(e.target.value);
+                    setQuotaPage(1);
+                  }}
                   className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
-                  <option value="">সকল মারকায ({toBanglaDigits(markazFilterOptions.length)})</option>
+                  <option value="">সকল জোন ({toBanglaDigits(markazFilterOptions.length)})</option>
                   {markazFilterOptions.map((mk) => (
                     <option key={mk} value={mk}>
                       {mk}
@@ -1280,54 +1536,161 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                 </select>
               </div>
 
-              <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-60 overflow-y-auto">
-                {filteredCenters.map((center) => {
-                  const checked = selectedCenterCodes.has(center.code);
-                  return (
-                    <label
-                      key={center.code}
-                      className={`flex items-start gap-2.5 px-3 py-2 cursor-pointer text-xs transition-colors ${
-                        checked ? 'bg-teal-50/40 hover:bg-teal-50/70' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          setSelectedCenterCodes((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(center.code)) next.delete(center.code);
-                            else next.add(center.code);
-                            return next;
-                          });
-                        }}
-                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-slate-800 truncate">
-                          <span className="text-slate-500 tabular-nums mr-1.5">
-                            [{center.code}]
-                          </span>
-                          {center.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500">{center.markaz}</p>
-                      </div>
-                    </label>
-                  );
-                })}
-                {filteredCenters.length === 0 && (
-                  <p className="text-center text-xs text-slate-500 py-6">
-                    কোনো মাদরাসা পাওয়া যায়নি।
-                  </p>
-                )}
+              <div className="border border-slate-200 rounded-lg overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                    <tr>
+                      <th rowSpan={2} className="px-3 py-2 w-8 text-center border-r border-slate-200">
+                        ✓
+                      </th>
+                      <th rowSpan={2} className="px-3 py-2 min-w-[230px] border-r border-slate-200">
+                        মারকায (কোড ও জোন)
+                      </th>
+                      <th colSpan={3} className="px-2 py-1.5 text-center font-semibold text-teal-800 border-r border-b border-slate-200">
+                        দশ পারা
+                      </th>
+                      <th colSpan={3} className="px-2 py-1.5 text-center font-semibold text-sky-800 border-r border-b border-slate-200">
+                        বিশ পারা
+                      </th>
+                      <th className="px-2 py-1.5 text-center font-semibold text-amber-800 border-r border-b border-slate-200">
+                        ত্রিশ পারা
+                      </th>
+                      <th rowSpan={2} className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                        মোট
+                      </th>
+                    </tr>
+                    <tr className="bg-slate-50/70 text-[11px] text-slate-600">
+                      {DIVISION_KEYS.map((dk) => (
+                        <th
+                          key={dk}
+                          className="px-1.5 py-1 text-center font-medium border-r border-slate-200 whitespace-nowrap"
+                        >
+                          {DIVISION_SHORT_LABEL[dk]}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pagedQuotaCenters.map((center) => {
+                      const checked = selectedCenterCodes.has(center.code);
+                      const row = markazQuotas[center.code] || ZERO_EXAM_COUNTS;
+                      const rowTotal = sumRowCounts(row);
+                      return (
+                        <tr
+                          key={center.code}
+                          className={
+                            checked ? 'bg-teal-50/20 hover:bg-teal-50/40' : 'opacity-65 hover:bg-slate-50'
+                          }
+                        >
+                          <td className="px-3 py-2 text-center border-r border-slate-100">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const next = new Set(selectedCenterCodes);
+                                if (next.has(center.code)) next.delete(center.code);
+                                else next.add(center.code);
+                                setSelectedCenterCodes(next);
+                                if (Object.keys(markazQuotas).length > 0) {
+                                  syncPreFlightFromQuotas(markazQuotas, next);
+                                }
+                              }}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                            />
+                          </td>
+                          <td className="px-3 py-2 border-r border-slate-100">
+                            <p className="font-medium text-slate-800 leading-snug">
+                              <span className="text-slate-500 tabular-nums mr-1">
+                                [{center.code}]
+                              </span>
+                              {center.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500">{center.markaz}</p>
+                          </td>
+                          {DIVISION_KEYS.map((dk) => (
+                            <td key={dk} className="px-1 py-1.5 text-center border-r border-slate-100">
+                              <input
+                                type="number"
+                                min={0}
+                                value={row[dk] === 0 ? '' : row[dk]}
+                                placeholder="0"
+                                onChange={(e) => handleQuotaCellChange(center.code, dk, e.target.value)}
+                                className="w-12 px-1 py-1 text-center text-xs border border-slate-300 rounded bg-white tabular-nums focus:outline-none focus:ring-1 focus:ring-teal-600"
+                              />
+                            </td>
+                          ))}
+                          <td className="px-3 py-2 text-center font-bold text-slate-900 tabular-nums">
+                            {toBanglaDigits(rowTotal)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredCenters.length === 0 && (
+                      <tr>
+                        <td colSpan={10} className="text-center text-xs text-slate-500 py-6">
+                          কোনো মারকায পাওয়া যায়নি।
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot className="bg-slate-100/90 border-t border-slate-200 font-bold text-slate-800 tabular-nums">
+                    <tr>
+                      <td colSpan={2} className="px-3 py-2 text-right border-r border-slate-200">
+                        মোট (নির্বাচিত মারকায):
+                      </td>
+                      {DIVISION_KEYS.map((dk) => (
+                        <td key={dk} className="px-1 py-2 text-center border-r border-slate-200">
+                          {toBanglaDigits(aggregatedQuotaCounts[dk])}
+                        </td>
+                      ))}
+                      <td className="px-3 py-2 text-center text-teal-800">
+                        {toBanglaDigits(totalAssignedQuota)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
+
+              {totalQuotaPages > 1 && (
+                <div className="flex items-center justify-end gap-2 text-xs text-slate-600 tabular-nums">
+                  <span>
+                    পৃষ্ঠা {toBanglaDigits(Math.min(quotaPage, totalQuotaPages))} /{' '}
+                    {toBanglaDigits(totalQuotaPages)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={quotaPage <= 1}
+                    onClick={() => setQuotaPage((p) => Math.max(1, p - 1))}
+                    className="p-1 rounded border border-slate-200 disabled:opacity-40 hover:bg-slate-50"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={quotaPage >= totalQuotaPages}
+                    onClick={() => setQuotaPage((p) => Math.min(totalQuotaPages, p + 1))}
+                    className="p-1 rounded border border-slate-200 disabled:opacity-40 hover:bg-slate-50"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </>
           )}
 
           {/* Generate Preview CTA */}
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
             <div className="text-xs text-slate-600 tabular-nums">
-              তৈরি হবে: <strong className="text-slate-900">{toBanglaDigits(effectivePaperCount)}</strong> টি প্রশ্নপত্র
+              তৈরি হবে:{' '}
+              <strong className="text-slate-900">
+                {toBanglaDigits(lockedPlan?.totalPapers ?? totalPapersFromCounts)}
+              </strong>{' '}
+              টি প্রশ্নপত্র
+              {totalAssignedQuota > 0 && (
+                <span className="ml-2 text-teal-800 font-medium">
+                  (মারকায কোটা অনুযায়ী)
+                </span>
+              )}
               {!mushafDataset.verified && (
                 <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
                   নমুনা ১৫-লাইন মোড
@@ -1337,7 +1700,20 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             <button
               type="button"
               onClick={handleGenerateBatch}
-              disabled={generating || saving || effectivePaperCount === 0}
+              disabled={
+                generating ||
+                saving ||
+                selectedCentersList.length === 0 ||
+                lockedPlan === null ||
+                !quotasMatchPlanCounts
+              }
+              title={
+                lockedPlan === null
+                  ? 'প্রথমে উপরের Pre-Flight Gate থেকে প্ল্যান কনফার্ম ও লক করুন'
+                  : !quotasMatchPlanCounts
+                    ? 'মারকায কোটা ও Pre-Flight সংখ্যা সিঙ্ক করুন'
+                    : undefined
+              }
               className="inline-flex items-center gap-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors whitespace-nowrap"
             >
               {generating ? (
@@ -1387,8 +1763,15 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  ৩. প্রিভিউ ও অনুমোদন গেট ({toBanglaDigits(draftItems.length)} টি প্রশ্নপত্র)
+                <h2 className="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                  <span>
+                    ৩. প্রিভিউ ও অনুমোদন গেট ({toBanglaDigits(draftItems.length)} টি প্রশ্নপত্র)
+                  </span>
+                  {generatedPlanSignature && (
+                    <span className="text-[11px] font-mono font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      Lock: {generatedPlanSignature}
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   ক্লাউডে সংরক্ষণের আগে র‍্যান্ডম স্যাম্পল যাচাই করুন এবং প্রয়োজনে একক প্রশ্নপত্র পুনরায় জেনারেট বা সম্পাদনা করুন।
@@ -1451,7 +1834,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                     setPreviewSearch(e.target.value);
                     setPreviewPage(1);
                   }}
-                  placeholder="প্রিভিউতে মাদরাসা বা মারকায খুঁজুন..."
+                  placeholder="প্রিভিউতে মারকায বা জোন খুঁজুন..."
                   className="w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
@@ -1749,165 +2132,265 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         </section>
       )}
 
-      {/* Single Paper Inline Edit Modal */}
-      {editingItemIndex !== null && editDraftPaper && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex justify-center items-center p-4 z-50 no-print">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <header className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  একক প্রশ্নপত্র সম্পাদনা — #{toBanglaDigits(editingItemIndex + 1)}
-                </h3>
-                <p className="text-xs text-slate-500">{editDraftPaper.madrasaName}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingItemIndex(null);
-                  setEditDraftPaper(null);
-                }}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </header>
+      {/* Single Paper Inline Edit Modal with Live 15-Line Mushaf Page Preview */}
+      {editingItemIndex !== null && editDraftPaper && (() => {
+        const parseAsciiInt = (s: string) => {
+          const ascii = (s || '')
+            .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+            .trim();
+          const n = parseInt(ascii, 10);
+          return Number.isFinite(n) ? n : undefined;
+        };
+        const parseAyahRange = (raw: string) => {
+          const ascii = (raw || '')
+            .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+            .trim();
+          const m = ascii.match(/^(\d+)(?:\s*[-–—]\s*(\d+))?/);
+          if (!m) return { from: undefined, to: undefined };
+          const from = parseInt(m[1], 10);
+          const to = m[2] ? parseInt(m[2], 10) : from;
+          return { from, to };
+        };
 
-            <main className="p-5 flex-1 overflow-y-auto space-y-4">
-              {editDraftPaper.quranQuestions.map((q, qIdx) => (
-                <div
-                  key={q.id}
-                  className="p-4 border border-slate-200 rounded-xl space-y-3 bg-slate-50/40"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800">
-                      {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const trimmed = smartTrimArabicAyahs(q.text);
-                        setEditDraftPaper((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                quranQuestions: curr.quranQuestions.map((item, i) =>
-                                  i === qIdx ? { ...item, text: trimmed } : item
-                                ),
-                              }
-                            : null
-                        );
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
-                    >
-                      <Scissors className="w-3.5 h-3.5" />
-                      <span>সংক্ষিপ্ত করুন</span>
-                    </button>
-                  </div>
+        const activeQ =
+          editDraftPaper.quranQuestions[previewQuestionIdx] || editDraftPaper.quranQuestions[0];
+        const activePageNum = parseAsciiInt(activeQ?.page || '') || 0;
+        const activeSurahNum = parseAsciiInt(activeQ?.surah || '');
+        const activeRange = parseAyahRange(activeQ?.ayat || '');
 
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <input
-                      type="text"
-                      value={q.surah}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditDraftPaper((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                quranQuestions: curr.quranQuestions.map((item, i) =>
-                                  i === qIdx ? { ...item, surah: val } : item
-                                ),
-                              }
-                            : null
-                        );
-                      }}
-                      placeholder="সূরা"
-                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={q.ayat}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditDraftPaper((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                quranQuestions: curr.quranQuestions.map((item, i) =>
-                                  i === qIdx ? { ...item, ayat: val } : item
-                                ),
-                              }
-                            : null
-                        );
-                      }}
-                      placeholder="আয়াত"
-                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={q.page}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditDraftPaper((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                quranQuestions: curr.quranQuestions.map((item, i) =>
-                                  i === qIdx ? { ...item, page: val } : item
-                                ),
-                              }
-                            : null
-                        );
-                      }}
-                      placeholder="পৃষ্ঠা"
-                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-
-                  <textarea
-                    dir="rtl"
-                    value={q.text}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEditDraftPaper((curr) =>
-                        curr
-                          ? {
-                              ...curr,
-                              quranQuestions: curr.quranQuestions.map((item, i) =>
-                                i === qIdx ? { ...item, text: val } : item
-                              ),
-                            }
-                          : null
-                      );
-                    }}
-                    className="w-full h-24 p-3 border border-slate-300 rounded-lg font-arabic text-xl leading-[2] bg-white"
-                  />
+        return (
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex justify-center items-center p-3 sm:p-4 z-50 no-print">
+            <div
+              className={`bg-white border border-slate-200 rounded-xl w-full ${
+                showMushafPane ? 'max-w-6xl' : 'max-w-3xl'
+              } max-h-[92vh] flex flex-col overflow-hidden transition-all`}
+            >
+              <header className="px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-900">
+                    একক প্রশ্নপত্র সম্পাদনা — #{toBanglaDigits(editingItemIndex + 1)}
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate">{editDraftPaper.madrasaName}</p>
                 </div>
-              ))}
-            </main>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowMushafPane((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
+                      showMushafPane
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>{showMushafPane ? 'পেইজ লুকান' : 'কুরআন পেইজ দেখুন'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingItemIndex(null);
+                      setEditDraftPaper(null);
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </header>
 
-            <footer className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingItemIndex(null);
-                  setEditDraftPaper(null);
-                }}
-                className="px-4 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg"
+              <main
+                className={`p-4 sm:p-5 flex-1 overflow-y-auto grid grid-cols-1 ${
+                  showMushafPane ? 'lg:grid-cols-12 gap-4' : ''
+                }`}
               >
-                বাতিল
-              </button>
-              <button
-                type="button"
-                onClick={saveInlineEdit}
-                className="px-5 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
-              >
-                প্রিভিউতে আপডেট করুন
-              </button>
-            </footer>
+                {/* Left: Editable Q1/Q2/Q3 Cards */}
+                <div
+                  className={`${
+                    showMushafPane ? 'lg:col-span-6' : ''
+                  } space-y-3.5 overflow-y-auto pr-0.5`}
+                >
+                  {editDraftPaper.quranQuestions.map((q, qIdx) => {
+                    const isActive = previewQuestionIdx === qIdx && showMushafPane;
+                    return (
+                      <div
+                        key={q.id}
+                        onClick={() => setPreviewQuestionIdx(qIdx)}
+                        className={`p-4 border rounded-xl space-y-3 transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-teal-500 bg-teal-50/25 ring-1 ring-teal-200'
+                            : 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800">
+                            {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
+                          </span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPreviewQuestionIdx(qIdx);
+                                setShowMushafPane(true);
+                              }}
+                              className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md border ${
+                                isActive
+                                  ? 'bg-teal-700 text-white border-teal-700'
+                                  : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                              }`}
+                            >
+                              <BookOpen className="w-3 h-3" />
+                              <span>পেইজ {toBanglaDigits(q.page || '?')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const trimmed = smartTrimArabicAyahs(q.text);
+                                setEditDraftPaper((curr) =>
+                                  curr
+                                    ? {
+                                        ...curr,
+                                        quranQuestions: curr.quranQuestions.map((item, i) =>
+                                          i === qIdx ? { ...item, text: trimmed } : item
+                                        ),
+                                      }
+                                    : null
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                              <span>সংক্ষিপ্ত করুন</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2.5">
+                          <input
+                            type="text"
+                            value={q.surah}
+                            onFocus={() => setPreviewQuestionIdx(qIdx)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditDraftPaper((curr) =>
+                                curr
+                                  ? {
+                                      ...curr,
+                                      quranQuestions: curr.quranQuestions.map((item, i) =>
+                                        i === qIdx ? { ...item, surah: val } : item
+                                      ),
+                                    }
+                                  : null
+                              );
+                            }}
+                            placeholder="সূরা"
+                            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={q.ayat}
+                            onFocus={() => setPreviewQuestionIdx(qIdx)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditDraftPaper((curr) =>
+                                curr
+                                  ? {
+                                      ...curr,
+                                      quranQuestions: curr.quranQuestions.map((item, i) =>
+                                        i === qIdx ? { ...item, ayat: val } : item
+                                      ),
+                                    }
+                                  : null
+                              );
+                            }}
+                            placeholder="আয়াত"
+                            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={q.page}
+                            onFocus={() => setPreviewQuestionIdx(qIdx)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditDraftPaper((curr) =>
+                                curr
+                                  ? {
+                                      ...curr,
+                                      quranQuestions: curr.quranQuestions.map((item, i) =>
+                                        i === qIdx ? { ...item, page: val } : item
+                                      ),
+                                    }
+                                  : null
+                              );
+                            }}
+                            placeholder="পৃষ্ঠা"
+                            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                          />
+                        </div>
+
+                        <textarea
+                          dir="rtl"
+                          value={q.text}
+                          onFocus={() => setPreviewQuestionIdx(qIdx)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditDraftPaper((curr) =>
+                              curr
+                                ? {
+                                    ...curr,
+                                    quranQuestions: curr.quranQuestions.map((item, i) =>
+                                      i === qIdx ? { ...item, text: val } : item
+                                    ),
+                                  }
+                                : null
+                            );
+                          }}
+                          className="w-full h-24 p-3 border border-slate-300 rounded-lg font-arabic text-xl leading-[2] bg-white"
+                          style={{ letterSpacing: 0 }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Right: Live 15-Line Indo-Pak Mushaf Page Viewer */}
+                {showMushafPane && (
+                  <div className="lg:col-span-6 min-h-[380px]">
+                    <MushafPageViewer
+                      mushafDataset={mushafDataset}
+                      targetPage={activePageNum}
+                      highlightSurah={activeSurahNum}
+                      highlightFromAyah={activeRange.from}
+                      highlightToAyah={activeRange.to}
+                    />
+                  </div>
+                )}
+              </main>
+
+              <footer className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingItemIndex(null);
+                    setEditDraftPaper(null);
+                  }}
+                  className="px-4 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  onClick={saveInlineEdit}
+                  className="px-5 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+                >
+                  প্রিভিউতে আপডেট করুন
+                </button>
+              </footer>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {isBatchPdfOpen && draftItems.length > 0 && (
         <Suspense fallback={null}>

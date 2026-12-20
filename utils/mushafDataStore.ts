@@ -135,7 +135,7 @@ export function validateMushafDataset(raw: unknown): ValidationResult<MushafData
     const pNum = Number(page.page_number ?? page.online_page);
     const jNum = Number(page.juz_number);
 
-    if (!Number.isInteger(pNum) || pNum < 1 || pNum > 650) {
+    if (!Number.isInteger(pNum) || pNum < 1 || pNum > 611) {
       errors.push(`Page index ${i}: Invalid page_number (${String(page.page_number)}).`);
       continue;
     }

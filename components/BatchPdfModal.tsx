@@ -24,11 +24,19 @@ import { toBanglaDigits } from '../utils/surahData';
 interface BatchPdfModalProps {
   papers: Array<PrintablePaperLike | PaperInput>;
   onClose: () => void;
+  onExportComplete?: (exportedPapers: Array<PrintablePaperLike | PaperInput>) => void;
 }
 
-const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
+const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
+  papers,
+  onClose,
+  onExportComplete,
+}) => {
   const [filterMarkaz, setFilterMarkaz] = useState('');
+  const [filterMadrasa, setFilterMadrasa] = useState('');
   const [filterMarhala, setFilterMarhala] = useState('');
+  const [filterParaGroup, setFilterParaGroup] = useState('');
+  const [copiesPerPaper, setCopiesPerPaper] = useState<number>(1);
   const [chunkMode, setChunkMode] = useState<BatchChunkMode>('fixed');
   const [chunkSize, setChunkSize] = useState<number>(100);
   const [selectedPrintChunkIdx, setSelectedPrintChunkIdx] = useState<number>(0);
@@ -45,20 +53,56 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
     () => Array.from(new Set(papers.map((p) => p.markaz).filter(Boolean))),
     [papers]
   );
+  const madrasaOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          papers
+            .filter((p) => !filterMarkaz || p.markaz === filterMarkaz)
+            .map((p) => p.madrasaName || p.madrasa)
+            .filter(Boolean)
+        )
+      ),
+    [papers, filterMarkaz]
+  );
   const marhalaOptions = useMemo(
     () => Array.from(new Set(papers.map((p) => p.marhala).filter(Boolean))),
     [papers]
   );
-
-  const filteredPapers = useMemo(
+  const paraGroupOptions = useMemo(
     () =>
-      papers.filter(
-        (p) =>
-          (!filterMarkaz || p.markaz === filterMarkaz) &&
-          (!filterMarhala || p.marhala === filterMarhala)
+      Array.from(
+        new Set(
+          papers
+            .filter((p) => !filterMarhala || p.marhala === filterMarhala)
+            .map((p) => p.paraGroup)
+            .filter(Boolean)
+        )
       ),
-    [papers, filterMarkaz, filterMarhala]
+    [papers, filterMarhala]
   );
+
+  const filteredPapers = useMemo(() => {
+    const matched = papers.filter(
+      (p) =>
+        (!filterMarkaz || p.markaz === filterMarkaz) &&
+        (!filterMadrasa || (p.madrasaName || p.madrasa) === filterMadrasa) &&
+        (!filterMarhala || p.marhala === filterMarhala) &&
+        (!filterParaGroup || p.paraGroup === filterParaGroup)
+    );
+    const safeCopies = Math.max(1, Math.min(200, Math.floor(copiesPerPaper || 1)));
+    if (safeCopies === 1) return matched;
+    const expanded: Array<PrintablePaperLike | PaperInput> = [];
+    for (const p of matched) {
+      for (let c = 0; c < safeCopies; c++) {
+        expanded.push({
+          ...p,
+          id: `${'id' in p && p.id ? p.id : 'paper'}_copy_${c + 1}`,
+        });
+      }
+    }
+    return expanded;
+  }, [papers, filterMarkaz, filterMadrasa, filterMarhala, filterParaGroup, copiesPerPaper]);
 
   const exportChunks = useMemo(
     () =>
@@ -70,7 +114,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
     [filteredPapers, chunkMode, chunkSize]
   );
 
-  const runPdfExport = async (chunksToRun: typeof exportChunks) => {
+  const runPdfExport = async (chunksToRun: typeof exportChunks, notifyComplete = false) => {
     if (chunksToRun.length === 0) return;
     pauseRef.current = false;
     cancelRef.current = false;
@@ -83,6 +127,9 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
         shouldPause: () => pauseRef.current,
         shouldCancel: () => cancelRef.current,
       });
+      if (notifyComplete && !cancelRef.current && onExportComplete) {
+        onExportComplete(chunksToRun.flatMap((c) => c.papers));
+      }
     } finally {
       setIsExporting(false);
       setIsPaused(false);
@@ -196,21 +243,22 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
 
         <main className="p-5 flex-1 overflow-y-auto space-y-5">
           {/* Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                মারকায অনুযায়ী ফিল্টার
+                জোন (থানা)
               </label>
               <select
                 value={filterMarkaz}
                 onChange={(e) => {
                   setFilterMarkaz(e.target.value);
+                  setFilterMadrasa('');
                   setSelectedPrintChunkIdx(0);
                 }}
                 disabled={isExporting}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
               >
-                <option value="">সকল মারকায ({toBanglaDigits(papers.length)}টি)</option>
+                <option value="">সকল জোন ({toBanglaDigits(papers.length)}টি)</option>
                 {markazOptions.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -221,12 +269,35 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
-                মারহালা অনুযায়ী ফিল্টার
+                মারকায
+              </label>
+              <select
+                value={filterMadrasa}
+                onChange={(e) => {
+                  setFilterMadrasa(e.target.value);
+                  setSelectedPrintChunkIdx(0);
+                }}
+                disabled={isExporting}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+              >
+                <option value="">সকল মারকায</option>
+                {madrasaOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                মারহালা
               </label>
               <select
                 value={filterMarhala}
                 onChange={(e) => {
                   setFilterMarhala(e.target.value);
+                  setFilterParaGroup('');
                   setSelectedPrintChunkIdx(0);
                 }}
                 disabled={isExporting}
@@ -239,6 +310,46 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                পাড়া গ্রুপ
+              </label>
+              <select
+                value={filterParaGroup}
+                onChange={(e) => {
+                  setFilterParaGroup(e.target.value);
+                  setSelectedPrintChunkIdx(0);
+                }}
+                disabled={isExporting}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+              >
+                <option value="">সকল পাড়া গ্রুপ</option>
+                {paraGroupOptions.map((pg) => (
+                  <option key={pg} value={pg}>
+                    {pg}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                প্রতি সেটে কপি সংখ্যা
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={copiesPerPaper}
+                onChange={(e) => {
+                  setCopiesPerPaper(Math.max(1, Math.min(200, Number(e.target.value) || 1)));
+                  setSelectedPrintChunkIdx(0);
+                }}
+                disabled={isExporting}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg tabular-nums"
+              />
             </div>
           </div>
 
@@ -259,7 +370,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                 >
                   <option value="fixed">নির্দিষ্ট সংখ্যা অনুযায়ী চাঙ্ক (Batch)</option>
-                  <option value="by_markaz">মারকায / কেন্দ্র অনুযায়ী আলাদা PDF</option>
+                  <option value="by_markaz">জোন (থানা) অনুযায়ী আলাদা PDF</option>
                 </select>
               </div>
 
@@ -322,7 +433,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({ papers, onClose }) => {
 
             <button
               type="button"
-              onClick={() => void runPdfExport(exportChunks)}
+              onClick={() => void runPdfExport(exportChunks, true)}
               disabled={isExporting || exportChunks.length === 0}
               className="flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 rounded-xl transition-colors"
             >

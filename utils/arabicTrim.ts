@@ -1,14 +1,14 @@
 /**
  * Smart Auto-Trim Utility for Arabic Qur'anic Ayahs
- * হরকত, তাশদিদ ও ওয়াকফের চিহ্ন অক্ষুণ্ণ রেখে শুরুর ও শেষের ৩–৫ শব্দ সংরক্ষণ করে।
+ * হরকত, তাশদিদ ও ওয়াকফের চিহ্ন অক্ষুণ্ণ রেখে শুরুর ৮টি ও শেষের ৬টি শব্দ সংরক্ষণ করে।
  */
 
 export interface SmartTrimOptions {
-  /** শুরুর অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 4) */
+  /** শুরুর অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 8) */
   startWords?: number;
-  /** শেষের অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 4) */
+  /** শেষের অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 6) */
   endWords?: number;
-  /** অর্থ রক্ষার্থে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 6) */
+  /** অর্থ রক্ষার্থে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 10) */
   maxWordsPerSide?: number;
   /** মাঝখানের কাটা অংশের চিহ্ন (ডিফল্ট: " ... ") */
   separator?: string;
@@ -66,12 +66,12 @@ export function smartTrimArabicAyahsWithMeta(
   rawText: string,
   options: SmartTrimOptions = {}
 ): SmartTrimResult {
-  const safeStartWords = Math.max(1, Math.floor(options.startWords ?? 4));
-  const safeEndWords = Math.max(1, Math.floor(options.endWords ?? 4));
+  const safeStartWords = Math.max(1, Math.floor(options.startWords ?? 8));
+  const safeEndWords = Math.max(1, Math.floor(options.endWords ?? 6));
   const safeMaxPerSide = Math.max(
     safeStartWords,
     safeEndWords,
-    Math.floor(options.maxWordsPerSide ?? 6)
+    Math.floor(options.maxWordsPerSide ?? 10)
   );
   const separator = options.separator ?? ' ... ';
 
