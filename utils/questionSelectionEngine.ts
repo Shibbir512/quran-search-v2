@@ -21,6 +21,13 @@ import {
   type LockedExamPlan,
   type PreFlightOptions,
 } from '../src/lib/examPreFlightEngine';
+import {
+  assertPaperFollowsThreeThirdsAndOrder,
+  buildAllDivisionSegments,
+  isPageInRanges,
+  type DivisionKey,
+  type DivisionThirds,
+} from '../src/lib/divisionSegments';
 
 export type ExamDivision = keyof ExamCounts;
 
@@ -202,6 +209,8 @@ export interface ExamSelectionOptions {
   blockPlansByDecade?: Record<DecadeId, BlockPlan>;
   /** Tracks dynamic zone IDs and pool counts already used per Mushaf page */
   pageZoneUsage?: Map<number, { usedZones: Set<string>; count: number }>;
+  /** Policy v2.1 Three-Thirds segment map built from lockedPlan.eligibleRange */
+  segmentsMap?: Record<DivisionKey, DivisionThirds>;
   /** Optional deterministic seed for reproducible selection */
   seed?: number;
   batchId?: string;
@@ -630,14 +639,25 @@ export function selectExamPaper(
     return true;
   };
 
+  const resolvedDivision: DivisionKey | undefined =
+    options.division ?? (options.segmentsMap ? decadeModeToDivision(options.decadeMode) : undefined);
+  const activeSegment =
+    resolvedDivision && options.segmentsMap ? options.segmentsMap[resolvedDivision] : undefined;
+
   const q1PoolAll = (context.candidatesByDecade.get(q1Decade) || []).filter(
-    isAllowedByReuseAndBatch
+    (c) =>
+      isAllowedByReuseAndBatch(c) &&
+      (!activeSegment || isPageInRanges(c.metrics.start_page, activeSegment.q1Ranges))
   );
   const q2PoolAll = (context.candidatesByDecade.get(q2Decade) || []).filter(
-    isAllowedByReuseAndBatch
+    (c) =>
+      isAllowedByReuseAndBatch(c) &&
+      (!activeSegment || isPageInRanges(c.metrics.start_page, activeSegment.q2Ranges))
   );
   const q3PoolAll = (context.candidatesByDecade.get(q3Decade) || []).filter(
-    isAllowedByReuseAndBatch
+    (c) =>
+      isAllowedByReuseAndBatch(c) &&
+      (!activeSegment || isPageInRanges(c.metrics.start_page, activeSegment.q3Ranges))
   );
 
   // Q1 (Easy): zero mutashabihat preferred; strictly avoid complex mutashabihat (difficulty >= 3)
@@ -731,6 +751,7 @@ export function selectExamPaper(
     for (const { c: q2, rep: rep2 } of q2Top) {
       if (rangesOverlap(q1, q2)) continue;
       if (enforcePageSpacing && hasPageCollision(q1, q2)) continue;
+      if (activeSegment && q2.metrics.start_page - q1.metrics.start_page < 2) continue;
       if (
         enforceZeroPairOverlap &&
         historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q2.id))
@@ -746,6 +767,7 @@ export function selectExamPaper(
         if (enforcePageSpacing && (hasPageCollision(q1, q3) || hasPageCollision(q2, q3))) {
           continue;
         }
+        if (activeSegment && q3.metrics.start_page - q2.metrics.start_page < 2) continue;
         if (
           enforceZeroPairOverlap &&
           (historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q3.id)) ||
@@ -837,6 +859,14 @@ export function selectExamPaper(
     q2Item,
     q3Item,
   ];
+
+  if (resolvedDivision && options.segmentsMap) {
+    assertPaperFollowsThreeThirdsAndOrder(
+      resolvedDivision,
+      [q1Item.online_page, q2Item.online_page, q3Item.online_page],
+      options.segmentsMap
+    );
+  }
 
   const historyRecords = buildPaperHistoryRecords(questions, options);
 
@@ -937,8 +967,9 @@ export function generateLockedExamBatch(
   // MANDATORY PRE-FLIGHT GATE (POLICY.md Section 1)
   assertPlanIsLockedAndValid(lockedPlan, currentCounts, currentOptions);
 
-  // Read all block targets & recipes strictly from lockedPlan
+  // Read all block targets, recipes & Policy v2.1 Three-Thirds page segments strictly from lockedPlan
   const [block1, block2, block3] = lockedPlan.blocks;
+  const segmentsMap = buildAllDivisionSegments(lockedPlan.eligibleRange);
   const blockPlansByDecade: Record<DecadeId, BlockPlan> = {
     '1-10': block1,
     '11-20': block2,
@@ -993,11 +1024,14 @@ export function generateLockedExamBatch(
       batchUsedMap.set(bIdx, batchUsedIds);
     }
 
+    const resolvedDiv: ExamDivision =
+      target.division || decadeModeToDivision(target.decadeMode);
+
     const selected = selectExamPaper(
       context,
       {
         decadeMode: target.decadeMode,
-        division: target.division,
+        division: resolvedDiv,
         decadesOverride: decadesByIndex[i],
         examCenterCode: target.examCenterCode,
         examCenterName: target.examCenterName,
@@ -1013,10 +1047,22 @@ export function generateLockedExamBatch(
         candidateShortlistCap: shortlistCap,
         blockPlansByDecade,
         pageZoneUsage,
+        segmentsMap,
         seed: baseSeed + i,
         batchId: options.batchId ? `${options.batchId}_b${bIdx + 1}` : undefined,
       },
       historyIndex
+    );
+
+    // Mandatory Policy v2.1 verification before accepting/exporting paper
+    assertPaperFollowsThreeThirdsAndOrder(
+      resolvedDiv,
+      [
+        selected.questions[0].online_page,
+        selected.questions[1].online_page,
+        selected.questions[2].online_page,
+      ],
+      segmentsMap
     );
 
     papers.push(selected);

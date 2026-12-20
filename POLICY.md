@@ -1,6 +1,6 @@
-# AI Qur'an Examination Agent — Question Selection Policy (v2.0 — Pre-Flight Locked)
+# AI Qur'an Examination Agent — Question Selection Policy (v2.1 — Three-Thirds & Sequential Order)
 
-> Supersedes v1.0 by preserving all core pedagogical, mutashabihat, length, and verification rules while adding mandatory dynamic pre-flight locking, 7-division scope handling, Surah 78–88 boundary clamping, and reuse/batch isolation rules.
+> Supersedes v2.0 by adding mandatory Three-Thirds Syllabus Partitioning and Strict Ascending Sequential Ordering (`Q1 < Q2 < Q3`) across ALL 7 exam divisions while preserving every v1.0 & v2.0 rule.
 
 ---
 
@@ -12,7 +12,7 @@
 
 ---
 
-## 2. Scope, Exam Divisions, Eligible Boundaries & Decade Rule (Mandatory)
+## 2. Scope, Eligible Boundaries, Three-Thirds Partitioning & Sequential Order (Mandatory)
 
 ### 2.1 Decade / Block Definitions & Eligible Mushaf Range (15-Line Indo-Pak, 610-Page Standard)
 - **Block 1 (`block_1`, 1st Decade — Juz 1–10):** Pages `4–201` (`198` eligible pages; excludes Pages `1–3`).
@@ -21,28 +21,38 @@
 - **Total Eligible Range:** Pages `4–597` (`594` pages total).
 - **Excluded Content:** Pages `1–3` (Surah 1 *Al-Fatihah* and opening of *Al-Baqarah*) and Surahs `89–114` (*Al-Fajr* through *An-Nas*).
 - **Boundary Clamping (Critical):** No question starting in Surah 87 or 88 may spill into Surah `89:1`. Strictly clamp the end ayah at **`88:26`**.
-- **611-Page Edition Offset Check:** If the loaded `mushaf_15line.json` is from a 611-page print/PDF edition (`indopak_15_line_611`), do NOT rely blindly on raw pages `4–597`. Filter canonically by Surah/Ayah boundaries (excluding Surah 1 / opening 3 pages and stopping at `88:26`) and update `eligibleRange` before locking the plan.
+- **611-Page Edition Offset Check:** If `mushaf_15line.json` uses 611-page numbering, filter canonically by Surah/Ayah boundaries (excluding opening 3 pages and stopping at `88:26`) and compute the exact thirds from the loaded eligible page list.
 
-### 2.2 Seven Exam Divisions
-- **10-Para (Single Decade):**
-  - `p10_b1` (Juz 1–10): all 3 questions from `block_1`.
-  - `p10_b2` (Juz 11–20): all 3 questions from `block_2`.
-  - `p10_b3` (Juz 21–30\*): all 3 questions from `block_3`.
-- **20-Para (Two Decades — Dynamic Load Balancing):**
-  - `p20_12` (Juz 1–20), `p20_23` (Juz 11–30\*), and `p20_13` (Juz 1–10 & 21–30\*).
-  - Strictly follow the exact `2:1` / `1:2` paper allocation counts in `lockedPlan.twentyParaRecipes` (`twoFirstOneSecond` and `oneFirstTwoSecond`) so outer blocks stay balanced.
-- **30-Para (All Three Decades):**
-  - `p30` (Full Quran up to *Al-Ghashiyah* `88:26`): **1 question from each respective decade** (`block_1`, `block_2`, `block_3`).
+### 2.2 Mandatory Three-Thirds Partitioning & Chronological Order (ALL 7 Divisions)
+Every 3-question exam paper MUST divide its assigned syllabus into **3 equal sequential thirds** (`Segment 1`, `Segment 2`, `Segment 3`) and assign **strictly 1 question per third in ascending Mushaf order**:
+- **Question 1 (`১ নং প্রশ্ন`)** MUST come from **Segment 1** (first third).
+- **Question 2 (`২ নং প্রশ্ন`)** MUST come from **Segment 2** (second third).
+- **Question 3 (`৩ নং প্রশ্ন`)** MUST come from **Segment 3** (third third).
+- **Strict Monotonicity & Boundary Gap:** For every assembled paper, enforce:
+  `q1.startPage + 2 <= q2.startPage` AND `q2.startPage + 2 <= q3.startPage`.
+
+#### Exact Page Segments (610-Page Standard)
+- **10-Para Divisions (~3.33 Paras / সওয়া তিন পারা per third):**
+  - `p10_b1` (Juz 1–10): Q1 `4–69` (66p) | Q2 `70–135` (66p) | Q3 `136–201` (66p).
+  - `p10_b2` (Juz 11–20): Q1 `202–268` (67p) | Q2 `269–335` (67p) | Q3 `336–401` (66p).
+  - `p10_b3` (Juz 21–30\*): Q1 `402–467` (66p) | Q2 `468–532` (65p) | Q3 `533–597` (65p).
+- **20-Para Divisions (~6.67 Paras per third — Harmonized with Smart Load Balancing):**
+  - `p20_12` (Juz 1–20): Q1 `4–136` (133p) | Q2 `137–269` (133p: `137–201` in `block_1`, `202–269` in `block_2`) | Q3 `270–401` (132p).
+  - `p20_23` (Juz 11–30\*): Q1 `202–333` (132p) | Q2 `334–465` (132p: `334–401` in `block_2`, `402–465` in `block_3`) | Q3 `466–597` (132p).
+  - `p20_13` (Juz 1–10 & 21–30\*): Q1 `4–135` (132p) | Q2 `136–201` OR `402–466` (131p combined) | Q3 `467–597` (131p).
+  - *Smart Load-Balancing Harmony:* Notice that for every 20-Para division, Q1 always lies in the first block, Q3 always lies in the second block, and Q2 spans the junction of both blocks. Therefore, selecting Q2 from the **first-block sub-half** (`2:1` recipe) vs the **second-block sub-half** (`1:2` recipe) strictly satisfies `lockedPlan.twentyParaRecipes`, Three-Thirds Partitioning, AND ascending order (`Q1 < Q2 < Q3`) simultaneously.
+- **30-Para Division (1 Decade per third):**
+  - `p30` (Full Quran up to `88:26`): Q1 `4–201` (`block_1`) | Q2 `202–401` (`block_2`) | Q3 `402–597` (`block_3`).
 
 ### 2.3 Strict Decade Constraint for Mutashabihat
 - Both the selected question ayahs **AND** their Mutashabihat references MUST remain strictly inside the assigned decade (`block_1`, `block_2`, or `block_3`) for every question.
 
 ---
 
-## 3. Three-Question Structure
-1. **Question 1 (Easy):** Fluent, straightforward ayahs; avoid complex mutashabihat. Tests general memorization flow.
-2. **Question 2 (Mutashabihat Focus):** Must include verified mutashabihat (same surah, different surah, or *alfaz-e-mutashabihat*).
-3. **Question 3 (Overall Balance):** Must include verified mutashabihat (distinct from Q2) and balance total difficulty with Q1 & Q2 (e.g., Easy → Medium → Hard, or Medium → Hard → Easy).
+## 3. Three-Question Structure & Difficulty Progression
+1. **Question 1 (Segment 1 — Easy):** Fluent, straightforward ayahs from Segment 1; avoid complex mutashabihat. Tests general memorization flow.
+2. **Question 2 (Segment 2 — Mutashabihat Focus):** Must come from Segment 2 and include verified mutashabihat (same surah, different surah, or *alfaz-e-mutashabihat*).
+3. **Question 3 (Segment 3 — Overall Balance):** Must come from Segment 3, include verified mutashabihat (distinct from Q2), and balance total difficulty with Q1 & Q2 (e.g., `Easy → Medium → Hard` or `Easy → Hard → Medium`) while preserving strict chronological order (`Q1 < Q2 < Q3`).
 
 ---
 
@@ -55,7 +65,7 @@
 
 ## 5. Mushaf Precision, Length & Dynamic Zones (15-Line Indo-Pak)
 - **Edition:** 15-Line Indo-Pak Mushaf.
-- **Target Length:** `10–12` actual Mushaf lines (calculated across page boundaries if needed, while keeping full Arabic diacritics intact and avoiding dangling words when trimming).
+- **Target Length:** `10–12` actual Mushaf lines (calculated across page boundaries if needed, keeping full Arabic diacritics intact and avoiding dangling words).
 - **Intra-Paper Region Diversity (Within the Same Exam Paper):**
   - Vary starting regions across Q1, Q2, and Q3 using the three visual regions:
     - **Start:** Lines `1–5`
@@ -63,9 +73,9 @@
     - **End:** Lines `11–15`
 - **Intra-Page Pool Diversity (Across the Question Pool on the Same Page):**
   - Read `minPool`, `slotMode`, `flexRange`, and `zones` strictly from `lockedPlan.blocks`.
-  - Two questions starting on the same Mushaf page MUST NOT start in the same dynamic zone (`zones[z].startLine`–`zones[z].endLine`) unless that page explicitly uses its `flexRange` overflow (e.g., high-ayah pages compensating for long-ayah pages).
+  - Two questions starting on the same Mushaf page MUST NOT start in the same dynamic zone (`zones[z].startLine`–`zones[z].endLine`) unless that page explicitly uses its `flexRange` overflow.
 - **No Same-Page or Adjacent-Page Collision (Critical):**
-  - Within any single 3-question exam paper, NEVER place two questions from the same page (`N`) or adjacent pages (`N` and `N+1`). Require `|page_i - page_j| >= 2` for every pair inside a paper.
+  - Enforce `q2.startPage - q1.startPage >= 2` and `q3.startPage - q2.startPage >= 2` so boundary-adjacent pages (e.g., Page 69 & Page 70) never appear in the same paper.
 
 ---
 
@@ -73,11 +83,11 @@
 - **Max Question Reuse:** Each unique question may be used at most `lockedPlan.options.maxReuse` times across the entire generated exam dataset.
 - **Batch Isolation:** Zero repeat within any single batch (`maxRepeatsWithinSameBatch = 0`).
 - **Zero Pair-Overlap:** Any two exam papers across the entire dataset may share at most **1** question (never 2 or 3 shared questions, and never identical 3-question sets).
-- **Effective Divisor Rule:** Generation enforces `effectiveDivisor = min(maxReuse, targetBatches)` computed inside `examPreFlightEngine.ts` so both reuse limits and single-batch isolation hold simultaneously.
+- **Effective Divisor Rule:** Generation enforces `effectiveDivisor = min(maxReuse, targetBatches)` computed inside `examPreFlightEngine.ts`.
 
 ---
 
 ## 7. Verification, Non-Hallucination & Human Approval
 - Never guess or fabricate page numbers, line numbers, or mutashabihat references.
 - Use only verified records (`verification_status: "verified"`) from `mushaf_15line.json` and `mutashabihat_db.json`.
-- Always show a preview (including the active `lockedPlan.signature`, block targets, page/line ranges, and mutashabihat positions) for human approval before saving or printing.
+- Always run `assertPaperFollowsThreeThirdsAndOrder(...)` before saving/exporting and show a preview for human approval before printing.
