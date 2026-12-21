@@ -269,6 +269,51 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
     expect(res.alreadyThere).toEqual(['mkz_A_0001_M01', 'mkz_A_0002_M01']);
     expect(res.missing.map((m) => m.docId)).toEqual(['mkz_A_0003_M01', 'mkz_A_0004_M01']);
   });
+
+  it('6) supports all three 20-Para groups (p20_12, p20_23, p20_13) with 2:1 / 1:2 decade balance and 0 duplicates', () => {
+    const { ctx } = getRealVerifiedContext();
+    const cases = [
+      { paraGroup: 'p20_12' as const, allowed: new Set(['1-10', '11-20']), label: '১-২০' },
+      { paraGroup: 'p20_23' as const, allowed: new Set(['11-20', '21-30']), label: '১১-৩০' },
+      { paraGroup: 'p20_13' as const, allowed: new Set(['1-10', '21-30']), label: '১-১০ - ২১-৩০' },
+    ];
+
+    for (const tc of cases) {
+      const res = generateMarkazBatch(
+        ctx,
+        {
+          markazCode: `MKZ-${tc.paraGroup}`,
+          markazName: `মারকায ${tc.label}`,
+          markazZone: 'নরসিংদী সদর',
+          paraGroup: tc.paraGroup,
+          paraGroupLabel: tc.label,
+          setCount: 10,
+          verificationPolicy: 'verified_only',
+        },
+        emptyUsageStats()
+      );
+
+      expect(res.papers.length).toBe(10);
+      expect(res.auditScorecard.intraMarkazDuplicates).toBe(0);
+      expect(res.auditScorecard.redCount).toBe(0);
+
+      res.papers.forEach((p, idx) => {
+        const decs = p.selected.questions.map((q) => q.decade);
+        expect(decs.every((d) => tc.allowed.has(d))).toBe(true);
+        const [firstDec, secondDec] = Array.from(tc.allowed);
+        const firstCount = decs.filter((d) => d === firstDec).length;
+        const secondCount = decs.filter((d) => d === secondDec).length;
+        if (idx % 2 === 0) {
+          expect(firstCount).toBe(2);
+          expect(secondCount).toBe(1);
+        } else {
+          expect(firstCount).toBe(1);
+          expect(secondCount).toBe(2);
+        }
+        expect(p.selected.history_records[0].marhala).toBe('বিশ পারা');
+      });
+    }
+  });
 });
 
 // Keep references used without warning

@@ -68,11 +68,13 @@ export interface MarkazAuditScorecard {
   topReusedRanges: ReusedRangeSummary[];
 }
 
+export type MarkazParaGroup = DecadeMode | 'p20_12' | 'p20_23' | 'p20_13';
+
 export interface MarkazGenerationOptions {
   markazCode: string;
   markazName: string;
   markazZone: string;
-  paraGroup: DecadeMode;
+  paraGroup: MarkazParaGroup;
   setCount: number;
   previousMarkazId?: string;
   marhala?: string;
@@ -104,8 +106,34 @@ export function createStringSeed(input: string): number {
   return hash >>> 0;
 }
 
-function getDecadesForMode(mode: DecadeMode): [DecadeId, DecadeId, DecadeId] {
+export function toBaseDecadeMode(mode: MarkazParaGroup): DecadeMode {
+  if (mode === 'p20_12') return '1-10';
+  if (mode === 'p20_23') return '11-20';
+  if (mode === 'p20_13') return '1-10';
+  return mode;
+}
+
+function getDefaultMarhalaForMode(mode: MarkazParaGroup): string {
+  if (mode === 'all_three') return 'ত্রিশ পারা';
+  if (mode === 'p20_12' || mode === 'p20_23' || mode === 'p20_13') return 'বিশ পারা';
+  return 'দশ পারা';
+}
+
+function getDecadesForModeAndSet(
+  mode: MarkazParaGroup,
+  setIdx: number
+): [DecadeId, DecadeId, DecadeId] {
   if (mode === 'all_three') return ['1-10', '11-20', '21-30'];
+  // 20-Para groups strictly alternate 2:1 and 1:2 recipes across the two chosen decades
+  if (mode === 'p20_12') {
+    return setIdx % 2 === 0 ? ['1-10', '1-10', '11-20'] : ['1-10', '11-20', '11-20'];
+  }
+  if (mode === 'p20_23') {
+    return setIdx % 2 === 0 ? ['11-20', '11-20', '21-30'] : ['11-20', '21-30', '21-30'];
+  }
+  if (mode === 'p20_13') {
+    return setIdx % 2 === 0 ? ['1-10', '1-10', '21-30'] : ['1-10', '21-30', '21-30'];
+  }
   return [mode, mode, mode];
 }
 
@@ -508,18 +536,20 @@ export function generateMarkazBatch(
   const markazSeed = createStringSeed(`${markazId}|${options.paraGroup}`);
   const previousMarkazId = options.previousMarkazId ?? usageStats.lastMarkazId;
   const verificationPolicy: VerificationPolicy = options.verificationPolicy ?? 'verified_only';
-  const [d1, d2, d3] = getDecadesForMode(options.paraGroup);
+  const baseDecadeMode = toBaseDecadeMode(options.paraGroup);
+  const resolvedMarhala = options.marhala || getDefaultMarhalaForMode(options.paraGroup);
   const examDate = options.examDate || new Date().toISOString().slice(0, 10);
-
-  const pool1 = context.candidatesByDecade.get(d1) || [];
-  const pool2 = context.candidatesByDecade.get(d2) || [];
-  const pool3 = context.candidatesByDecade.get(d3) || [];
 
   const usedRangesInMarkaz = new Set<string>();
   const usedMutsInMarkaz = new Set<string>();
   const generatedPapers: MarkazGeneratedPaper[] = [];
 
   for (let setIdx = 0; setIdx < safeSetCount; setIdx++) {
+    const [d1, d2, d3] = getDecadesForModeAndSet(options.paraGroup, setIdx);
+    const pool1 = context.candidatesByDecade.get(d1) || [];
+    const pool2 = context.candidatesByDecade.get(d2) || [];
+    const pool3 = context.candidatesByDecade.get(d3) || [];
+
     let bestResult: MarkazGeneratedPaper | null = null;
     let bestAttempts = 1;
 
@@ -674,9 +704,9 @@ export function generateMarkazBatch(
           options.batchId ? `_${options.batchId}` : ''
         }`,
         exam_date: examDate,
-        decade_mode: options.paraGroup,
+        decade_mode: baseDecadeMode,
         resolved_decade: q.decade,
-        marhala: options.marhala || (options.paraGroup === 'all_three' ? 'ত্রিশ পারা' : 'দশ পারা'),
+        marhala: resolvedMarhala,
         para_group: options.paraGroupLabel || options.paraGroup,
         exam_center_code: markazId,
         exam_center_name: options.markazName,
@@ -699,7 +729,7 @@ export function generateMarkazBatch(
       }));
 
       const selected: SelectedExamPaper = {
-        decade_mode: options.paraGroup,
+        decade_mode: baseDecadeMode,
         questions: [q1Item, q2Item, q3Item],
         region_diversity_count: regionsUsed.length,
         regions_used: regionsUsed,

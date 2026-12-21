@@ -23,9 +23,11 @@ import { getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
 import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
 import {
   generateMarkazBatch,
+  toBaseDecadeMode,
   type AuditStatus,
   type MarkazAuditScorecard,
   type MarkazGeneratedPaper,
+  type MarkazParaGroup,
 } from '../utils/markazFairnessEngine';
 import {
   emptyUsageStats,
@@ -54,7 +56,6 @@ import {
 } from '../utils/bulkCheckpointStore';
 import type {
   CustomQuestion,
-  DecadeMode,
   MushafDataset,
   MutashabihatDataset,
   QuranQuestion,
@@ -82,10 +83,33 @@ interface MarkazDraftRow {
   generated: MarkazGeneratedPaper;
 }
 
-const PARA_GROUP_OPTIONS: Array<{ value: DecadeMode; label: string; marhala: string; paraLabel: string }> = [
+const PARA_GROUP_OPTIONS: Array<{
+  value: MarkazParaGroup;
+  label: string;
+  marhala: 'দশ পারা' | 'বিশ পারা' | 'ত্রিশ পারা';
+  paraLabel: string;
+}> = [
   { value: '1-10', label: 'পারা ১–১০ (১ম দশক)', marhala: 'দশ পারা', paraLabel: '১-১০' },
   { value: '11-20', label: 'পারা ১১–২০ (২য় দশক)', marhala: 'দশ পারা', paraLabel: '১১-২০' },
   { value: '21-30', label: 'পারা ২১–৩০ (৩য় দশক)', marhala: 'দশ পারা', paraLabel: '২১-৩০' },
+  {
+    value: 'p20_12',
+    label: 'পারা ১–২০ (১ম ও ২য় দশক · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraLabel: '১-২০',
+  },
+  {
+    value: 'p20_23',
+    label: 'পারা ১১–৩০ (২য় ও ৩য় দশক · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraLabel: '১১-৩০',
+  },
+  {
+    value: 'p20_13',
+    label: 'পারা ১–১০ ও ২১–৩০ (১ম ও ৩য় দশক · ২:১ / ১:২)',
+    marhala: 'বিশ পারা',
+    paraLabel: '১-১০ - ২১-৩০',
+  },
   { value: 'all_three', label: 'তিন দশক একত্রে (পারা ১–৩০)', marhala: 'ত্রিশ পারা', paraLabel: '১-৩০' },
 ];
 
@@ -147,7 +171,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const [markazCode, setMarkazCode] = useState<string>(flatMadrasas[0]?.code || 'M01');
   const [markazName, setMarkazName] = useState<string>(flatMadrasas[0]?.name || 'প্রধান মারকায');
   const [setCount, setSetCount] = useState<number>(60);
-  const [paraGroup, setParaGroup] = useState<DecadeMode>('1-10');
+  const [paraGroup, setParaGroup] = useState<MarkazParaGroup>('1-10');
 
   // Persistent Two-Tier Fairness Tracker state
   const [usageStats, setUsageStats] = useState<QuestionUsageStats>(() => emptyUsageStats());
@@ -484,7 +508,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             docId: r.docId,
             paper: r.paper,
             meta: {
-              decadeMode: paraGroup,
+              decadeMode: toBaseDecadeMode(paraGroup),
               examCenterCode: r.paper.madrasa,
               examCenterName: r.paper.madrasaName,
               markaz: r.paper.markaz,
@@ -509,7 +533,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             createdAtIso: new Date().toISOString(),
             updatedAtIso: new Date().toISOString(),
             approved: true,
-            decadeMode: paraGroup,
+            decadeMode: toBaseDecadeMode(paraGroup),
             examTitle: examTitle.trim(),
             items: checkpointItems,
             committedDocIds: p.committedDocIds,
@@ -716,14 +740,30 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             <label className="block text-xs font-medium text-slate-600 mb-1">পারা গ্রুপ</label>
             <select
               value={paraGroup}
-              onChange={(e) => setParaGroup(e.target.value as DecadeMode)}
+              onChange={(e) => setParaGroup(e.target.value as MarkazParaGroup)}
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             >
-              {PARA_GROUP_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
+              <optgroup label="দশ পারা">
+                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'দশ পারা').map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="বিশ পারা">
+                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'বিশ পারা').map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="ত্রিশ পারা">
+                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'ত্রিশ পারা').map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
 
