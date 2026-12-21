@@ -4,14 +4,20 @@
  */
 
 export interface SmartTrimOptions {
-  /** শুরুর অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 8) */
+  /** শুরুর অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 8; পরীক্ষার প্রশ্নপত্রে smartTrimForExamPaper ব্যবহার করুন যা 4 দেয়) */
   startWords?: number;
-  /** শেষের অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 6) */
+  /** শেষের অংশে ন্যূনতম শব্দ সংখ্যা (ডিফল্ট: 6; smartTrimForExamPaper-এ 4) */
   endWords?: number;
-  /** অর্থ রক্ষার্থে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 10) */
+  /** অর্থ রক্ষার্থে বা কলিশন এড়াতে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 10) */
   maxWordsPerSide?: number;
   /** মাঝখানের কাটা অংশের চিহ্ন (ডিফল্ট: " ... ") */
   separator?: string;
+  /** প্রিফিক্স কলিশন চেকের জন্য অন্যান্য আয়াতের শুরুর অংশ (নরমালাইজড বা আসল আরবি) */
+  existingOpeningPrefixes?: string[];
+  /** Q2/Q3-তে স্পয়লার রোধে যেসব মুতাশাবিহাত পার্থক্য বাক্যাংশ ট্রিম স্নিপেটে দেখানো যাবে না */
+  forbiddenMutashabihatPhrases?: string[];
+  /** কলিশন হলে শুরুর অংশে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 7) */
+  maxCollisionStartWords?: number;
 }
 
 export interface SmartTrimResult {
@@ -20,6 +26,8 @@ export interface SmartTrimResult {
   closingPhrase: string;
   wasTrimmed: boolean;
   totalWords: number;
+  prefixExtended?: boolean;
+  spoilerGuarded?: boolean;
 }
 
 // কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর, ইন্দোপাক প্রতীক ও বিরামচিহ্ন শনাক্তের রেজেক্স
@@ -56,19 +64,29 @@ export function normalizeArabicWordWhitespace(rawText: string): string {
 
 // শুধু হরকত/তাশদিদ/মদ্দ/ইন্দোপাক মার্ক বাদ দিয়ে মূল অক্ষর বের করার রেজেক্স (শুধু তুলনার জন্য, আসল টেক্সট বদলাবে না)
 const DIACRITICS_REGEX =
-  /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D3-\u08FF\u200C\u200D]/g;
+  /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D3-\u08FF\u200C\u200D\u200A\u2060]/g;
 
 // শব্দের গায়ে লেগে থাকা আয়াত-শেষ চিহ্ন বা বিরামচিহ্ন শুধু তুলনার সময় আলাদা করার জন্য
 const TRAILING_PUNCTUATION_FOR_CHECK_REGEX =
   /[\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]+/g;
 
-// যেসব অব্যয়/সর্বনামের ওপর শুরুর অংশ থামলে বাক্য অসম্পূর্ণ শোনায়
+// যেসব অব্যয়/সর্বনামের ওপর শুরুর অংশ থামলে বাক্য অসম্পূর্ণ শোনায় (Ayat al-Kursi 2:255 'الا' সহ)
 const DANGLING_START_WORDS = new Set([
   'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'عند', 'بين', 'بعد', 'قبل',
-  'إن', 'ان', 'أن', 'إنما', 'لعل', 'ليت', 'لكن', 'كأن',
+  'إن', 'ان', 'أن', 'إنما', 'انما', 'لعل', 'ليت', 'لكن', 'كأن', 'وإن', 'وأن', 'فإن', 'لأن',
   'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'ثم', 'حتى',
-  'الا', 'إلا', 'غير', 'سوى',
-  'يا', 'أيها', 'ياأيها', 'الذي', 'التي', 'الذين', 'اللاتي', 'إذا', 'إذ', 'لو', 'لولا'
+  'الا', 'إلا', 'غير', 'سوى', 'ولا', 'فلا', 'وما', 'فما', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
+  'يا', 'أيها', 'ياأيها', 'الذي', 'التي', 'الذين', 'اللاتي', 'إذا', 'إذ', 'لو', 'لولا',
+  'واذ', 'فإذ', 'فإذا', 'وإذا', 'ومن', 'ومما', 'وفي', 'وعلى',
+]);
+
+// শেষের অংশের শুরুতে যেসব অসম্পূর্ণ অব্যয় থাকা উচিত নয় (থাকলে আগের শব্দ যুক্ত করা হয়)
+const DANGLING_END_WORDS = new Set([
+  'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'عند', 'بين', 'بعد', 'قبل',
+  'إن', 'ان', 'أن', 'الا', 'إلا', 'غير', 'سوى',
+  'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'ثم', 'حتى',
+  'ولا', 'فلا', 'وما', 'فما', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
+  'وإن', 'وأن', 'فإن', 'لأن', 'الذي', 'التي', 'الذين', 'إذا', 'إذ', 'لو', 'لولا',
 ]);
 
 /** তুলনার জন্য শব্দের হরকত সরিয়ে সাধারণ রূপ তৈরি করে */
@@ -77,6 +95,7 @@ function normalizeForCheck(word: string): string {
     .replace(DIACRITICS_REGEX, '')
     .replace(TRAILING_PUNCTUATION_FOR_CHECK_REGEX, '')
     .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
     .trim();
 }
 
@@ -84,6 +103,52 @@ function normalizeForCheck(word: string): string {
 function isActualWord(token: string): boolean {
   if (!token) return false;
   return !NON_WORD_TOKEN_REGEX.test(token);
+}
+
+/**
+ * Extracts a normalized N-word prefix (stripping harakat & waqf strictly for comparison).
+ */
+export function extractNormalizedPrefix(rawText: string, wordCount = 4): string {
+  const cleaned = normalizeArabicWordWhitespace(rawText ?? '');
+  if (!cleaned) return '';
+  const words = cleaned
+    .split(' ')
+    .filter(isActualWord)
+    .map(normalizeForCheck)
+    .filter(Boolean);
+  return words.slice(0, Math.max(1, wordCount)).join(' ');
+}
+
+function normalizeFullPhraseForComparison(rawText: string): string {
+  const cleaned = normalizeArabicWordWhitespace(rawText ?? '');
+  if (!cleaned) return '';
+  return cleaned
+    .split(' ')
+    .filter(isActualWord)
+    .map(normalizeForCheck)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * Detects whether the opening N words match any prefix in existingOpeningPrefixes.
+ */
+export function detectPrefixCollision(
+  openingPhrase: string,
+  existingOpeningPrefixes: string[],
+  compareWords = 4
+): boolean {
+  if (!existingOpeningPrefixes || existingOpeningPrefixes.length === 0) return false;
+  const candidatePrefix = extractNormalizedPrefix(openingPhrase, compareWords);
+  if (!candidatePrefix) return false;
+
+  for (const other of existingOpeningPrefixes) {
+    const otherPrefix = extractNormalizedPrefix(other, compareWords);
+    if (otherPrefix && otherPrefix === candidatePrefix) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -127,6 +192,8 @@ export function dedupeRepeatedArabicPrefix(rawText: string): string {
 /**
  * স্মার্ট অটো-ট্রিম ফাংশন (মেটাডাটা সহ)
  * ইউনিকোড হরকত/তাশদিদ এবং যুক্তাক্ষর অক্ষুণ্ণ রাখে।
+ * - প্রিফিক্স কলিশন হলে +১ বা +২ শব্দ বাড়ায় (সর্বোচ্চ maxCollisionStartWords বা ৭ শব্দ)।
+ * - মুতাশাবিহাত স্পয়লার গার্ড সক্রিয় থাকলে Q2/Q3-এর পার্থক্য বাক্যাংশ প্রিভিউতে দেখায় না।
  */
 export function smartTrimArabicAyahsWithMeta(
   rawText: string,
@@ -139,6 +206,10 @@ export function smartTrimArabicAyahsWithMeta(
     safeEndWords,
     Math.floor(options.maxWordsPerSide ?? 10)
   );
+  const maxCollisionStartWords = Math.min(
+    safeMaxPerSide,
+    Math.max(safeStartWords, Math.floor(options.maxCollisionStartWords ?? 7))
+  );
   const separator = options.separator ?? ' ... ';
 
   const cleaned = dedupeRepeatedArabicPrefix(rawText ?? '');
@@ -149,13 +220,15 @@ export function smartTrimArabicAyahsWithMeta(
       closingPhrase: '',
       wasTrimmed: false,
       totalWords: 0,
+      prefixExtended: false,
+      spoilerGuarded: false,
     };
   }
 
   // স্পেস দিয়ে ভাগ করলে প্রতিটি অক্ষরের সাথে তার হরকত/তাশদিদ ও যুক্তাক্ষর অক্ষুণ্ণ থাকে
   const tokens = cleaned.split(' ');
 
-  // শুধু আসল শব্দগুলোর ইনডেক্স তালিকা
+  // শুধু আসল শব্দগুলোর ইনডেক্স তালিকা (ওয়াকফ চিহ্ন ও আয়াত নম্বর বাদে)
   const wordIndices: number[] = [];
   tokens.forEach((token, idx) => {
     if (isActualWord(token)) {
@@ -170,6 +243,8 @@ export function smartTrimArabicAyahsWithMeta(
       closingPhrase: '',
       wasTrimmed: false,
       totalWords: 0,
+      prefixExtended: false,
+      spoilerGuarded: false,
     };
   }
 
@@ -181,10 +256,12 @@ export function smartTrimArabicAyahsWithMeta(
       closingPhrase: '',
       wasTrimmed: false,
       totalWords: wordIndices.length,
+      prefixExtended: false,
+      spoilerGuarded: false,
     };
   }
 
-  // ১. শুরুর অংশের শেষ সীমা নির্ধারণ (৩–৫ শব্দ, অসম্পূর্ণ অব্যয়ে থামবে না)
+  // ১. শুরুর অংশের শেষ সীমা নির্ধারণ (অসম্পূর্ণ অব্যয় যেমন 'الا' বা 'في'-এ থামবে না)
   let startWordCount = Math.min(safeStartWords, safeMaxPerSide, wordIndices.length);
   while (startWordCount < safeMaxPerSide && startWordCount < wordIndices.length) {
     const lastWordToken = tokens[wordIndices[startWordCount - 1]];
@@ -195,23 +272,83 @@ export function smartTrimArabicAyahsWithMeta(
       break;
     }
   }
-  const startEndTokenIdx = wordIndices[startWordCount - 1];
 
-  // ২. শেষের অংশের শুরুর সীমা নির্ধারণ (৩–৫ শব্দ)
+  // ১ক. প্রিফিক্স / ফাসিলা কলিশন চেক: অন্য আয়াতের শুরুর ৪ শব্দের সাথে মিললে +১/+২ করে বাড়ানো (সর্বোচ্চ ৭ শব্দ)
+  let prefixExtended = false;
+  const existingPrefixes = (options.existingOpeningPrefixes || []).filter(Boolean);
+  if (existingPrefixes.length > 0) {
+    const maxAllowedStart = Math.max(startWordCount, Math.min(maxCollisionStartWords, wordIndices.length));
+    while (startWordCount < maxAllowedStart) {
+      const currentOpening = tokens.slice(0, wordIndices[startWordCount - 1] + 1).join(' ');
+      if (detectPrefixCollision(currentOpening, existingPrefixes, startWordCount)) {
+        startWordCount++;
+        prefixExtended = true;
+        // বর্ধিত শব্দটি যদি অসম্পূর্ণ অব্যয় হয় তবে আরও ১ শব্দ বাড়ানো
+        if (startWordCount < maxAllowedStart) {
+          const addedNorm = normalizeForCheck(tokens[wordIndices[startWordCount - 1]]);
+          if (DANGLING_START_WORDS.has(addedNorm)) {
+            startWordCount++;
+          }
+        }
+      } else {
+        break;
+      }
+    }
+  }
+
+  // ২. শেষের অংশের শুরুর সীমা নির্ধারণ
   let endWordCount = Math.min(safeEndWords, safeMaxPerSide, wordIndices.length);
   let endStartWordPos = Math.max(0, wordIndices.length - endWordCount);
 
-  // শেষের অংশের ঠিক আগের শব্দটি যদি অব্যয় (যেমন فِي বা مِنْ) হয়, তবে সেটিকেও সাথে নেওয়া
+  // শেষের অংশের ঠিক আগের শব্দটি যদি অসম্পূর্ণ অব্যয় (যেমন فِي বা مِنْ) হয়, তবে সেটিকেও সাথে নেওয়া
   while (endWordCount < safeMaxPerSide && endStartWordPos > startWordCount) {
     const prevWordToken = tokens[wordIndices[endStartWordPos - 1]];
-    if (DANGLING_START_WORDS.has(normalizeForCheck(prevWordToken))) {
+    if (DANGLING_END_WORDS.has(normalizeForCheck(prevWordToken))) {
       endWordCount++;
       endStartWordPos--;
     } else {
       break;
     }
   }
-  const endStartTokenIdx = wordIndices[endStartWordPos];
+
+  // ৩. স্পয়লার গার্ড (Q2/Q3-এ মুতাশাবিহাত পার্থক্য বাক্যাংশ যেন ট্রিম প্রিভিউতে প্রকাশ না পায়)
+  let spoilerGuarded = false;
+  const forbiddenNormalized = (options.forbiddenMutashabihatPhrases || [])
+    .map(normalizeFullPhraseForComparison)
+    .filter((p) => p.length >= 4);
+
+  if (forbiddenNormalized.length > 0) {
+    const containsForbidden = (snippet: string): boolean => {
+      const normSnippet = normalizeFullPhraseForComparison(snippet);
+      if (!normSnippet) return false;
+      return forbiddenNormalized.some((phrase) => normSnippet.includes(phrase));
+    };
+
+    // প্রথমে শুরুর অংশ থেকে স্পয়লার থাকলে পিছিয়ে আনা (ন্যূনতম ৩ শব্দ রাখা)
+    while (startWordCount > 3) {
+      const candidateOpen = tokens.slice(0, wordIndices[startWordCount - 1] + 1).join(' ');
+      if (containsForbidden(candidateOpen)) {
+        startWordCount--;
+        spoilerGuarded = true;
+      } else {
+        break;
+      }
+    }
+
+    // এরপর শেষের অংশ থেকে স্পয়লার থাকলে সামনের দিকে ছোট করা (ন্যূনতম ২ শব্দ রাখা)
+    while (endStartWordPos < wordIndices.length - 2) {
+      const candidateClose = tokens.slice(wordIndices[endStartWordPos]).join(' ');
+      if (containsForbidden(candidateClose)) {
+        endStartWordPos++;
+        spoilerGuarded = true;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const startEndTokenIdx = wordIndices[Math.max(0, startWordCount - 1)];
+  const endStartTokenIdx = wordIndices[Math.min(wordIndices.length - 1, endStartWordPos)];
 
   // যদি দুই প্রান্ত মিলে যায় বা ওভারল্যাপ করে, তবে মূল টেক্সটই ফেরত দেবে
   if (startEndTokenIdx >= endStartTokenIdx) {
@@ -221,6 +358,8 @@ export function smartTrimArabicAyahsWithMeta(
       closingPhrase: '',
       wasTrimmed: false,
       totalWords: wordIndices.length,
+      prefixExtended,
+      spoilerGuarded,
     };
   }
 
@@ -233,7 +372,27 @@ export function smartTrimArabicAyahsWithMeta(
     closingPhrase: endSnippet,
     wasTrimmed: true,
     totalWords: wordIndices.length,
+    prefixExtended,
+    spoilerGuarded,
   };
+}
+
+/**
+ * Policy v1.0 Markaz Exam Paper trimmer:
+ * Keeps 3–5 opening & closing words (default 4 + 4), allows prefix collision extension up to 7 words,
+ * and enforces Mutashabihat spoiler guard while preserving full Indo-Pak harakat/tashdid.
+ */
+export function smartTrimForExamPaper(
+  rawText: string,
+  options: Omit<SmartTrimOptions, 'startWords' | 'endWords' | 'maxWordsPerSide'> = {}
+): SmartTrimResult {
+  return smartTrimArabicAyahsWithMeta(rawText, {
+    startWords: 4,
+    endWords: 4,
+    maxWordsPerSide: 7,
+    maxCollisionStartWords: 7,
+    ...options,
+  });
 }
 
 /**
@@ -245,3 +404,4 @@ export function smartTrimArabicAyahs(
 ): string {
   return smartTrimArabicAyahsWithMeta(rawText, options).text;
 }
+

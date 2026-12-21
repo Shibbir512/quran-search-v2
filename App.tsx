@@ -45,6 +45,13 @@ import {
 import type { AppView, CustomQuestion, SavedQuestionPaper } from './types';
 import { toBanglaDigits } from './utils/surahData';
 import { removePaperFromHistory } from './utils/historyService';
+import {
+  decrementUsageStats,
+  extractUsageItemsFromPaper,
+  loadUsageStats,
+  saveUsageStats,
+} from './utils/questionUsageStatsStore';
+import { loadActiveMutashabihatDataset } from './utils/mushafDataStore';
 
 const LEGACY_STORAGE_KEY = 'madrasa_question_papers';
 
@@ -246,9 +253,24 @@ const DashboardApp: React.FC = () => {
   };
 
   const handleDeletePaper = async (id: string) => {
+    const deletedPaper = savedQuestionPapers.find((p) => p.id === id);
     await deleteQuestionPaper(id);
     // Policy v2.2: immediately reclaim deleted paper's Mushaf slot, batch lock, and pair-overlaps
     removePaperFromHistory(id);
+    // Decrement Two-Tier Global Fairness Tracker safely (clamped >= 0) so slots can be reused
+    if (uid && deletedPaper) {
+      try {
+        const [currentStats, mutDb] = await Promise.all([
+          loadUsageStats(uid),
+          loadActiveMutashabihatDataset().catch(() => undefined),
+        ]);
+        const items = extractUsageItemsFromPaper(deletedPaper, mutDb);
+        const updatedStats = decrementUsageStats(currentStats, [items]);
+        await saveUsageStats(uid, updatedStats);
+      } catch {
+        // Non-blocking: deletion succeeded in Firestore
+      }
+    }
     if (activePaperId === id) {
       setActivePaperId(null);
     }

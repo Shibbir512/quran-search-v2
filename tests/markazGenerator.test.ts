@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  smartTrimArabicAyahsWithMeta,
+  smartTrimForExamPaper,
+  extractNormalizedPrefix,
+} from '../utils/arabicTrim';
+import {
+  getVerifiedMushafPagesFile,
+  loadDefaultMutashabihatDataset,
+  loadFullMushafDataset,
+} from '../utils/mushafDataStore';
+import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
+import { generateMarkazBatch } from '../utils/markazFairnessEngine';
+import {
+  decrementUsageStats,
+  emptyUsageStats,
+  incrementUsageStats,
+  verifyMushafDataIntegrity,
+} from '../utils/questionUsageStatsStore';
+import { skipExistingDocIds } from '../utils/questionService';
+import type { MushafDataset, MutashabihatDataset } from '../utils/mushafTypes';
+
+function loadJson<T>(relPath: string): T {
+  const fullPath = path.resolve(process.cwd(), relPath);
+  return JSON.parse(fs.readFileSync(fullPath, 'utf8')) as T;
+}
+
+function getRealVerifiedContext() {
+  const rawMushaf = loadJson<MushafDataset>('data/mushaf_15line_full.json');
+  const rawMut = loadJson<MutashabihatDataset>('data/mutashabihat_db.json');
+
+  const mushaf: MushafDataset = {
+    ...rawMushaf,
+    verified: true,
+    is_sample: false,
+    pages: rawMushaf.pages.map((p) => ({ ...p, verification_status: 'verified' })),
+  };
+  const mut: MutashabihatDataset = {
+    ...rawMut,
+    verified: true,
+    is_sample: false,
+    entries: rawMut.entries.map((e) => ({
+      ...e,
+      verified: true,
+      verification_status: 'verified',
+    })),
+  };
+
+  return {
+    mushaf,
+    mut,
+    ctx: createPolicyEngineContext(mushaf, mut, {
+      verificationPolicy: 'verified_only',
+      targetMinLines: 10,
+      targetMaxLines: 12,
+    }),
+  };
+}
+
+describe('Markaz-First Deterministic Generator & Safety Guards', () => {
+  it('verifies 610-page Mushaf integrity with no duplicates (416/423/461) and valid 2/3 boundary', () => {
+    const verifiedFile = getVerifiedMushafPagesFile();
+    const rawMushaf = loadJson<MushafDataset>('data/mushaf_15line_full.json');
+    const report = verifyMushafDataIntegrity(verifiedFile, rawMushaf);
+
+    expect(report.valid).toBe(true);
+    expect(report.totalVerifiedPages).toBe(610);
+    expect(report.duplicateOnlinePages).toEqual([]);
+    expect(report.duplicatePrintPages).toEqual([]);
+    expect(report.boundaryOk).toBe(true);
+    expect(report.decadeLineCoverage['1-10']).toBeGreaterThan(0);
+    expect(report.decadeLineCoverage['11-20']).toBeGreaterThan(0);
+    expect(report.decadeLineCoverage['21-30']).toBeGreaterThan(0);
+  });
+
+  it('1) generates a 60-set Markaz with 0 intra-markaz duplicates (all_three & 11-20 Para)', () => {
+    const { ctx } = getRealVerifiedContext();
+
+    const runAllThree = generateMarkazBatch(
+      ctx,
+      {
+        markazCode: 'MKZ-101',
+        markazName: 'মারকায আল-ইসলাম',
+        markazZone: 'ঢাকা',
+        paraGroup: 'all_three',
+        setCount: 60,
+        verificationPolicy: 'verified_only',
+      },
+      emptyUsageStats()
+    );
+
+    expect(runAllThree.papers.length).toBe(60);
+    expect(runAllThree.auditScorecard.intraMarkazDuplicates).toBe(0);
+    expect(runAllThree.auditScorecard.redCount).toBe(0);
+
+    // Every question must strictly be 10-12 lines and Q2/Q3 must have distinct Mutashabihat IDs
+    for (const p of runAllThree.papers) {
+      const [q1, q2, q3] = p.selected.questions;
+      expect(q1.line_count).toBeGreaterThanOrEqual(10);
+      expect(q1.line_count).toBeLessThanOrEqual(12);
+      expect(q2.line_count).toBeGreaterThanOrEqual(10);
+      expect(q2.line_count).toBeLessThanOrEqual(12);
+      expect(q3.line_count).toBeGreaterThanOrEqual(10);
+      expect(q3.line_count).toBeLessThanOrEqual(12);
+      expect(q1.difficulty).toBe('easy');
+      expect(q2.mutashabihat.length).toBeGreaterThan(0);
+      expect(q3.mutashabihat.length).toBeGreaterThan(0);
+      expect(q2.mutashabihat[0].id).not.toBe(q3.mutashabihat[0].id);
+    }
+
+    // 11-20 Para mode must NOT hit NO_VALID_COMBINATION on full dataset
+    const runDecade2 = generateMarkazBatch(
+      ctx,
+      {
+        markazCode: 'MKZ-1120',
+        markazName: 'মারকায পারা ১১-২০',
+        markazZone: 'চট্টগ্রাম',
+        paraGroup: '11-20',
+        setCount: 60,
+        verificationPolicy: 'verified_only',
+      },
+      emptyUsageStats()
+    );
+    expect(runDecade2.papers.length).toBe(60);
+    expect(runDecade2.auditScorecard.intraMarkazDuplicates).toBe(0);
+  });
+
+  it('2) two consecutive 60-set Markazs select least-used ranges from questionUsageStats instead of repeating Markaz 1', () => {
+    const { ctx } = getRealVerifiedContext();
+
+    const markaz1 = generateMarkazBatch(
+      ctx,
+      {
+        markazCode: 'MKZ-A',
+        markazName: 'মারকায ক',
+        markazZone: 'ঢাকা',
+        paraGroup: 'all_three',
+        setCount: 60,
+        verificationPolicy: 'verified_only',
+      },
+      emptyUsageStats()
+    );
+
+    const markaz1Ranges = new Set(markaz1.papers.flatMap((p) => p.usageRef.rangeKeys));
+    // Simulate explicit approval & save committing usage stats
+    const statsAfterMarkaz1 = markaz1.nextUsageStatsPreview;
+    expect(statsAfterMarkaz1.lastMarkazId).toBe('MKZ-A');
+
+    const markaz2 = generateMarkazBatch(
+      ctx,
+      {
+        markazCode: 'MKZ-B',
+        markazName: 'মারকায খ',
+        markazZone: 'সিলেট',
+        paraGroup: 'all_three',
+        setCount: 60,
+        previousMarkazId: statsAfterMarkaz1.lastMarkazId,
+        verificationPolicy: 'verified_only',
+      },
+      statsAfterMarkaz1
+    );
+
+    expect(markaz2.papers.length).toBe(60);
+    expect(markaz2.auditScorecard.intraMarkazDuplicates).toBe(0);
+
+    const markaz2Ranges = markaz2.papers.flatMap((p) => p.usageRef.rangeKeys);
+    const overlapWithMarkaz1 = markaz2Ranges.filter((r) => markaz1Ranges.has(r));
+
+    // Most (or all) ranges selected for Markaz 2 must be fresh least-used ranges, not repeating Markaz 1
+    expect(overlapWithMarkaz1.length).toBeLessThan(markaz2Ranges.length * 0.2);
+  });
+
+  it('3) deleting a saved set decrements questionUsageStats safely (clamped >= 0)', () => {
+    const base = emptyUsageStats();
+    const afterSave = incrementUsageStats(
+      base,
+      'MKZ-01',
+      [
+        { rangeKeys: ['2:180-184', '2:185-188'], mutashabihatIds: ['mut_1'] },
+        { rangeKeys: ['2:180-184'], mutashabihatIds: ['mut_1', 'mut_2'] },
+      ],
+      '2026-12-21T00:00:00.000Z'
+    );
+
+    expect(afterSave.ranges['2:180-184'].totalCount).toBe(2);
+    expect(afterSave.mutashabihat['mut_1'].totalCount).toBe(2);
+
+    const afterOneDelete = decrementUsageStats(afterSave, [
+      { rangeKeys: ['2:180-184'], mutashabihatIds: ['mut_1'] },
+    ]);
+    expect(afterOneDelete.ranges['2:180-184'].totalCount).toBe(1);
+    expect(afterOneDelete.mutashabihat['mut_1'].totalCount).toBe(1);
+
+    // Over-decrement must clamp cleanly at 0 (never negative)
+    const afterOverDelete = decrementUsageStats(afterOneDelete, [
+      { rangeKeys: ['2:180-184'], mutashabihatIds: ['mut_1'] },
+      { rangeKeys: ['2:180-184'], mutashabihatIds: ['mut_1'] },
+    ]);
+    expect(afterOverDelete.ranges['2:180-184'].totalCount).toBe(0);
+    expect(afterOverDelete.mutashabihat['mut_1'].totalCount).toBe(0);
+  });
+
+  it('4) arabicTrim handles "الا" (2:255), waqf marks, prefix collisions, spoiler guard, and preserves harakat', () => {
+    // Ayat al-Kursi (2:255): must NOT stop opening phrase on إِلَّا
+    const ayatAlKursi =
+      'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ مَن ذَا الَّذِي يَشْفَعُ عِندَهُ إِلَّا بِإِذْنِهِ ۚ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ ۖ وَلَا يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلَّا بِمَا شَاءَ ۚ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهُوَ الْعَلِيُّ الْعَظِيمُ';
+    const kursiRes = smartTrimForExamPaper(ayatAlKursi);
+
+    expect(kursiRes.wasTrimmed).toBe(true);
+    expect(kursiRes.openingPhrase.endsWith('إِلَّا')).toBe(false);
+    expect(kursiRes.openingPhrase).toContain('هُوَ');
+    // Harakat/tashdid preserved intact
+    expect(kursiRes.openingPhrase).toContain('اللَّهُ');
+    expect(kursiRes.closingPhrase).toContain('الْعَظِيمُ');
+
+    // Waqf marks must not inflate opening word count
+    const waqfText =
+      'وَإِذْ ۞ قُلْنَا ۚ لِلْمَلَائِكَةِ ۖ اسْجُدُوا لِآدَمَ فَسَجَدُوا إِلَّا إِبْلِيسَ أَبَىٰ وَاسْتَكْبَرَ وَكَانَ مِنَ الْكَافِرِينَ ۝';
+    const waqfRes = smartTrimArabicAyahsWithMeta(waqfText, {
+      startWords: 4,
+      endWords: 4,
+      maxWordsPerSide: 7,
+    });
+    expect(waqfRes.wasTrimmed).toBe(true);
+    expect(waqfRes.openingPhrase).toContain('اسْجُدُوا');
+
+    // Prefix Collision Check: extends opening words up to max 7 words
+    const ayahA =
+      'وَمِنَ النَّاسِ مَن يَقُولُ آمَنَّا بِاللَّهِ وَبِالْيَوْمِ الْآخِرِ وَمَا هُم بِمُؤْمِنِينَ يُخَادِعُونَ اللَّهَ وَالَّذِينَ آمَنُوا وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ';
+    const existingPrefix = extractNormalizedPrefix(
+      'وَمِنَ النَّاسِ مَن يَقُولُ آمَنَّا بِاللَّهِ ثُمَّ إِذَا أُوذِيَ فِي اللَّهِ',
+      6
+    );
+    const collisionRes = smartTrimForExamPaper(ayahA, {
+      existingOpeningPrefixes: [existingPrefix],
+      maxCollisionStartWords: 7,
+    });
+    expect(collisionRes.prefixExtended).toBe(true);
+    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeGreaterThan(4);
+    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeLessThanOrEqual(7);
+
+    // Mutashabihat Spoiler Guard: forbids exact difference phrase inside trimmed snippet
+    const spoilerRes = smartTrimForExamPaper(ayahA, {
+      forbiddenMutashabihatPhrases: ['وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ'],
+    });
+    expect(spoilerRes.spoilerGuarded).toBe(true);
+    expect(spoilerRes.closingPhrase).not.toContain('وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ');
+  });
+
+  it('5) crash-safe resume skips already-existing deterministic docIds without PERMISSION_DENIED', async () => {
+    const items = [
+      { docId: 'mkz_A_0001_M01', payload: 1 },
+      { docId: 'mkz_A_0002_M01', payload: 2 },
+      { docId: 'mkz_A_0003_M01', payload: 3 },
+      { docId: 'mkz_A_0004_M01', payload: 4 },
+    ];
+    const existingInFirestore = new Set(['mkz_A_0001_M01', 'mkz_A_0002_M01']);
+
+    const res = await skipExistingDocIds(items, async (docId) => {
+      if (docId === 'mkz_A_0003_M01') {
+        // Simulate rules throwing permission error on non-existent get()
+        throw new Error('PERMISSION_DENIED on non-existent doc');
+      }
+      return existingInFirestore.has(docId);
+    });
+
+    expect(res.alreadyThere).toEqual(['mkz_A_0001_M01', 'mkz_A_0002_M01']);
+    expect(res.missing.map((m) => m.docId)).toEqual(['mkz_A_0003_M01', 'mkz_A_0004_M01']);
+  });
+});
+
+// Keep references used without warning
+void loadDefaultMutashabihatDataset;
+void loadFullMushafDataset;

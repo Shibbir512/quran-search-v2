@@ -102,6 +102,7 @@ import type {
   SavedQuestionPaper,
   VerificationPolicy,
 } from '../types';
+import { MarkazGeneratorPanel } from './MarkazGeneratorPanel';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
 
 interface BulkGeneratorProps {
@@ -248,6 +249,9 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   onBatchSaved,
   onOpenQuestionBank,
 }) => {
+  // Generator mode: Markaz-first deterministic generator is default; advanced Pre-Flight v2.0 stays accessible
+  const [generatorMode, setGeneratorMode] = useState<'markaz' | 'advanced'>('markaz');
+
   // Active datasets
   const [mushafDataset, setMushafDataset] = useState<MushafDataset>(() =>
     getActiveMushafDataset()
@@ -1207,13 +1211,13 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-full mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Policy v2.0 · Pre-Flight Locked · ১৫-লাইন ইন্দোপাক</span>
+            <span>Policy v1.0 · ১০০% রুল-ভিত্তিক (Zero AI) · ১৫-লাইন ইন্দোপাক</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            বাল্ক প্রশ্নপত্র জেনারেটর (সর্বোচ্চ ৩,০০০টি)
+            মারকাযভিত্তিক প্রশ্নপত্র জেনারেটর
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            দশক নিয়ম, মাঝখানে মুতাশাবিহাত, ১০–১২ লাইন ও পজিশন ডাইভার্সিটি মেনে স্বয়ংক্রিয়ভাবে প্রশ্নপত্র তৈরি ও যাচাই করুন।
+            প্রতি মারকাযে ৫০–৬০টি (সর্বোচ্চ ১০০টি) ইউনিক প্রশ্নপত্র, Two-Tier Anti-Repetition ও স্বয়ংক্রিয় রুল-ভিত্তিক অডিট।
           </p>
         </div>
 
@@ -1224,6 +1228,32 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         >
           <Database className="w-4 h-4 text-teal-700" />
           <span>ডেটাসেট ও JSON ইমপোর্ট</span>
+        </button>
+      </div>
+
+      {/* Mode Switcher */}
+      <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-semibold">
+        <button
+          type="button"
+          onClick={() => setGeneratorMode('markaz')}
+          className={`px-3.5 py-2 rounded-lg transition-colors ${
+            generatorMode === 'markaz'
+              ? 'bg-white text-teal-800 shadow-sm border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          মারকাযভিত্তিক জেনারেটর (ডিফল্ট)
+        </button>
+        <button
+          type="button"
+          onClick={() => setGeneratorMode('advanced')}
+          className={`px-3.5 py-2 rounded-lg transition-colors ${
+            generatorMode === 'advanced'
+              ? 'bg-white text-teal-800 shadow-sm border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          অ্যাডভান্সড প্রি-ফ্লাইট মোড
         </button>
       </div>
 
@@ -1385,6 +1415,20 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         </section>
       )}
 
+      {generatorMode === 'markaz' ? (
+        <MarkazGeneratorPanel
+          ownerId={ownerId}
+          activePapers={activePapers || []}
+          customQuestions={customQuestions}
+          mushafDataset={mushafDataset}
+          mutashabihatDataset={mutashabihatDataset}
+          allowSampleLines={allowSampleLines}
+          examTitle={examTitle}
+          onExamTitleChange={setExamTitle}
+          onBatchSaved={onBatchSaved}
+        />
+      ) : (
+        <>
       {/* Mandatory Pre-Flight Gate (mounted at top before Generate Questions button) */}
       <PreFlightGate
         counts={counts}
@@ -2225,6 +2269,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             )}
           </div>
         </section>
+      )}
+        </>
       )}
 
       {/* Single Paper Inline Edit Modal with Live 15-Line Mushaf Page Preview */}

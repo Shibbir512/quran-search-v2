@@ -247,8 +247,37 @@ export function makeDeterministicPaperId(batchId: string, index: number, centerC
 }
 
 /**
+ * Pure crash-safe resume filter: checks each deterministic docId and separates
+ * already-existing Firestore docs from missing ones so re-running an interrupted
+ * batch never hits PERMISSION_DENIED or creates duplicates.
+ */
+export async function skipExistingDocIds<T extends { docId: string }>(
+  itemsToCheck: T[],
+  existsFn: (docId: string) => Promise<boolean>
+): Promise<{ alreadyThere: string[]; missing: T[] }> {
+  const checks = await Promise.all(
+    itemsToCheck.map(async (item) => {
+      try {
+        const exists = await existsFn(item.docId);
+        return { item, exists };
+      } catch {
+        // Non-existent docs may trigger permission denial when firestore.rules evaluates ownerId on get
+        return { item, exists: false };
+      }
+    })
+  );
+  const alreadyThere: string[] = [];
+  const missing: T[] = [];
+  checks.forEach(({ item, exists }) => {
+    if (exists) alreadyThere.push(item.docId);
+    else missing.push(item);
+  });
+  return { alreadyThere, missing };
+}
+
+/**
  * Saves up to 3,000+ question papers in safe Firestore writeBatch chunks (50-100 docs per chunk),
- * skipping already-committed IDs for safe checkpoint/resume without duplicates.
+ * skipping already-committed or already-existing deterministic docIds for crash-safe resume.
  */
 export async function saveQuestionPapersBatchChunked(
   ownerId: string,
@@ -257,6 +286,7 @@ export async function saveQuestionPapersBatchChunked(
     chunkSize?: number;
     alreadyCommittedDocIds?: Set<string>;
     maxRetries?: number;
+    alwaysCheckExisting?: boolean;
     shouldStop?: () => boolean;
     onChunkCommitted?: (
       chunkDocIds: string[],
@@ -284,7 +314,7 @@ export async function saveQuestionPapersBatchChunked(
 
   options.onProgress?.({ ...progress });
 
-  const isResuming = (options.alreadyCommittedDocIds?.size || 0) > 0;
+  const checkExisting = options.alwaysCheckExisting ?? true;
 
   for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
     if (options.shouldStop?.()) {
@@ -295,31 +325,16 @@ export async function saveQuestionPapersBatchChunked(
     const rawSlice = pendingItems.slice(start, start + chunkSize);
     progress.currentChunk = chunkIdx + 1;
 
-    // On resume (or after permission-denied), skip docs that already exist in Firestore
+    // Crash-safe check: skip deterministic docIds that already exist in Firestore
     // to safely recover from a crash between batch.commit() and checkpoint persistence.
-    const filterNonExistingSlice = async (itemsToCheck: BulkSaveItem[]) => {
-      const checks = await Promise.all(
-        itemsToCheck.map(async (item) => {
-          try {
-            const snap = await getDoc(doc(db, QUESTION_PAPERS_COLLECTION, item.docId));
-            return { item, exists: snap.exists() };
-          } catch {
-            // If doc does not exist, firestore.rules allow get evaluates ownerId and may deny; treat as non-existent
-            return { item, exists: false };
-          }
-        })
-      );
-      const alreadyThere: string[] = [];
-      const missing: BulkSaveItem[] = [];
-      checks.forEach(({ item, exists }) => {
-        if (exists) alreadyThere.push(item.docId);
-        else missing.push(item);
+    const filterNonExistingSlice = (itemsToCheck: BulkSaveItem[]) =>
+      skipExistingDocIds(itemsToCheck, async (docId) => {
+        const snap = await getDoc(doc(db, QUESTION_PAPERS_COLLECTION, docId));
+        return snap.exists();
       });
-      return { alreadyThere, missing };
-    };
 
     let slice = rawSlice;
-    if (isResuming) {
+    if (checkExisting) {
       const { alreadyThere, missing } = await filterNonExistingSlice(rawSlice);
       if (alreadyThere.length > 0) {
         alreadyThere.forEach((id) => committedSet.add(id));

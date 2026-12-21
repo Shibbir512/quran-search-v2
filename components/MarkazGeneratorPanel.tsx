@@ -1,0 +1,1161 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  FileDown,
+  Loader2,
+  PauseCircle,
+  Pencil,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { markazData, type Madrasa } from '../utils/madrasaData';
+import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
+import { getSurahByNumber, toBanglaDigits } from '../utils/surahData';
+import { smartTrimForExamPaper } from '../utils/arabicTrim';
+import { getCachedAyahRangeText, prefetchSurahs } from '../utils/quranApiService';
+import { getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
+import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
+import {
+  generateMarkazBatch,
+  type AuditStatus,
+  type MarkazAuditScorecard,
+  type MarkazGeneratedPaper,
+} from '../utils/markazFairnessEngine';
+import {
+  emptyUsageStats,
+  loadUsageStats,
+  reconcileUsageStatsWithActivePapers,
+  saveUsageStats,
+  verifyMushafDataIntegrity,
+  type QuestionUsageStats,
+} from '../utils/questionUsageStatsStore';
+import {
+  makeDeterministicPaperId,
+  saveQuestionPapersBatchChunked,
+  type BulkSaveProgress,
+  type PaperInput,
+} from '../utils/questionService';
+import {
+  exportPdfChunksSequentially,
+  type BatchPdfProgress,
+} from '../utils/batchPdfService';
+import { validatePapersBeforePrint } from '../utils/printValidation';
+import {
+  loadBulkCheckpoint,
+  saveBulkCheckpoint,
+  clearBulkCheckpoint,
+  type BulkDraftItem,
+} from '../utils/bulkCheckpointStore';
+import type {
+  CustomQuestion,
+  DecadeMode,
+  MushafDataset,
+  MutashabihatDataset,
+  QuranQuestion,
+  SavedQuestionPaper,
+  VerificationPolicy,
+} from '../types';
+
+interface MarkazGeneratorPanelProps {
+  ownerId: string;
+  activePapers: SavedQuestionPaper[];
+  customQuestions: CustomQuestion[];
+  mushafDataset: MushafDataset;
+  mutashabihatDataset: MutashabihatDataset;
+  allowSampleLines: boolean;
+  examTitle: string;
+  onExamTitleChange: (title: string) => void;
+  onBatchSaved: (savedCount: number) => void;
+  onEditDraftItem?: (index: number, item: BulkDraftItem) => void;
+}
+
+interface MarkazDraftRow {
+  index: number;
+  docId: string;
+  paper: PaperInput;
+  generated: MarkazGeneratedPaper;
+}
+
+const PARA_GROUP_OPTIONS: Array<{ value: DecadeMode; label: string; marhala: string; paraLabel: string }> = [
+  { value: '1-10', label: 'পারা ১–১০ (১ম দশক)', marhala: 'দশ পারা', paraLabel: '১-১০' },
+  { value: '11-20', label: 'পারা ১১–২০ (২য় দশক)', marhala: 'দশ পারা', paraLabel: '১১-২০' },
+  { value: '21-30', label: 'পারা ২১–৩০ (৩য় দশক)', marhala: 'দশ পারা', paraLabel: '২১-৩০' },
+  { value: 'all_three', label: 'তিন দশক একত্রে (পারা ১–৩০)', marhala: 'ত্রিশ পারা', paraLabel: '১-৩০' },
+];
+
+const AUDIT_BADGE: Record<AuditStatus, { label: string; cls: string }> = {
+  green: { label: 'সবুজ', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  yellow: { label: 'হলুদ', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  red: { label: 'লাল', cls: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+const REGION_BN: Record<string, string> = {
+  start: 'শুরু (১–৫)',
+  middle: 'মাঝ (৬–১০)',
+  end: 'শেষ (১১–১৫)',
+};
+
+const DIFF_BN: Record<string, string> = {
+  easy: 'সহজ',
+  medium: 'মধ্যম',
+  hard: 'কঠিন',
+};
+
+function sanitizePdfToken(text: string): string {
+  const ascii = text
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9_\-]/g, '');
+  if (ascii.length >= 1) return ascii.slice(0, 40);
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  return `M_${hash.toString(36)}`;
+}
+
+export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
+  ownerId,
+  activePapers,
+  customQuestions,
+  mushafDataset,
+  mutashabihatDataset,
+  allowSampleLines,
+  examTitle,
+  onExamTitleChange,
+  onBatchSaved,
+}) => {
+  const flatMadrasas = useMemo(
+    () =>
+      markazData.flatMap((zone) =>
+        zone.madrasas.map((m: Madrasa) => ({
+          code: m.code,
+          name: m.name,
+          zone: zone.name,
+        }))
+      ),
+    []
+  );
+
+  const [selectedZone, setSelectedZone] = useState<string>(markazData[0]?.name || '');
+  const [markazCode, setMarkazCode] = useState<string>(flatMadrasas[0]?.code || 'M01');
+  const [markazName, setMarkazName] = useState<string>(flatMadrasas[0]?.name || 'প্রধান মারকায');
+  const [setCount, setSetCount] = useState<number>(60);
+  const [paraGroup, setParaGroup] = useState<DecadeMode>('1-10');
+
+  // Persistent Two-Tier Fairness Tracker state
+  const [usageStats, setUsageStats] = useState<QuestionUsageStats>(() => emptyUsageStats());
+  const [pendingNextStats, setPendingNextStats] = useState<QuestionUsageStats | null>(null);
+
+  // Generation & Audit state
+  const [batchId, setBatchId] = useState<string>('');
+  const [rows, setRows] = useState<MarkazDraftRow[]>([]);
+  const [scorecard, setScorecard] = useState<MarkazAuditScorecard | null>(null);
+  const [auditFilter, setAuditFilter] = useState<'all' | AuditStatus>('all');
+  const [generating, setGenerating] = useState(false);
+  const [progressText, setProgressText] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [warningMsg, setWarningMsg] = useState<string | null>(null);
+
+  // Preview Gate Approval & Save state
+  const [approved, setApproved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState<BulkSaveProgress | null>(null);
+  const [committedIds, setCommittedIds] = useState<Set<string>>(new Set());
+  const stopSaveRef = useRef(false);
+
+  // 1-click PDF export state
+  const [pdfProgress, setPdfProgress] = useState<BatchPdfProgress | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  // Lightweight inline Arabic text editor modal for Markaz rows
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editQuestions, setEditQuestions] = useState<QuranQuestion[]>([]);
+
+  // Data Integrity Guard
+  const integrityReport = useMemo(
+    () => verifyMushafDataIntegrity(getVerifiedMushafPagesFile(), mushafDataset),
+    [mushafDataset]
+  );
+
+  // Load & reconcile global usage stats from IndexedDB + Firestore activePapers
+  useEffect(() => {
+    let mounted = true;
+    loadUsageStats(ownerId)
+      .then((stored) => {
+        if (!mounted) return;
+        const reconciled = reconcileUsageStatsWithActivePapers(
+          stored,
+          activePapers,
+          mutashabihatDataset
+        );
+        setUsageStats(reconciled);
+      })
+      .catch(() => {
+        // Fallback to activePapers only
+        if (!mounted) return;
+        setUsageStats(
+          reconcileUsageStatsWithActivePapers(
+            emptyUsageStats(),
+            activePapers,
+            mutashabihatDataset
+          )
+        );
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [ownerId, activePapers, mutashabihatDataset]);
+
+  // Available madrasas inside selected zone
+  const zoneMadrasas = useMemo(() => {
+    const z = markazData.find((m) => m.name === selectedZone);
+    return z ? z.madrasas : [];
+  }, [selectedZone]);
+
+  // Live counter of already-saved sets for the selected Markaz
+  const savedCountForMarkaz = useMemo(() => {
+    const codeNorm = markazCode.trim().toLowerCase();
+    const nameNorm = markazName.trim().toLowerCase();
+    return activePapers.filter((p) => {
+      const pCode = (p.madrasa || '').trim().toLowerCase();
+      const pName = (p.madrasaName || '').trim().toLowerCase();
+      return (codeNorm && pCode === codeNorm) || (nameNorm && pName === nameNorm);
+    }).length;
+  }, [activePapers, markazCode, markazName]);
+
+  const savedPapersForMarkaz = useMemo(() => {
+    const codeNorm = markazCode.trim().toLowerCase();
+    const nameNorm = markazName.trim().toLowerCase();
+    return activePapers.filter((p) => {
+      const pCode = (p.madrasa || '').trim().toLowerCase();
+      const pName = (p.madrasaName || '').trim().toLowerCase();
+      return (codeNorm && pCode === codeNorm) || (nameNorm && pName === nameNorm);
+    });
+  }, [activePapers, markazCode, markazName]);
+
+  const handleZoneChange = (zoneName: string) => {
+    setSelectedZone(zoneName);
+    const z = markazData.find((m) => m.name === zoneName);
+    if (z && z.madrasas.length > 0) {
+      setMarkazCode(z.madrasas[0].code);
+      setMarkazName(z.madrasas[0].name);
+    }
+  };
+
+  const handleSelectMadrasa = (code: string) => {
+    setMarkazCode(code);
+    const found = flatMadrasas.find((m) => m.code === code);
+    if (found) {
+      setMarkazName(found.name);
+      setSelectedZone(found.zone);
+    }
+  };
+
+  const pickBankForSet = (idx: number) => {
+    const customTaj = customQuestions
+      .filter((q) => q.category === 'tajweed')
+      .map((q) => ({ id: q.id, text: q.text }));
+    const customDua = customQuestions
+      .filter((q) => q.category === 'dua')
+      .map((q) => ({ id: q.id, type: 'দোয়া' as const, text: q.text }));
+    const customMas = customQuestions
+      .filter((q) => q.category === 'masala')
+      .map((q) => ({ id: q.id, type: 'মাসআলা' as const, text: q.text }));
+
+    const tajPool = [
+      ...tajweedQuestions.map((q) => ({ id: q.id, text: q.text })),
+      ...customTaj,
+    ];
+    const dmPool = [
+      ...duaMasalaQuestions.map((q) => ({ id: q.id, type: q.type, text: q.text })),
+      ...customDua,
+      ...customMas,
+    ];
+
+    const tajChosen =
+      tajPool.length > 0
+        ? [tajPool[(idx * 2) % tajPool.length], tajPool[(idx * 2 + 1) % tajPool.length]].filter(
+            (v, i, arr) => arr.findIndex((x) => x.id === v.id) === i
+          )
+        : [];
+    const dmChosen =
+      dmPool.length > 0
+        ? [dmPool[(idx * 2) % dmPool.length], dmPool[(idx * 2 + 1) % dmPool.length]].filter(
+            (v, i, arr) => arr.findIndex((x) => x.id === v.id) === i
+          )
+        : [];
+
+    return {
+      tajweedQuestionIds: tajChosen.map((t) => t.id),
+      tajweedSnapshot: tajChosen,
+      duaMasalaQuestionIds: dmChosen.map((d) => d.id),
+      duaMasalaSnapshot: dmChosen,
+    };
+  };
+
+  const handleGenerateMarkaz = async () => {
+    setErrorMsg(null);
+    setWarningMsg(null);
+    setApproved(false);
+    setSaveProgress(null);
+    setCommittedIds(new Set());
+    setPdfProgress(null);
+    setAuditFilter('all');
+
+    if (!markazCode.trim() && !markazName.trim()) {
+      setErrorMsg('অনুগ্রহ করে মারকায কোড বা নাম নির্বাচন করুন।');
+      return;
+    }
+
+    const clampedCount = Math.min(100, Math.max(1, Math.floor(setCount)));
+    setSetCount(clampedCount);
+
+    if (!integrityReport.valid) {
+      setErrorMsg(`ডেটা ইন্টিগ্রিটি ত্রুটি: ${integrityReport.errors.join(' ')}`);
+      return;
+    }
+
+    const verificationPolicy: VerificationPolicy = allowSampleLines
+      ? 'allow_sample'
+      : 'verified_only';
+    const paraMeta = PARA_GROUP_OPTIONS.find((o) => o.value === paraGroup) || PARA_GROUP_OPTIONS[0];
+    const newBatchId = `mkz_${sanitizePdfToken(markazCode || markazName)}_${Date.now().toString(36)}`;
+
+    setGenerating(true);
+    try {
+      setProgressText('১৫-লাইন মুসহাফ ও মুতাশাবিহাত ক্যান্ডিডেট বিশ্লেষণ হচ্ছে...');
+      await new Promise((r) => setTimeout(r, 0));
+
+      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+        verificationPolicy,
+        targetMinLines: 10,
+        targetMaxLines: 12,
+      });
+
+      setProgressText(
+        `${markazName} এর জন্য ${toBanglaDigits(clampedCount)} টি ইউনিক প্রশ্নপত্র তৈরি ও অডিট হচ্ছে...`
+      );
+      await new Promise((r) => setTimeout(r, 0));
+
+      const result = generateMarkazBatch(
+        ctx,
+        {
+          markazCode: markazCode.trim(),
+          markazName: markazName.trim(),
+          markazZone: selectedZone.trim() || markazName.trim(),
+          paraGroup,
+          setCount: clampedCount,
+          previousMarkazId: usageStats.lastMarkazId,
+          marhala: paraMeta.marhala,
+          paraGroupLabel: paraMeta.paraLabel,
+          verificationPolicy,
+          batchId: newBatchId,
+        },
+        usageStats
+      );
+
+      // Fetch unique surahs with retry pass
+      const uniqueSurahs = Array.from(
+        new Set(result.papers.flatMap((p) => p.selected.questions.map((q) => q.surah_number)))
+      );
+      setProgressText(`আরবি আয়াত টেক্সট লোড হচ্ছে (${toBanglaDigits(uniqueSurahs.length)} টি সূরা)...`);
+      const fetchRes = await prefetchSurahs(uniqueSurahs, 3, (done, total) => {
+        setProgressText(`আরবি আয়াত লোড হচ্ছে (${toBanglaDigits(done)}/${toBanglaDigits(total)} সূরা)...`);
+      });
+
+      let failedSurahs = fetchRes.failedSurahs;
+      if (failedSurahs.length > 0) {
+        setProgressText(`বাদ পড়া ${toBanglaDigits(failedSurahs.length)} টি সূরা রিট্রাই হচ্ছে...`);
+        const retryRes = await prefetchSurahs(failedSurahs, 2);
+        failedSurahs = retryRes.failedSurahs;
+      }
+
+      if (failedSurahs.length > 0) {
+        setWarningMsg(
+          `${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড হয়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। সেভ বা PDF করার আগে ঠিক করুন।`
+        );
+      }
+
+      // Collect opening prefixes across the batch for deterministic Prefix/Fasila Collision Check
+      setProgressText('স্মার্ট অটো-ট্রিম, প্রিফিক্স কলিশন ও স্পয়লার গার্ড প্রয়োগ হচ্ছে...');
+      const seenOpeningPrefixes: string[] = [];
+      const builtRows: MarkazDraftRow[] = [];
+
+      result.papers.forEach((genPaper, idx) => {
+        const quranQuestions: QuranQuestion[] = genPaper.selected.questions.map((q, qIdx) => {
+          const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
+          const forbiddenPhrases =
+            qIdx === 0
+              ? []
+              : q.mutashabihat.flatMap((m) =>
+                  (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+                );
+
+          const trimmed = rawArabic
+            ? smartTrimForExamPaper(rawArabic, {
+                existingOpeningPrefixes: seenOpeningPrefixes,
+                forbiddenMutashabihatPhrases: forbiddenPhrases,
+                maxCollisionStartWords: 7,
+              })
+            : null;
+
+          if (trimmed?.openingPhrase) {
+            seenOpeningPrefixes.push(trimmed.openingPhrase);
+          }
+
+          return {
+            id: qIdx + 1,
+            surah: String(q.surah_number),
+            ayat: q.ayat_range_label,
+            page: String(q.print_page ?? q.online_page),
+            text:
+              trimmed?.text ||
+              `[সূরা ${toBanglaDigits(q.surah_number)}, আয়াত ${toBanglaDigits(q.ayat_range_label)} — আরবি টেক্সট লোড হয়নি]`,
+          };
+        });
+
+        const bank = pickBankForSet(idx);
+        const paper: PaperInput = {
+          marhala: paraMeta.marhala,
+          paraGroup: paraMeta.paraLabel,
+          markaz: selectedZone.trim() || markazName.trim(),
+          madrasa: markazCode.trim() || markazName.trim(),
+          madrasaName: markazName.trim() || markazCode.trim(),
+          examTitle: examTitle.trim(),
+          quranQuestions,
+          ...bank,
+        };
+
+        const docId = makeDeterministicPaperId(
+          newBatchId,
+          idx,
+          markazCode.trim() || markazName.trim()
+        );
+        builtRows.push({ index: idx, docId, paper, generated: genPaper });
+      });
+
+      setBatchId(newBatchId);
+      setRows(builtRows);
+      setScorecard(result.auditScorecard);
+      setPendingNextStats(result.nextUsageStatsPreview);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'মারকায প্রশ্নপত্র তৈরিতে ত্রুটি ঘটেছে।');
+    } finally {
+      setGenerating(false);
+      setProgressText('');
+    }
+  };
+
+  const handleSaveMarkazBatch = async () => {
+    if (rows.length === 0 || !approved) return;
+
+    const validation = validatePapersBeforePrint(rows.map((r) => r.paper));
+    if (!validation.valid) {
+      setErrorMsg(validation.summaryBn);
+      return;
+    }
+
+    stopSaveRef.current = false;
+    setSaving(true);
+    setErrorMsg(null);
+
+    try {
+      const saveItems = rows.map((r) => ({ docId: r.docId, paper: r.paper }));
+      const finalProgress = await saveQuestionPapersBatchChunked(ownerId, saveItems, {
+        chunkSize: 50,
+        alreadyCommittedDocIds: committedIds,
+        alwaysCheckExisting: true,
+        shouldStop: () => stopSaveRef.current,
+        onProgress: (p) => {
+          setSaveProgress(p);
+          setCommittedIds(new Set(p.committedDocIds));
+        },
+        onChunkCommitted: async (_chunkIds, p) => {
+          // Save lightweight crash-safe checkpoint reusing existing store
+          const checkpointItems: BulkDraftItem[] = rows.map((r) => ({
+            index: r.index,
+            docId: r.docId,
+            paper: r.paper,
+            meta: {
+              decadeMode: paraGroup,
+              examCenterCode: r.paper.madrasa,
+              examCenterName: r.paper.madrasaName,
+              markaz: r.paper.markaz,
+              marhala: r.paper.marhala,
+              paraGroup: r.paper.paraGroup,
+              q1Summary: `${r.generated.selected.questions[0].surah_number}:${r.generated.selected.questions[0].ayat_range_label}`,
+              q2Summary: `${r.generated.selected.questions[1].surah_number}:${r.generated.selected.questions[1].ayat_range_label}`,
+              q3Summary: `${r.generated.selected.questions[2].surah_number}:${r.generated.selected.questions[2].ayat_range_label}`,
+              q1Lines: r.generated.selected.questions[0].line_count,
+              q2Lines: r.generated.selected.questions[1].line_count,
+              q3Lines: r.generated.selected.questions[2].line_count,
+              difficultyProfile: r.generated.selected.difficulty_profile.join(' → '),
+              mutashabihatCount: r.generated.audit.chosenMutashabihatIds.length,
+              verificationStatus: r.generated.selected.questions[0].verification_status,
+              seedUsed: r.generated.seedUsed,
+              historyRecords: r.generated.selected.history_records,
+            },
+          }));
+          await saveBulkCheckpoint({
+            batchId,
+            ownerId,
+            createdAtIso: new Date().toISOString(),
+            updatedAtIso: new Date().toISOString(),
+            approved: true,
+            decadeMode: paraGroup,
+            examTitle: examTitle.trim(),
+            items: checkpointItems,
+            committedDocIds: p.committedDocIds,
+            failedChunks: p.errors,
+          });
+        },
+      });
+
+      setSaveProgress(finalProgress);
+      setCommittedIds(new Set(finalProgress.committedDocIds));
+
+      if (finalProgress.committedCount === rows.length && finalProgress.errors.length === 0) {
+        // Increment & persist questionUsageStats ONLY upon explicit approval & successful save
+        if (pendingNextStats) {
+          await saveUsageStats(ownerId, pendingNextStats);
+          setUsageStats(pendingNextStats);
+        }
+        await clearBulkCheckpoint();
+        onBatchSaved(finalProgress.committedCount);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'মারকায ব্যাচ সংরক্ষণে ত্রুটি হয়েছে।');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportMarkazPdf = async () => {
+    // Export current approved draft rows if present, otherwise export already-saved sets for this Markaz
+    const targetPapers =
+      rows.length > 0 && approved ? rows.map((r) => r.paper) : savedPapersForMarkaz;
+
+    if (targetPapers.length === 0) {
+      setErrorMsg('PDF ডাউনলোডের জন্য কোনো অনুমোদিত বা সংরক্ষিত প্রশ্নপত্র নেই।');
+      return;
+    }
+
+    const safeMarkazSlug = sanitizePdfToken(markazCode || markazName);
+    const fileName = `Markaz_${safeMarkazSlug}_${targetPapers.length}Sets.pdf`;
+
+    setErrorMsg(null);
+    setExportingPdf(true);
+    try {
+      const res = await exportPdfChunksSequentially(
+        [
+          {
+            chunkIndex: 0,
+            fileName,
+            label: `${markazName} (${toBanglaDigits(targetPapers.length)} সেট)`,
+            papers: targetPapers,
+          },
+        ],
+        {
+          onProgress: (p) => setPdfProgress(p),
+        }
+      );
+      if (res.status === 'error') {
+        setErrorMsg(res.errorMessage || 'PDF তৈরির সময় সমস্যা হয়েছে।');
+      }
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const visibleRows = useMemo(() => {
+    if (auditFilter === 'all') return rows;
+    return rows.filter((r) => r.generated.audit.status === auditFilter);
+  }, [rows, auditFilter]);
+
+  const openEditor = (idx: number) => {
+    const row = rows[idx];
+    if (!row) return;
+    setEditingIdx(idx);
+    setEditQuestions(row.paper.quranQuestions.map((q) => ({ ...q })));
+  };
+
+  const saveEditor = () => {
+    if (editingIdx === null) return;
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === editingIdx ? { ...r, paper: { ...r.paper, quranQuestions: editQuestions } } : r
+      )
+    );
+    setEditingIdx(null);
+  };
+
+  // Suppress unused import warnings for loadBulkCheckpoint helper if future resume banner used
+  void loadBulkCheckpoint;
+
+  const canExportPdf =
+    !exportingPdf &&
+    ((rows.length > 0 && approved) || (rows.length === 0 && savedPapersForMarkaz.length > 0));
+
+  return (
+    <div className="space-y-5">
+      {/* Data Integrity Status */}
+      {!integrityReport.valid && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800 space-y-1">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>ডেটা ইন্টিগ্রিটি গার্ড সতর্কতা</span>
+          </div>
+          <ul className="list-disc pl-5 text-xs space-y-0.5">
+            {integrityReport.errors.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Focused Markaz Control Panel */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-teal-700" />
+              <span>মারকাযভিত্তিক প্রশ্নপত্র জেনারেটর (১০–১০০ সেট · ১০০% রুল-ভিত্তিক)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              কোনো AI/LLM API ছাড়াই Two-Tier Anti-Repetition ও Policy v1.0 হার্ড চেকের মাধ্যমে প্রতি মারকাযে ইউনিক প্রশ্নপত্র তৈরি হয়।
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-center">
+            <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs tabular-nums">
+              <span className="text-slate-500">এই মারকাযে সংরক্ষিত: </span>
+              <span className="font-bold text-teal-800">{toBanglaDigits(savedCountForMarkaz)} সেট</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportMarkazPdf}
+              disabled={!canExportPdf}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white transition-colors whitespace-nowrap"
+            >
+              {exportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              <span>এই মারকাযের PDF ডাউনলোড করুন</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">জোন / থানা</label>
+            <select
+              value={selectedZone}
+              onChange={(e) => handleZoneChange(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              {markazData.map((z) => (
+                <option key={z.name} value={z.name}>
+                  {z.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">তালিকা থেকে মারকায</label>
+            <select
+              value={flatMadrasas.some((m) => m.code === markazCode) ? markazCode : ''}
+              onChange={(e) => handleSelectMadrasa(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              {zoneMadrasas.map((m) => (
+                <option key={m.code} value={m.code}>
+                  {m.code} - {m.name}
+                </option>
+              ))}
+              {!flatMadrasas.some((m) => m.code === markazCode) && (
+                <option value="">কাস্টম মারকায</option>
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">মারকায কোড</label>
+            <input
+              type="text"
+              value={markazCode}
+              onChange={(e) => setMarkazCode(e.target.value)}
+              placeholder="যেমন: M01"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">মারকাযের নাম</label>
+            <input
+              type="text"
+              value={markazName}
+              onChange={(e) => setMarkazName(e.target.value)}
+              placeholder="মারকাযের পূর্ণ নাম"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
+          <div className="md:col-span-4">
+            <label className="block text-xs font-medium text-slate-600 mb-1">পারা গ্রুপ</label>
+            <select
+              value={paraGroup}
+              onChange={(e) => setParaGroup(e.target.value as DecadeMode)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              {PARA_GROUP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              সেট সংখ্যা (১–১০০)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={setCount}
+                onChange={(e) =>
+                  setSetCount(Math.min(100, Math.max(1, parseInt(e.target.value || '1', 10) || 1)))
+                }
+                className="w-20 px-2.5 py-2 text-sm border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+              <div className="flex items-center gap-1">
+                {[50, 60, 100].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSetCount(preset)}
+                    className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
+                      setCount === preset
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {toBanglaDigits(preset)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="md:col-span-5">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              পরীক্ষার শিরোনাম
+            </label>
+            <input
+              type="text"
+              value={examTitle}
+              onChange={(e) => onExamTitleChange(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+              <span>পৃষ্ঠা: {toBanglaDigits(integrityReport.totalVerifiedPages)} যাচাইকৃত</span>
+            </span>
+            <span className="tabular-nums">
+              লাইন ডেটা: {toBanglaDigits(integrityReport.lineLevelPageCount)} পৃষ্ঠা
+            </span>
+            {usageStats.lastMarkazId && (
+              <span>সর্বশেষ সংরক্ষিত মারকায: {usageStats.lastMarkazId}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGenerateMarkaz}
+            disabled={generating || saving}
+            className="inline-flex items-center gap-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors"
+          >
+            {generating ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{progressText || 'তৈরি হচ্ছে...'}</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4" />
+                <span>{toBanglaDigits(setCount)} সেট তৈরি ও অডিট করুন</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {pdfProgress && (
+          <div className="p-3 bg-teal-50 border border-teal-200 rounded-lg text-xs text-teal-900 flex items-center justify-between gap-2 tabular-nums">
+            <span>
+              {pdfProgress.status === 'completed'
+                ? `PDF সম্পন্ন: ${pdfProgress.exportedFiles.join(', ')}`
+                : pdfProgress.status === 'error'
+                  ? `PDF ত্রুটি: ${pdfProgress.errorMessage}`
+                  : `PDF তৈরি হচ্ছে (${pdfProgress.currentFileName}): ${toBanglaDigits(pdfProgress.overallCompleted)} / ${toBanglaDigits(pdfProgress.overallTotal)}`}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {errorMsg && (
+        <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMsg(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {warningMsg && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center justify-between gap-3">
+          <span>{warningMsg}</span>
+          <button type="button" onClick={() => setWarningMsg(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact Rule-Based Audit Scorecard */}
+      {scorecard && rows.length > 0 && (
+        <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                অডিট সামারি স্কোরকার্ড (Policy v1.0 · Zero AI)
+              </h3>
+              <p className="text-xs text-slate-500">
+                লাল (Red) প্রশ্নপত্র স্বয়ংক্রিয়ভাবে সর্বোচ্চ ৩ বার পুনরায় তৈরি করে যাচাই করা হয়েছে।
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              {(['all', 'green', 'yellow', 'red'] as const).map((st) => {
+                const count =
+                  st === 'all'
+                    ? scorecard.totalSets
+                    : st === 'green'
+                      ? scorecard.greenCount
+                      : st === 'yellow'
+                        ? scorecard.yellowCount
+                        : scorecard.redCount;
+                const label =
+                  st === 'all'
+                    ? 'সব'
+                    : st === 'green'
+                      ? 'সবুজ'
+                      : st === 'yellow'
+                        ? 'হলুদ'
+                        : 'লাল';
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setAuditFilter(st)}
+                    className={`px-2.5 py-1 rounded-lg border font-semibold tabular-nums transition-colors ${
+                      auditFilter === st
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {label} ({toBanglaDigits(count)})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs tabular-nums">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <p className="text-slate-500">মোট সেট</p>
+              <p className="text-lg font-bold text-slate-900">
+                {toBanglaDigits(scorecard.totalSets)}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+              <p className="text-emerald-700">আন্তঃমারকায ডুপ্লিকেট</p>
+              <p className="text-lg font-bold text-emerald-800">
+                {toBanglaDigits(scorecard.intraMarkazDuplicates)}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <p className="text-slate-500">পজিশন অনুপাত</p>
+              <p className="font-semibold text-slate-800 mt-1">
+                শুরু {toBanglaDigits(scorecard.regionDistributionPct.start)}% · মাঝ{' '}
+                {toBanglaDigits(scorecard.regionDistributionPct.middle)}% · শেষ{' '}
+                {toBanglaDigits(scorecard.regionDistributionPct.end)}%
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <p className="text-slate-500">কঠিনতা ভারসাম্য</p>
+              <p className="font-semibold text-slate-800 mt-1">
+                সহজ {toBanglaDigits(scorecard.difficultyBalancePct.easy)}% · মধ্যম{' '}
+                {toBanglaDigits(scorecard.difficultyBalancePct.medium)}% · কঠিন{' '}
+                {toBanglaDigits(scorecard.difficultyBalancePct.hard)}%
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 col-span-2 lg:col-span-1">
+              <p className="text-slate-500">সবচেয়ে বেশি ব্যবহৃত রেঞ্জ</p>
+              {scorecard.topReusedRanges.length === 0 ? (
+                <p className="font-semibold text-slate-700 mt-1">কোনো পূর্ব-ব্যবহার নেই</p>
+              ) : (
+                <p className="font-semibold text-slate-800 mt-1 truncate">
+                  {scorecard.topReusedRanges
+                    .slice(0, 2)
+                    .map((r) => `${r.rangeKey} (${toBanglaDigits(r.totalCount)})`)
+                    .join(', ')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Preview Gate Approval & Save */}
+          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label className="inline-flex items-start sm:items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={approved}
+                onChange={(e) => setApproved(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 mt-0.5 sm:mt-0"
+              />
+              <span>
+                আমি এই মারকাযের {toBanglaDigits(rows.length)} টি প্রশ্নপত্রের অডিট ফলাফল যাচাই করেছি ও ক্লাউডে সংরক্ষণ / PDF করার অনুমোদন দিচ্ছি।
+              </span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              {saving ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSaveRef.current = true;
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-amber-600 text-white hover:bg-amber-700"
+                >
+                  <PauseCircle className="w-3.5 h-3.5" />
+                  <span>থামান</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveMarkazBatch}
+                  disabled={!approved || saving}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white transition-colors whitespace-nowrap"
+                >
+                  <UploadCloud className="w-4 h-4" />
+                  <span>ক্লাউডে অনুমোদন ও সংরক্ষণ করুন</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {saveProgress && (
+            <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between tabular-nums">
+              <span>
+                সংরক্ষিত: {toBanglaDigits(saveProgress.committedCount)} /{' '}
+                {toBanglaDigits(saveProgress.total)} টি
+                {saveProgress.errors.length > 0 &&
+                  ` · ত্রুটিপূর্ণ চাঙ্ক: ${toBanglaDigits(saveProgress.errors.length)}`}
+              </span>
+              <span className="font-semibold text-teal-800">
+                {toBanglaDigits(
+                  Math.round((saveProgress.committedCount / Math.max(1, saveProgress.total)) * 100)
+                )}
+                %
+              </span>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Generated Sets Table */}
+      {rows.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-semibold">
+              <tr>
+                <th className="px-4 py-3 whitespace-nowrap"># / অডিট</th>
+                <th className="px-4 py-3 min-w-[220px]">১ম প্রশ্ন (সহজ)</th>
+                <th className="px-4 py-3 min-w-[220px]">২য় প্রশ্ন (মুতাশাবিহাত)</th>
+                <th className="px-4 py-3 min-w-[220px]">৩য় প্রশ্ন (ভিন্ন মুতাশাবিহাত)</th>
+                <th className="px-4 py-3 text-right whitespace-nowrap">সম্পাদনা</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleRows.map((row) => {
+                const audit = row.generated.audit;
+                const badge = AUDIT_BADGE[audit.status];
+                const isSaved = committedIds.has(row.docId);
+                return (
+                  <tr
+                    key={row.docId}
+                    className={isSaved ? 'bg-emerald-50/30 align-top' : 'hover:bg-slate-50/60 align-top'}
+                  >
+                    <td className="px-4 py-3 space-y-1.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 tabular-nums">
+                        <span className="font-bold text-slate-900">
+                          #{toBanglaDigits(row.index + 1)}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                        {isSaved && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-semibold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            সেভড
+                          </span>
+                        )}
+                      </div>
+                      {audit.attempts > 1 && (
+                        <p className="text-[10px] text-slate-500 inline-flex items-center gap-1">
+                          <RefreshCw className="w-3 h-3" />
+                          {toBanglaDigits(audit.attempts)} চেষ্টা
+                        </p>
+                      )}
+                      {audit.hardErrors.map((e, i) => (
+                        <p key={i} className="text-[10px] text-red-700 max-w-[180px] whitespace-normal">
+                          • {e}
+                        </p>
+                      ))}
+                      {audit.softWarnings.map((w, i) => (
+                        <p key={i} className="text-[10px] text-amber-800 max-w-[180px] whitespace-normal">
+                          • {w}
+                        </p>
+                      ))}
+                    </td>
+
+                    {row.generated.selected.questions.map((q, qIdx) => {
+                      const sInfo = getSurahByNumber(q.surah_number);
+                      const sName = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(q.surah_number)}`;
+                      const qText = row.paper.quranQuestions[qIdx]?.text || '';
+                      return (
+                        <td key={qIdx} className="px-4 py-3 space-y-1.5">
+                          <p className="font-semibold text-slate-800 tabular-nums">
+                            {sName} ({toBanglaDigits(q.surah_number)}:{toBanglaDigits(q.ayat_range_label)})
+                          </p>
+                          <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                              পৃষ্ঠা {toBanglaDigits(q.print_page ?? q.online_page)}
+                            </span>
+                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                              {toBanglaDigits(q.line_count)} লাইন
+                            </span>
+                            <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                              {REGION_BN[q.start_region]}
+                            </span>
+                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                              {DIFF_BN[q.difficulty]}
+                            </span>
+                          </div>
+                          <p
+                            dir="rtl"
+                            className="font-arabic text-base leading-[1.9] text-slate-900 bg-slate-50/70 p-2 rounded-lg border border-slate-100"
+                          >
+                            {qText}
+                          </p>
+                        </td>
+                      );
+                    })}
+
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEditor(row.index)}
+                        disabled={saving || isSaved}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-300 px-2.5 py-1.5 rounded-lg"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>সম্পাদনা</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Lightweight Inline Edit Modal */}
+      {editingIdx !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-2xl max-h-[85vh] overflow-y-auto p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                সেট #{toBanglaDigits(editingIdx + 1)} — আরবি টেক্সট সম্পাদনা
+              </h3>
+              <button type="button" onClick={() => setEditingIdx(null)}>
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              {editQuestions.map((q, qIdx) => (
+                <div key={q.id} className="space-y-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    প্রশ্ন {toBanglaDigits(qIdx + 1)} (সূরা {toBanglaDigits(q.surah)}, আয়াত{' '}
+                    {toBanglaDigits(q.ayat)})
+                  </label>
+                  <textarea
+                    dir="rtl"
+                    rows={3}
+                    value={q.text}
+                    onChange={(e) =>
+                      setEditQuestions((prev) =>
+                        prev.map((item, idx) =>
+                          idx === qIdx ? { ...item, text: e.target.value } : item
+                        )
+                      )
+                    }
+                    className="w-full font-arabic text-base leading-[1.9] p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingIdx(null)}
+                className="text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-lg"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                onClick={saveEditor}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 px-4 py-2 rounded-lg"
+              >
+                <Play className="w-3 h-3" />
+                <span>পরিবর্তন সংরক্ষণ করুন</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
