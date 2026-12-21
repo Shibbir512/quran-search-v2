@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { X, Search, CheckSquare, Square, Loader2, BookOpen, Scissors } from 'lucide-react';
 import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage, toPrintPageNumber } from '../utils/quranData';
-import { getVerifiedPageRecord } from '../utils/mushafDataStore';
+import { getVerifiedPageRecord, loadActiveMushafDataset } from '../utils/mushafDataStore';
 import { surahList, getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
 import { normalizeArabicWordWhitespace, smartTrimArabicAyahs } from '../utils/arabicTrim';
 import { fetchSurahVerses } from '../utils/quranApiService';
+import type { MushafDataset } from '../utils/mushafTypes';
+import type { AyahSelectionRange } from '../utils/mushafLayout';
+import { MushafPageViewer, type MushafApplyPayload } from './MushafPageViewer';
 
 interface QuranSearchToolProps {
   onClose: () => void;
@@ -40,6 +43,23 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
   const [error, setError] = useState<string | null>(null);
   const [detectedPage, setDetectedPage] = useState<string>('');
   const [useSmartTrim, setUseSmartTrim] = useState<boolean>(true);
+  const [mushafDataset, setMushafDataset] = useState<MushafDataset | null>(null);
+  const [viewerPayload, setViewerPayload] = useState<MushafApplyPayload | null>(null);
+
+  // Lazy-load verified 610-page 15-line Mushaf dataset (cached across opens)
+  useEffect(() => {
+    let active = true;
+    loadActiveMushafDataset()
+      .then((ds) => {
+        if (active && ds.pages.length > 0) setMushafDataset(ds);
+      })
+      .catch(() => {
+        // Fallback flat list remains available if dataset load fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Populate exact 15-line Hafezi pages for chosen Juz
   useEffect(() => {
@@ -87,6 +107,7 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
     setFetchedVerses([]);
     setSelectedKeys(new Set());
     setDetectedPage('');
+    setViewerPayload(null);
 
     try {
       if (mode === 'page') {
@@ -237,7 +258,48 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
   const wasTrimmed =
     normalizedFullSelectedText.length > 0 && trimmedPreviewText !== normalizedFullSelectedText;
 
+  const initialViewerSelection: AyahSelectionRange | null = useMemo(() => {
+    if (fetchedVerses.length === 0) return null;
+    const first = fetchedVerses[0];
+    const last = fetchedVerses[fetchedVerses.length - 1];
+    return {
+      start: { surah: first.surah, ayah: first.ayah },
+      end: { surah: last.surah, ayah: last.ayah },
+    };
+  }, [fetchedVerses]);
+
+  const viewerTargetPrintPage = useMemo(() => {
+    const rawPage = detectedPage || selectedPage;
+    const onlineNum = parseInt(rawPage, 10);
+    if (Number.isFinite(onlineNum) && onlineNum > 0) {
+      const verified = getVerifiedPageRecord(onlineNum);
+      if (verified?.print_page) return verified.print_page;
+      const converted = parseInt(toPrintPageNumber(rawPage), 10);
+      if (Number.isFinite(converted) && converted > 0) return converted;
+    }
+    return 3;
+  }, [detectedPage, selectedPage]);
+
+  const handleViewerSelectionChange = useCallback(
+    (_range: AyahSelectionRange | null, payload: MushafApplyPayload | null) => {
+      setViewerPayload(payload);
+    },
+    []
+  );
+
   const handleUseData = () => {
+    // Use interactive 15-line Mushaf selection when active
+    if (mushafDataset && viewerPayload) {
+      onDataFetched({
+        page: viewerPayload.page,
+        surah: viewerPayload.surah,
+        ayat: viewerPayload.ayat,
+        text: viewerPayload.text,
+      });
+      onClose();
+      return;
+    }
+
     if (selectedVerses.length === 0) return;
 
     const surahMap = new Map<number, number[]>();
@@ -288,10 +350,15 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
   const activeSurahInfo = getSurahByNumber(parseInt(selectedSurah, 10));
   const selectedPageSegments = selectedPage ? getPageVerseRanges(selectedPage) : [];
   const detectedJuzInfo = detectedPage ? getJuzForPage(parseInt(detectedPage, 10)) : null;
+  const usingMushafViewer = Boolean(mushafDataset && fetchedVerses.length > 0 && !loading);
+  const canConfirmSelection = usingMushafViewer
+    ? Boolean(viewerPayload)
+    : selectedKeys.size > 0 && !loading;
+  const confirmCount = usingMushafViewer ? (viewerPayload?.ayahCount ?? 0) : selectedKeys.size;
 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex justify-center items-end sm:items-center p-0 sm:p-4 z-50 no-print">
-      <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 w-full max-w-3xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 w-full max-w-4xl max-h-[94vh] sm:max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <header className="px-4 sm:px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-white">
           <div className="flex items-center gap-3 min-w-0">
@@ -482,6 +549,18 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
               <Loader2 className="w-7 h-7 animate-spin text-teal-700" />
               <p className="text-sm">ইন্দোপাক হরফে আয়াত লোড হচ্ছে...</p>
             </div>
+          ) : usingMushafViewer && mushafDataset ? (
+            <MushafPageViewer
+              mushafDataset={mushafDataset}
+              targetPage={viewerTargetPrintPage}
+              initialSelection={initialViewerSelection}
+              initialViewMode="mushaf"
+              selectable
+              showApplyBar
+              defaultUseSmartTrim={useSmartTrim}
+              onSelectionChange={handleViewerSelectionChange}
+              canvasMaxHeightClass="max-h-[44vh]"
+            />
           ) : fetchedVerses.length > 0 ? (
             <div className="space-y-3">
               {/* Selection toolbar */}
@@ -617,10 +696,10 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
           </button>
           <button
             onClick={handleUseData}
-            disabled={selectedKeys.size === 0 || loading}
+            disabled={!canConfirmSelection}
             className="w-full sm:w-auto px-5 py-2.5 text-sm font-semibold bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white rounded-lg transition-colors whitespace-nowrap"
           >
-            নির্বাচিত আয়াত ব্যবহার করুন ({toBanglaDigits(selectedKeys.size)})
+            নির্বাচিত আয়াত ব্যবহার করুন ({toBanglaDigits(confirmCount)})
           </button>
         </footer>
       </div>

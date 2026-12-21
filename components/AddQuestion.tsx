@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft, Search, Trash2, Plus, X, Loader2, Scissors, Undo2 } from 'lucide-react';
+import { ArrowLeft, Search, Trash2, Plus, X, Loader2, Scissors, Undo2, BookOpen } from 'lucide-react';
 import QuranSearchTool from './QuranSearchTool';
 import QuestionSelectionModal, { type ModalQuestionItem } from './QuestionSelectionModal';
+import { MushafPageViewer, type MushafApplyPayload } from './MushafPageViewer';
 import { markazData, marhalaData, type Madrasa } from '../utils/madrasaData';
 import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
 import type { CustomQuestion, QuranQuestion, SavedQuestionPaper } from '../types';
@@ -9,6 +10,9 @@ import type { PaperInput } from '../utils/questionService';
 import { LIMITS } from '../utils/questionService';
 import { toBanglaDigits } from '../utils/surahData';
 import { smartTrimArabicAyahs } from '../utils/arabicTrim';
+import { loadActiveMushafDataset } from '../utils/mushafDataStore';
+import type { MushafDataset } from '../utils/mushafTypes';
+import { parseQuestionRef } from '../utils/mushafLayout';
 
 interface AddQuestionProps {
   initialPaper?: SavedQuestionPaper | null;
@@ -79,6 +83,10 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
   const [saving, setSaving] = useState(false);
   const [previousTexts, setPreviousTexts] = useState<Record<number, string>>({});
   const [unchangedTrimIds, setUnchangedTrimIds] = useState<Record<number, boolean>>({});
+  const [mushafModalQuestionId, setMushafModalQuestionId] = useState<number | null>(null);
+  const [mushafDataset, setMushafDataset] = useState<MushafDataset | null>(null);
+  const [mushafLoading, setMushafLoading] = useState(false);
+  const [mushafError, setMushafError] = useState<string | null>(null);
 
   // Merge built-in + custom cloud questions
   const allTajweedOptions: ModalQuestionItem[] = useMemo(() => {
@@ -241,6 +249,45 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
     setTargetQuestionId(null);
   };
 
+  const openMushafModal = async (id: number) => {
+    setMushafModalQuestionId(id);
+    setMushafError(null);
+    if (mushafDataset || mushafLoading) return;
+    setMushafLoading(true);
+    try {
+      const ds = await loadActiveMushafDataset();
+      setMushafDataset(ds);
+    } catch (err: any) {
+      setMushafError(err?.message || '১৫-লাইন মুসহাফ ডাটা লোড করা যায়নি।');
+    } finally {
+      setMushafLoading(false);
+    }
+  };
+
+  const handleApplyFromMushaf = (payload: MushafApplyPayload) => {
+    if (mushafModalQuestionId === null) return;
+    const qId = mushafModalQuestionId;
+    const existing = questions.find((q) => q.id === qId);
+
+    if (existing && existing.text.trim() && existing.text !== payload.text) {
+      setPreviousTexts((prev) => ({ ...prev, [qId]: existing.text }));
+    }
+    setUnchangedTrimIds((prev) => {
+      if (!(qId in prev)) return prev;
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
+    setQuestions((prev) =>
+      prev.map((q) =>
+        q.id === qId
+          ? { ...q, surah: payload.surah, ayat: payload.ayat, page: payload.page, text: payload.text }
+          : q
+      )
+    );
+    setMushafModalQuestionId(null);
+  };
+
   const handleSave = async () => {
     setValidationError(null);
 
@@ -325,6 +372,84 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
           onManageBank={onOpenQuestionBank}
         />
       )}
+      {mushafModalQuestionId !== null && (() => {
+        const activeQ = questions.find((q) => q.id === mushafModalQuestionId);
+        const activeQIdx = questions.findIndex((q) => q.id === mushafModalQuestionId);
+        const parsed = parseQuestionRef(activeQ?.surah, activeQ?.ayat, activeQ?.page);
+        const initialSel =
+          parsed.surah && parsed.fromAyah && parsed.toAyah
+            ? {
+                start: { surah: parsed.surah, ayah: parsed.fromAyah },
+                end: { surah: parsed.surah, ayah: parsed.toAyah },
+              }
+            : null;
+        return (
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex justify-center items-center p-2 sm:p-4 z-50">
+            <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden">
+              <header className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-900">
+                    ১৫-লাইন মুসহাফ পেইজ ভিউ — {toBanglaDigits(activeQIdx >= 0 ? activeQIdx + 1 : 1)} নং প্রশ্ন
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    শুরু ও শেষ আয়াতে ক্লিক করে প্রশ্নের নির্ধারিত অংশ নির্বাচন করুন (পৃষ্ঠা বদলালেও রেঞ্জ বজায় থাকবে)।
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMushafModalQuestionId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                  aria-label="বন্ধ করুন"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </header>
+
+              <main className="p-3 sm:p-4 flex-1 overflow-y-auto bg-slate-50/40">
+                {mushafLoading ? (
+                  <div className="py-20 flex flex-col items-center justify-center gap-2.5 text-slate-500">
+                    <Loader2 className="w-6 h-6 animate-spin text-teal-700" />
+                    <span className="text-sm font-medium">১৫-লাইন মুসহাফ লোড হচ্ছে...</span>
+                  </div>
+                ) : mushafError ? (
+                  <div className="p-6 text-center space-y-3">
+                    <p className="text-sm text-red-700">{mushafError}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMushafError(null);
+                        setMushafLoading(true);
+                        loadActiveMushafDataset()
+                          .then((ds) => setMushafDataset(ds))
+                          .catch((err: any) =>
+                            setMushafError(err?.message || '১৫-লাইন মুসহাফ ডাটা লোড করা যায়নি।')
+                          )
+                          .finally(() => setMushafLoading(false));
+                      }}
+                      className="px-4 py-2 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+                    >
+                      আবার চেষ্টা করুন
+                    </button>
+                  </div>
+                ) : mushafDataset ? (
+                  <MushafPageViewer
+                    mushafDataset={mushafDataset}
+                    targetPage={parsed.printPage || 3}
+                    initialSelection={initialSel}
+                    initialViewMode="mushaf"
+                    selectable
+                    showApplyBar
+                    defaultUseSmartTrim
+                    applyButtonLabel="এই প্রশ্নে প্রয়োগ করুন"
+                    canvasMaxHeightClass="max-h-[48vh]"
+                    onApplySelection={handleApplyFromMushaf}
+                  />
+                ) : null}
+              </main>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="max-w-4xl space-y-6">
         {/* Header Row */}
@@ -538,6 +663,14 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                         <span>আগের অবস্থায় ফিরুন</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => openMushafModal(question.id)}
+                      className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>মুসহাফ ভিউ</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleSmartTrimQuestion(question.id)}

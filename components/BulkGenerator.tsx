@@ -22,6 +22,7 @@ import {
   Shuffle,
   Sparkles,
   Trash2,
+  Undo2,
   Unlock,
   UploadCloud,
   X,
@@ -64,7 +65,8 @@ import {
   type SelectedExamPaper,
 } from '../utils/questionSelectionEngine';
 import { PreFlightGate } from '../src/components/PreFlightGate';
-import { MushafPageViewer } from './MushafPageViewer';
+import { MushafPageViewer, type MushafApplyPayload } from './MushafPageViewer';
+import { parseQuestionRef, type AyahSelectionRange } from '../utils/mushafLayout';
 import {
   DEFAULT_PREFLIGHT_OPTIONS,
   assertPlanIsLockedAndValid,
@@ -403,6 +405,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   const [editDraftPaper, setEditDraftPaper] = useState<PaperInput | null>(null);
   const [previewQuestionIdx, setPreviewQuestionIdx] = useState<number>(0);
   const [showMushafPane, setShowMushafPane] = useState<boolean>(true);
+  const [bulkEditPrevTexts, setBulkEditPrevTexts] = useState<Record<number, string>>({});
   const [isBatchPdfOpen, setBatchPdfOpen] = useState(false);
 
   // Approval & Chunked Save states
@@ -1176,6 +1179,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     setEditingItemIndex(itemIdx);
     setPreviewQuestionIdx(0);
     setShowMushafPane(true);
+    setBulkEditPrevTexts({});
     setEditDraftPaper({
       ...item.paper,
       quranQuestions: item.paper.quranQuestions.map((q) => ({ ...q })),
@@ -1189,6 +1193,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     );
     setEditingItemIndex(null);
     setEditDraftPaper(null);
+    setBulkEditPrevTexts({});
   };
 
   const percentDone = saveProgress
@@ -2224,29 +2229,43 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
       {/* Single Paper Inline Edit Modal with Live 15-Line Mushaf Page Preview */}
       {editingItemIndex !== null && editDraftPaper && (() => {
-        const parseAsciiInt = (s: string) => {
-          const ascii = (s || '')
-            .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
-            .trim();
-          const n = parseInt(ascii, 10);
-          return Number.isFinite(n) ? n : undefined;
-        };
-        const parseAyahRange = (raw: string) => {
-          const ascii = (raw || '')
-            .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
-            .trim();
-          const m = ascii.match(/^(\d+)(?:\s*[-–—]\s*(\d+))?/);
-          if (!m) return { from: undefined, to: undefined };
-          const from = parseInt(m[1], 10);
-          const to = m[2] ? parseInt(m[2], 10) : from;
-          return { from, to };
-        };
-
         const activeQ =
           editDraftPaper.quranQuestions[previewQuestionIdx] || editDraftPaper.quranQuestions[0];
-        const activePageNum = parseAsciiInt(activeQ?.page || '') || 0;
-        const activeSurahNum = parseAsciiInt(activeQ?.surah || '');
-        const activeRange = parseAyahRange(activeQ?.ayat || '');
+        const parsedActive = parseQuestionRef(activeQ?.surah, activeQ?.ayat, activeQ?.page);
+        const activePageNum = parsedActive.printPage || 3;
+        const activeSelection: AyahSelectionRange | null =
+          parsedActive.surah && parsedActive.fromAyah && parsedActive.toAyah
+            ? {
+                start: { surah: parsedActive.surah, ayah: parsedActive.fromAyah },
+                end: { surah: parsedActive.surah, ayah: parsedActive.toAyah },
+              }
+            : null;
+
+        const handleApplyMushafSelection = (payload: MushafApplyPayload) => {
+          const targetIdx = previewQuestionIdx;
+          const prevText = editDraftPaper.quranQuestions[targetIdx]?.text || '';
+          if (prevText.trim() && prevText !== payload.text) {
+            setBulkEditPrevTexts((prev) => ({ ...prev, [targetIdx]: prevText }));
+          }
+          setEditDraftPaper((curr) =>
+            curr
+              ? {
+                  ...curr,
+                  quranQuestions: curr.quranQuestions.map((item, i) =>
+                    i === targetIdx
+                      ? {
+                          ...item,
+                          surah: payload.surah,
+                          ayat: payload.ayat,
+                          page: payload.page,
+                          text: payload.text,
+                        }
+                      : item
+                  ),
+                }
+              : null
+          );
+        };
 
         return (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] flex justify-center items-center p-3 sm:p-4 z-50 no-print">
@@ -2280,6 +2299,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                     onClick={() => {
                       setEditingItemIndex(null);
                       setEditDraftPaper(null);
+                      setBulkEditPrevTexts({});
                     }}
                     className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
                   >
@@ -2332,11 +2352,44 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                               <BookOpen className="w-3 h-3" />
                               <span>পেইজ {toBanglaDigits(q.page || '?')}</span>
                             </button>
+                            {bulkEditPrevTexts[qIdx] !== undefined && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const prevText = bulkEditPrevTexts[qIdx];
+                                  if (prevText === undefined) return;
+                                  setEditDraftPaper((curr) =>
+                                    curr
+                                      ? {
+                                          ...curr,
+                                          quranQuestions: curr.quranQuestions.map((item, i) =>
+                                            i === qIdx ? { ...item, text: prevText } : item
+                                          ),
+                                        }
+                                      : null
+                                  );
+                                  setBulkEditPrevTexts((prev) => {
+                                    const next = { ...prev };
+                                    delete next[qIdx];
+                                    return next;
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap"
+                              >
+                                <Undo2 className="w-3.5 h-3.5" />
+                                <span>আগের অবস্থায় ফিরুন</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 const trimmed = smartTrimArabicAyahs(q.text);
+                                const normalized = q.text.trim().replace(/\s+/g, ' ');
+                                if (trimmed !== normalized && q.text.trim()) {
+                                  setBulkEditPrevTexts((prev) => ({ ...prev, [qIdx]: q.text }));
+                                }
                                 setEditDraftPaper((curr) =>
                                   curr
                                     ? {
@@ -2348,7 +2401,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                                     : null
                                 );
                               }}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 whitespace-nowrap"
                             >
                               <Scissors className="w-3.5 h-3.5" />
                               <span>সংক্ষিপ্ত করুন</span>
@@ -2425,6 +2478,12 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                           onFocus={() => setPreviewQuestionIdx(qIdx)}
                           onChange={(e) => {
                             const val = e.target.value;
+                            setBulkEditPrevTexts((prev) => {
+                              if (!(qIdx in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[qIdx];
+                              return next;
+                            });
                             setEditDraftPaper((curr) =>
                               curr
                                 ? {
@@ -2450,9 +2509,15 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                     <MushafPageViewer
                       mushafDataset={mushafDataset}
                       targetPage={activePageNum}
-                      highlightSurah={activeSurahNum}
-                      highlightFromAyah={activeRange.from}
-                      highlightToAyah={activeRange.to}
+                      initialSelection={activeSelection}
+                      initialViewMode="mushaf"
+                      selectable
+                      showApplyBar
+                      defaultUseSmartTrim
+                      compact
+                      canvasMaxHeightClass="max-h-[42vh]"
+                      applyButtonLabel={`${toBanglaDigits(previewQuestionIdx + 1)} নং প্রশ্নে প্রয়োগ করুন`}
+                      onApplySelection={handleApplyMushafSelection}
                     />
                   </div>
                 )}
@@ -2464,6 +2529,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                   onClick={() => {
                     setEditingItemIndex(null);
                     setEditDraftPaper(null);
+                    setBulkEditPrevTexts({});
                   }}
                   className="px-4 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg"
                 >
