@@ -38,12 +38,32 @@ export interface SelectionMetrics {
   missingSurahs: number[];
 }
 
+export interface AyahWordRef {
+  surah: number;
+  ayah: number;
+  /** 0-based word index within the ayah's normalized Arabic text */
+  wordIndex: number;
+}
+
+export interface WordSelectionRange {
+  start: AyahWordRef;
+  end: AyahWordRef;
+}
+
+export interface WordSelectionMetrics extends SelectionMetrics {
+  wordCount: number;
+  isPartialStart: boolean;
+  isPartialEnd: boolean;
+}
+
 export interface DistributedSegment {
   key: string;
   surah: number;
   ayah: number;
   lineNumber: number;
   text: string;
+  /** 0-based index of the first word of this line segment within the full ayah */
+  wordStartIndex: number;
   isAyahStart: boolean;
   isAyahEnd: boolean;
   isFirstOnPage: boolean;
@@ -87,6 +107,63 @@ export function isAyahInRange(ref: AyahRef, range: AyahSelectionRange | null): b
 export function isSameAyah(a: AyahRef | null, b: AyahRef | null): boolean {
   if (!a || !b) return false;
   return a.surah === b.surah && a.ayah === b.ayah;
+}
+
+export function wordRefKey(ref: AyahWordRef): string {
+  return `${ref.surah}:${ref.ayah}:${ref.wordIndex}`;
+}
+
+export function compareWordRefs(a: AyahWordRef, b: AyahWordRef): number {
+  const ayahCmp = compareAyahRefs(a, b);
+  if (ayahCmp !== 0) return ayahCmp;
+  return a.wordIndex - b.wordIndex;
+}
+
+export function normalizeWordRange(a: AyahWordRef, b: AyahWordRef): WordSelectionRange {
+  return compareWordRefs(a, b) <= 0 ? { start: a, end: b } : { start: b, end: a };
+}
+
+export function isSameWordRef(a: AyahWordRef | null, b: AyahWordRef | null): boolean {
+  if (!a || !b) return false;
+  return a.surah === b.surah && a.ayah === b.ayah && a.wordIndex === b.wordIndex;
+}
+
+export function isWordInRange(ref: AyahWordRef, range: WordSelectionRange | null): boolean {
+  if (!range) return false;
+  return compareWordRefs(ref, range.start) >= 0 && compareWordRefs(ref, range.end) <= 0;
+}
+
+/**
+ * Splits normalized Indo-Pak Arabic ayah text into words without breaking
+ * dagger-alif hair-spaces (\u200A) or word joiners (\u2060).
+ */
+export function splitAyahWords(rawArabic: string): string[] {
+  const cleaned = normalizeArabicWordWhitespace(rawArabic);
+  return cleaned ? cleaned.split(' ') : [];
+}
+
+/**
+ * Finds the starting print page (falling back to online page_number) of a given Surah
+ * inside the active 15-line Mushaf dataset.
+ */
+export function findSurahStartPrintPage(
+  dataset: MushafDataset,
+  surahNumber: number
+): number | null {
+  let firstAnyPage: number | null = null;
+  for (const page of dataset.pages) {
+    for (const line of page.lines) {
+      if (line.line_type !== 'text') continue;
+      for (const seg of line.segments) {
+        if (seg.surah_number === surahNumber) {
+          const pp = page.print_page ?? page.page_number;
+          if (seg.ayah_number === 1) return pp;
+          if (firstAnyPage === null) firstAnyPage = pp;
+        }
+      }
+    }
+  }
+  return firstAnyPage;
 }
 
 export function parseQuestionRef(
@@ -279,6 +356,69 @@ export function computeSelectionMetrics(
 }
 
 /**
+ * Computes exact metrics and partial-ayah Arabic text for a word-level selection range
+ * (single partial ayah OR spanning across multiple ayahs/pages).
+ */
+export function computeWordSelectionMetrics(
+  dataset: MushafDataset,
+  wordRange: WordSelectionRange,
+  surahTexts: Record<number, SurahAyahText[]>,
+  getCachedFn?: (surahNum: number) => SurahAyahText[] | null
+): WordSelectionMetrics {
+  const ayahRange: AyahSelectionRange = {
+    start: { surah: wordRange.start.surah, ayah: wordRange.start.ayah },
+    end: { surah: wordRange.end.surah, ayah: wordRange.end.ayah },
+  };
+  const base = computeSelectionMetrics(dataset, ayahRange, surahTexts, getCachedFn);
+
+  const refList: AyahRef[] =
+    base.ayahs.length > 0
+      ? base.ayahs.map((a) => ({ surah: a.surah, ayah: a.ayah }))
+      : wordRange.start.surah === wordRange.end.surah
+        ? Array.from(
+            { length: Math.max(0, wordRange.end.ayah - wordRange.start.ayah + 1) },
+            (_, i) => ({ surah: wordRange.start.surah, ayah: wordRange.start.ayah + i })
+          )
+        : [ayahRange.start, ayahRange.end];
+
+  const parts: string[] = [];
+  let wordCount = 0;
+  let isPartialStart = false;
+  let isPartialEnd = false;
+
+  refList.forEach((ref, idx) => {
+    const list = surahTexts[ref.surah] ?? getCachedFn?.(ref.surah) ?? null;
+    if (!list) return;
+    const found = list.find((a) => a.ayah === ref.ayah);
+    if (!found?.arabic) return;
+    const words = splitAyahWords(found.arabic);
+    if (words.length === 0) return;
+
+    const isFirst = idx === 0;
+    const isLast = idx === refList.length - 1;
+    const fromIdx = isFirst ? Math.max(0, Math.min(words.length - 1, wordRange.start.wordIndex)) : 0;
+    const toIdx = isLast ? Math.max(fromIdx, Math.min(words.length - 1, wordRange.end.wordIndex)) : words.length - 1;
+
+    if (isFirst && fromIdx > 0) isPartialStart = true;
+    if (isLast && toIdx < words.length - 1) isPartialEnd = true;
+
+    const slice = words.slice(fromIdx, toIdx + 1);
+    wordCount += slice.length;
+    if (slice.length > 0) {
+      parts.push(slice.join(' '));
+    }
+  });
+
+  return {
+    ...base,
+    fullText: parts.join(' ۝ '),
+    wordCount,
+    isPartialStart,
+    isPartialEnd,
+  };
+}
+
+/**
  * Computes approximate proportional word weights for a segment based on how many
  * ayah segments share the same physical line.
  */
@@ -363,8 +503,8 @@ function allocateWordsForPage(
   words: string[],
   occurrences: Array<{ pageNumber: number; lineNumber: number; weight: number }>,
   currentPageNumber: number
-): Map<number, string> {
-  const lineTextMap = new Map<number, string>();
+): Map<number, { text: string; startIndex: number }> {
+  const lineTextMap = new Map<number, { text: string; startIndex: number }>();
   const totalWords = words.length;
   const occCount = occurrences.length;
   if (totalWords === 0 || occCount === 0) return lineTextMap;
@@ -391,13 +531,17 @@ function allocateWordsForPage(
       count = Math.min(maxAllowed, Math.max(minAllowed, rawShare));
     }
 
+    const sliceStart = cursor;
     const slice = words.slice(cursor, cursor + count);
     cursor += count;
 
     if (occ.pageNumber === currentPageNumber && slice.length > 0) {
       const prev = lineTextMap.get(occ.lineNumber);
       const joined = slice.join(' ');
-      lineTextMap.set(occ.lineNumber, prev ? `${prev} ${joined}` : joined);
+      lineTextMap.set(occ.lineNumber, {
+        text: prev ? `${prev.text} ${joined}` : joined,
+        startIndex: prev ? prev.startIndex : sliceStart,
+      });
     }
   }
 
@@ -432,7 +576,10 @@ export function buildDistributedPageLines(
     }
   }
 
-  const allocatedByAyah = new Map<string, { map: Map<number, string>; loaded: boolean }>();
+  const allocatedByAyah = new Map<
+    string,
+    { map: Map<number, { text: string; startIndex: number }>; loaded: boolean }
+  >();
 
   pageAyahKeys.forEach((key) => {
     const [sStr, aStr] = key.split(':');
@@ -440,8 +587,7 @@ export function buildDistributedPageLines(
     const ayah = Number(aStr);
     const surahList = surahTexts[surah] ?? getCachedFn?.(surah) ?? null;
     const rawArabic = surahList?.find((v) => v.ayah === ayah)?.arabic ?? '';
-    const cleaned = normalizeArabicWordWhitespace(rawArabic);
-    const words = cleaned ? cleaned.split(' ') : [];
+    const words = splitAyahWords(rawArabic);
 
     const occurrences =
       pageIndex >= 0
@@ -498,13 +644,14 @@ export function buildDistributedPageLines(
     const segments: DistributedSegment[] = line.segments.map((seg: AyahLineSegment) => {
       const key = `${seg.surah_number}:${seg.ayah_number}`;
       const alloc = allocatedByAyah.get(key);
-      const text = alloc?.map.get(line.line_number) ?? '';
+      const entry = alloc?.map.get(line.line_number);
       return {
         key: `${key}@${line.line_number}`,
         surah: seg.surah_number,
         ayah: seg.ayah_number,
         lineNumber: line.line_number,
-        text,
+        text: entry?.text ?? '',
+        wordStartIndex: entry?.startIndex ?? 0,
         isAyahStart: seg.is_ayah_start !== false,
         isAyahEnd: seg.is_ayah_end !== false,
         isFirstOnPage: pageFirstOccLine.get(key) === line.line_number,

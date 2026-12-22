@@ -70,25 +70,6 @@ const DIACRITICS_REGEX =
 const TRAILING_PUNCTUATION_FOR_CHECK_REGEX =
   /[\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]+/g;
 
-// যেসব অব্যয়/সর্বনামের ওপর শুরুর অংশ থামলে বাক্য অসম্পূর্ণ শোনায় (Ayat al-Kursi 2:255 'الا' সহ)
-const DANGLING_START_WORDS = new Set([
-  'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'عند', 'بين', 'بعد', 'قبل',
-  'إن', 'ان', 'أن', 'إنما', 'انما', 'لعل', 'ليت', 'لكن', 'كأن', 'وإن', 'وأن', 'فإن', 'لأن',
-  'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'ثم', 'حتى',
-  'الا', 'إلا', 'غير', 'سوى', 'ولا', 'فلا', 'وما', 'فما', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
-  'يا', 'أيها', 'ياأيها', 'الذي', 'التي', 'الذين', 'اللاتي', 'إذا', 'إذ', 'لو', 'لولا',
-  'واذ', 'فإذ', 'فإذا', 'وإذا', 'ومن', 'ومما', 'وفي', 'وعلى',
-]);
-
-// শেষের অংশের শুরুতে যেসব অসম্পূর্ণ অব্যয় থাকা উচিত নয় (থাকলে আগের শব্দ যুক্ত করা হয়)
-const DANGLING_END_WORDS = new Set([
-  'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'عند', 'بين', 'بعد', 'قبل',
-  'إن', 'ان', 'أن', 'الا', 'إلا', 'غير', 'سوى',
-  'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'ثم', 'حتى',
-  'ولا', 'فلا', 'وما', 'فما', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
-  'وإن', 'وأن', 'فإن', 'لأن', 'الذي', 'التي', 'الذين', 'إذا', 'إذ', 'لو', 'لولا',
-]);
-
 /** তুলনার জন্য শব্দের হরকত সরিয়ে সাধারণ রূপ তৈরি করে */
 function normalizeForCheck(word: string): string {
   return word
@@ -98,6 +79,33 @@ function normalizeForCheck(word: string): string {
     .replace(/ى/g, 'ي')
     .trim();
 }
+
+function buildNormalizedWordSet(words: string[]): Set<string> {
+  return new Set(words.map(normalizeForCheck).filter(Boolean));
+}
+
+// যেসব অব্যয়/সর্বনামের ওপর শুরুর অংশ থামলে বাক্য অসম্পূর্ণ শোনায় (Ayat al-Kursi 2:255 'الا' সহ)
+const DANGLING_START_WORDS = buildNormalizedWordSet([
+  'في', 'من', 'على', 'إلى', 'الى', 'عن', 'مع', 'عند', 'بين', 'بعد', 'قبل',
+  'إن', 'ان', 'أن', 'إنما', 'انما', 'لعل', 'ليت', 'لكن', 'كأن', 'وإن', 'وأن', 'فإن', 'لأن',
+  'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'ثم', 'حتى',
+  'الا', 'إلا', 'غير', 'سوى', 'ولا', 'فلا', 'وما', 'فما', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
+  'يا', 'أيها', 'ياأيها', 'الذي', 'التي', 'الذين', 'اللاتي', 'إذا', 'إذ', 'لو', 'لولا',
+  'واذ', 'فإذ', 'فإذا', 'وإذا', 'ومن', 'ومما', 'وفي', 'وعلى',
+]);
+
+// শেষের অংশের শুরুতে যেসব অব্যয়/সংযোজক থাকা কখনোই উচিত নয় (من، عن، في، إلى/الى، على، حتى، ثم ইত্যাদি)
+const DANGLING_END_WORDS = buildNormalizedWordSet([
+  'من', 'عن', 'في', 'إلى', 'الى', 'على', 'حتى', 'ثم', 'مع', 'عند', 'بين', 'بعد', 'قبل',
+  'ومن', 'وعن', 'وفي', 'والى', 'وإلى', 'وعلى', 'وحتى', 'وثم', 'ومع',
+  'فمن', 'فعن', 'ففي', 'فالى', 'فإلى', 'فعلى', 'فحتى', 'فثم',
+  'إن', 'ان', 'أن', 'وإن', 'وأن', 'فإن', 'لأن', 'إنما', 'انما', 'لكن', 'لعل', 'ليت', 'كأن',
+  'الا', 'إلا', 'ألا', 'اما', 'أما', 'إما', 'غير', 'سوى',
+  'لا', 'ما', 'لم', 'لن', 'قد', 'هل', 'بل', 'أم', 'أو', 'واو',
+  'ولا', 'فلا', 'وما', 'فما', 'ولم', 'ولن', 'كما', 'بما', 'مما', 'عما', 'فيما', 'لما',
+  'الذي', 'التي', 'الذين', 'اللاتي', 'إذا', 'إذ', 'وإذا', 'فإذا', 'لو', 'لولا',
+  'يا', 'أيها', 'ياأيها',
+]);
 
 /** টোকেনটি আসল আরবি শব্দ নাকি শুধু ওয়াকফ/আয়াত নম্বর তা যাচাই করে */
 function isActualWord(token: string): boolean {
@@ -296,20 +304,37 @@ export function smartTrimArabicAyahsWithMeta(
     }
   }
 
-  // ২. শেষের অংশের শুরুর সীমা নির্ধারণ
+  // ২. শেষের অংশের শুরুর সীমা নির্ধারণ (কখনোই من, عن, في, إلى/الى, على, حتى, ثم ইত্যাদি দিয়ে শুরু হবে না)
   let endWordCount = Math.min(safeEndWords, safeMaxPerSide, wordIndices.length);
   let endStartWordPos = Math.max(0, wordIndices.length - endWordCount);
 
-  // শেষের অংশের ঠিক আগের শব্দটি যদি অসম্পূর্ণ অব্যয় (যেমন فِي বা مِنْ) হয়, তবে সেটিকেও সাথে নেওয়া
-  while (endWordCount < safeMaxPerSide && endStartWordPos > startWordCount) {
-    const prevWordToken = tokens[wordIndices[endStartWordPos - 1]];
-    if (DANGLING_END_WORDS.has(normalizeForCheck(prevWordToken))) {
-      endWordCount++;
-      endStartWordPos--;
-    } else {
-      break;
+  const ensureValidClosingStart = () => {
+    // ২ক. শেষের অংশের প্রথম শব্দ বা ঠিক আগের শব্দ অব্যয় হলে আগের শব্দ যুক্ত করা (maxWordsPerSide সীমার মধ্যে)
+    while (endWordCount < safeMaxPerSide && endStartWordPos > startWordCount) {
+      const firstEndToken = tokens[wordIndices[endStartWordPos]];
+      const prevWordToken = tokens[wordIndices[endStartWordPos - 1]];
+      if (
+        DANGLING_END_WORDS.has(normalizeForCheck(firstEndToken)) ||
+        DANGLING_END_WORDS.has(normalizeForCheck(prevWordToken))
+      ) {
+        endWordCount++;
+        endStartWordPos--;
+      } else {
+        break;
+      }
     }
-  }
+
+    // ২খ. সীমায় পৌঁছে গেলেও যদি প্রথম শব্দ অব্যয় থাকে, তবে সামনের দিকে সরে পরিষ্কার শব্দ থেকে শুরু করা
+    while (
+      endStartWordPos < wordIndices.length - 1 &&
+      DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]]))
+    ) {
+      endStartWordPos++;
+      endWordCount = wordIndices.length - endStartWordPos;
+    }
+  };
+
+  ensureValidClosingStart();
 
   // ৩. স্পয়লার গার্ড (Q2/Q3-এ মুতাশাবিহাত পার্থক্য বাক্যাংশ যেন ট্রিম প্রিভিউতে প্রকাশ না পায়)
   let spoilerGuarded = false;
@@ -345,6 +370,14 @@ export function smartTrimArabicAyahsWithMeta(
         break;
       }
     }
+
+    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় নেই
+    while (
+      endStartWordPos < wordIndices.length - 1 &&
+      DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]]))
+    ) {
+      endStartWordPos++;
+    }
   }
 
   const startEndTokenIdx = wordIndices[Math.max(0, startWordCount - 1)];
@@ -378,19 +411,20 @@ export function smartTrimArabicAyahsWithMeta(
 }
 
 /**
- * Policy v1.0 Markaz Exam Paper trimmer:
- * Keeps 3–5 opening & closing words (default 4 + 4), allows prefix collision extension up to 7 words,
- * and enforces Mutashabihat spoiler guard while preserving full Indo-Pak harakat/tashdid.
+ * Unified Exam Paper trimmer (Markaz-First, Bulk Generator, and manual trim):
+ * Keeps 8 opening & 6 closing words by default, allows prefix collision / dangling-particle
+ * extension up to 10 words, enforces Mutashabihat spoiler guard, forbids opening on 'الا',
+ * and guarantees closing never starts with من/عن/في/على/إلى/حتى/ثم while preserving harakat.
  */
 export function smartTrimForExamPaper(
   rawText: string,
   options: Omit<SmartTrimOptions, 'startWords' | 'endWords' | 'maxWordsPerSide'> = {}
 ): SmartTrimResult {
   return smartTrimArabicAyahsWithMeta(rawText, {
-    startWords: 4,
-    endWords: 4,
-    maxWordsPerSide: 7,
-    maxCollisionStartWords: 7,
+    startWords: 8,
+    endWords: 6,
+    maxWordsPerSide: 10,
+    maxCollisionStartWords: 10,
     ...options,
   });
 }

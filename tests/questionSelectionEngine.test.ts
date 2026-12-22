@@ -480,11 +480,11 @@ test('smartTrimArabicAyahs handles all 8 edge cases (empty, short, harakat, waqf
     true
   );
 
-  // 6. Dangling preposition before closing snippet (مِنْ) is pulled into closing snippet
+  // 6. Dangling preposition before closing snippet (مِنْ) must NEVER start the closing snippet
   const textWithDanglingEnd =
     'كَتَبَ اللَّهُ الرَّحْمَةَ عَلَى نَفْسِهِ لِيَجْمَعَنَّكُمْ يَوْمَ الْقِيَامَةِ مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ';
   assert.equal(
-    smartTrimArabicAyahs(textWithDanglingEnd, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }).endsWith(' ... مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ'),
+    smartTrimArabicAyahs(textWithDanglingEnd, { startWords: 4, endWords: 4, maxWordsPerSide: 6 }).endsWith(' ... الْقِيَامَةِ مِنْ كُلِّ مَكَانٍ بَعِيدٍ قَرِيبٍ'),
     true
   );
 

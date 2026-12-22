@@ -9,26 +9,36 @@ import {
   Scissors,
   RotateCcw,
   Check,
+  X,
 } from 'lucide-react';
 import {
   fetchSurahVerses,
   getCachedSurahVerses,
   type SurahAyahText,
 } from '../utils/quranApiService';
-import { getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
+import { getSurahByNumber, surahList, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
 import { smartTrimArabicAyahsWithMeta } from '../utils/arabicTrim';
 import type { MushafDataset, MushafPage } from '../utils/mushafTypes';
 import {
-  ayahRefKey,
   buildDistributedPageLines,
+  compareAyahRefs,
   computeSelectionMetrics,
+  computeWordSelectionMetrics,
+  findSurahStartPrintPage,
   formatRangeLabelBn,
   isAyahInRange,
   isSameAyah,
+  isSameWordRef,
+  isWordInRange,
   normalizeSelectionRange,
+  normalizeWordRange,
+  splitAyahWords,
+  wordRefKey,
   type AyahRef,
   type AyahSelectionRange,
+  type AyahWordRef,
   type DistributedMushafLine,
+  type WordSelectionRange,
 } from '../utils/mushafLayout';
 
 export type MushafViewMode = 'mushaf' | 'list';
@@ -135,9 +145,21 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
     return null;
   }, [initialSelection, highlightSurah, highlightFromAyah, highlightToAyah]);
 
-  const [selectionRange, setSelectionRange] = useState<AyahSelectionRange | null>(derivedInitialRange);
-  const [anchorAyah, setAnchorAyah] = useState<AyahRef | null>(null);
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const toFullAyahWordRange = (ref: AyahRef): WordSelectionRange => ({
+    start: { surah: ref.surah, ayah: ref.ayah, wordIndex: 0 },
+    end: { surah: ref.surah, ayah: ref.ayah, wordIndex: 9999 },
+  });
+
+  const [activeSlot, setActiveSlot] = useState<'start' | 'end'>('start');
+  const [startSelection, setStartSelection] = useState<WordSelectionRange | null>(() =>
+    derivedInitialRange ? toFullAyahWordRange(derivedInitialRange.start) : null
+  );
+  const [endSelection, setEndSelection] = useState<WordSelectionRange | null>(() =>
+    derivedInitialRange && !isSameAyah(derivedInitialRange.start, derivedInitialRange.end)
+      ? toFullAyahWordRange(derivedInitialRange.end)
+      : null
+  );
+  const [anchor, setAnchor] = useState<{ ref: AyahWordRef; fullAyah: boolean } | null>(null);
   const [useSmartTrim, setUseSmartTrim] = useState<boolean>(defaultUseSmartTrim);
 
   // Keep page & selection synchronized when parent switches question / target reference
@@ -145,10 +167,46 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
 
   useEffect(() => {
     setNavPrintPage(null);
-    setSelectionRange(derivedInitialRange);
-    setAnchorAyah(null);
+    if (derivedInitialRange) {
+      setStartSelection(toFullAyahWordRange(derivedInitialRange.start));
+      setEndSelection(
+        !isSameAyah(derivedInitialRange.start, derivedInitialRange.end)
+          ? toFullAyahWordRange(derivedInitialRange.end)
+          : null
+      );
+    } else {
+      setStartSelection(null);
+      setEndSelection(null);
+    }
+    setActiveSlot('start');
+    setAnchor(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncKey]);
+
+  // Combined ayah-level spanning range from earliest picked point to latest picked point
+  const selectionRange: AyahSelectionRange | null = useMemo(() => {
+    const refs: AyahRef[] = [];
+    if (startSelection) {
+      refs.push(
+        { surah: startSelection.start.surah, ayah: startSelection.start.ayah },
+        { surah: startSelection.end.surah, ayah: startSelection.end.ayah }
+      );
+    }
+    if (endSelection) {
+      refs.push(
+        { surah: endSelection.start.surah, ayah: endSelection.start.ayah },
+        { surah: endSelection.end.surah, ayah: endSelection.end.ayah }
+      );
+    }
+    if (refs.length === 0) return null;
+    let minRef = refs[0];
+    let maxRef = refs[0];
+    for (let i = 1; i < refs.length; i++) {
+      if (compareAyahRefs(refs[i], minRef) < 0) minRef = refs[i];
+      if (compareAyahRefs(refs[i], maxRef) > 0) maxRef = refs[i];
+    }
+    return { start: minRef, end: maxRef };
+  }, [startSelection, endSelection]);
 
   // Resolve exact Mushaf page from the active 15-line dataset
   const resolvedPage: MushafPage | undefined = useMemo(() => {
@@ -294,13 +352,34 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
     };
   }, [pageSurahKey, retryToken]);
 
-  // Compute exact cross-page selection metrics & combined text
+  // Compute exact metrics & Arabic slices for opening slot, closing slot, and full spanning range
+  const startMetrics = useMemo(() => {
+    if (!startSelection) return null;
+    return computeWordSelectionMetrics(mushafDataset, startSelection, surahTexts, getCachedSurahVerses);
+  }, [mushafDataset, startSelection, surahTexts]);
+
+  const endMetrics = useMemo(() => {
+    if (!endSelection) return null;
+    return computeWordSelectionMetrics(mushafDataset, endSelection, surahTexts, getCachedSurahVerses);
+  }, [mushafDataset, endSelection, surahTexts]);
+
   const selectionMetrics = useMemo(() => {
     if (!selectionRange) return null;
     return computeSelectionMetrics(mushafDataset, selectionRange, surahTexts, getCachedSurahVerses);
   }, [mushafDataset, selectionRange, surahTexts]);
 
-  const missingRangeSurahKey = selectionMetrics?.missingSurahs.join(',') ?? '';
+  const hasActiveSelection = Boolean(startSelection || endSelection);
+  const startText = startMetrics?.fullText?.trim() ?? '';
+  const endText = endMetrics?.fullText?.trim() ?? '';
+  const hasBothParts = Boolean(startSelection && endSelection && startText && endText);
+
+  const missingRangeSurahKey = useMemo(() => {
+    const set = new Set<number>();
+    startMetrics?.missingSurahs.forEach((s) => set.add(s));
+    endMetrics?.missingSurahs.forEach((s) => set.add(s));
+    selectionMetrics?.missingSurahs.forEach((s) => set.add(s));
+    return Array.from(set).sort((a, b) => a - b).join(',');
+  }, [startMetrics, endMetrics, selectionMetrics]);
 
   // Auto-prefetch any surahs inside a cross-page selection that haven't been loaded yet
   useEffect(() => {
@@ -342,25 +421,43 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
   }, [missingRangeSurahKey]);
 
   const trimResult = useMemo(() => {
-    const raw = selectionMetrics?.fullText ?? '';
+    if (hasBothParts) {
+      return {
+        text: `${startText} ... ${endText}`,
+        wasTrimmed: true,
+        openingPhrase: startText,
+        closingPhrase: endText,
+        totalWords: (startMetrics?.wordCount ?? 0) + (endMetrics?.wordCount ?? 0),
+      };
+    }
+    const raw = startText || endText || '';
     if (!raw) return { text: '', wasTrimmed: false, openingPhrase: '', closingPhrase: '', totalWords: 0 };
     return smartTrimArabicAyahsWithMeta(raw);
-  }, [selectionMetrics?.fullText]);
+  }, [hasBothParts, startText, endText, startMetrics?.wordCount, endMetrics?.wordCount]);
 
   const applyPayload: MushafApplyPayload | null = useMemo(() => {
-    if (!selectionMetrics || !selectionMetrics.fullText) return null;
+    if (!selectionMetrics) return null;
+    const singleRaw = startText || endText;
+    if (!hasBothParts && !singleRaw) return null;
+
+    const finalText = hasBothParts
+      ? `${startText} ... ${endText}`
+      : useSmartTrim
+        ? trimResult.text
+        : singleRaw;
+
     return {
       page: selectionMetrics.pageStr || String(resolvedPage?.print_page ?? resolvedPage?.page_number ?? targetPage),
       surah: selectionMetrics.surahStr,
       ayat: selectionMetrics.ayatStr,
-      text: useSmartTrim ? trimResult.text : selectionMetrics.fullText,
-      fullText: selectionMetrics.fullText,
+      text: finalText,
+      fullText: selectionMetrics.fullText || singleRaw,
       totalLines: selectionMetrics.totalLines,
       pagesCovered: selectionMetrics.pagesCovered,
-      wasTrimmed: useSmartTrim && trimResult.wasTrimmed,
+      wasTrimmed: hasBothParts || (useSmartTrim && trimResult.wasTrimmed),
       ayahCount: selectionMetrics.ayahCount,
     };
-  }, [selectionMetrics, useSmartTrim, trimResult, resolvedPage, targetPage]);
+  }, [selectionMetrics, hasBothParts, startText, endText, useSmartTrim, trimResult, resolvedPage, targetPage]);
 
   // Notify parent when selection or trim changes
   useEffect(() => {
@@ -439,29 +536,132 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
     return list.find((a) => a.ayah === ayahNum)?.arabic ?? null;
   };
 
-  // Two-click start/end range click handler
-  const handleAyahClick = (surah: number, ayah: number) => {
-    if (!isSelectable) return;
-    const clicked: AyahRef = { surah, ayah };
+  const getAyahLastWordIndex = (surahNum: number, ayahNum: number): number => {
+    const raw = getAyahArabic(surahNum, ayahNum);
+    if (!raw) return 9999;
+    const words = splitAyahWords(raw);
+    return words.length > 0 ? words.length - 1 : 9999;
+  };
 
-    if (!anchorAyah) {
-      // First click: immediately highlight this ayah and prompt for optional end ayah
-      setAnchorAyah(clicked);
-      setSelectionRange({ start: clicked, end: clicked });
-    } else if (isSameAyah(anchorAyah, clicked)) {
-      // Clicking the same ayah confirms a single-ayah selection
-      setSelectionRange({ start: clicked, end: clicked });
-      setAnchorAyah(null);
+  const commitSlotRange = (
+    slot: 'start' | 'end',
+    startRef: AyahWordRef,
+    endRef: AyahWordRef,
+    autoAdvanceToEnd = false
+  ) => {
+    const normalized = normalizeWordRange(startRef, endRef);
+    if (slot === 'start') {
+      setStartSelection(normalized);
+      if (autoAdvanceToEnd) setActiveSlot('end');
     } else {
-      // Second click: complete the full start..end range (even across pages!)
-      setSelectionRange(normalizeSelectionRange(anchorAyah, clicked));
-      setAnchorAyah(null);
+      setEndSelection(normalized);
     }
   };
 
+  const resolveEndpointWithAnchor = (
+    currentAnchor: { ref: AyahWordRef; fullAyah: boolean },
+    clicked: AyahWordRef,
+    clickedIsFullAyah: boolean
+  ): [AyahWordRef, AyahWordRef] => {
+    const anchorAyahPos = currentAnchor.ref.surah * 10000 + currentAnchor.ref.ayah;
+    const clickedAyahPos = clicked.surah * 10000 + clicked.ayah;
+    const anchorLast = currentAnchor.fullAyah
+      ? getAyahLastWordIndex(currentAnchor.ref.surah, currentAnchor.ref.ayah)
+      : currentAnchor.ref.wordIndex;
+    const clickedLast = clickedIsFullAyah
+      ? getAyahLastWordIndex(clicked.surah, clicked.ayah)
+      : clicked.wordIndex;
+
+    if (clickedAyahPos === anchorAyahPos) {
+      if (currentAnchor.fullAyah && clickedIsFullAyah) {
+        return [
+          { surah: clicked.surah, ayah: clicked.ayah, wordIndex: 0 },
+          { surah: clicked.surah, ayah: clicked.ayah, wordIndex: clickedLast },
+        ];
+      }
+      const aIdx = currentAnchor.fullAyah ? 0 : currentAnchor.ref.wordIndex;
+      const cIdx = clickedIsFullAyah ? clickedLast : clicked.wordIndex;
+      return [
+        { surah: clicked.surah, ayah: clicked.ayah, wordIndex: Math.min(aIdx, cIdx) },
+        { surah: clicked.surah, ayah: clicked.ayah, wordIndex: Math.max(aIdx, cIdx) },
+      ];
+    }
+
+    if (anchorAyahPos < clickedAyahPos) {
+      const startWord = currentAnchor.fullAyah ? 0 : currentAnchor.ref.wordIndex;
+      const endWord = clickedIsFullAyah ? clickedLast : clicked.wordIndex;
+      return [
+        { surah: currentAnchor.ref.surah, ayah: currentAnchor.ref.ayah, wordIndex: startWord },
+        { surah: clicked.surah, ayah: clicked.ayah, wordIndex: endWord },
+      ];
+    }
+
+    // Backward selection (clicked earlier ayah than anchor)
+    const startWord = clickedIsFullAyah ? 0 : clicked.wordIndex;
+    const endWord = currentAnchor.fullAyah ? anchorLast : currentAnchor.ref.wordIndex;
+    return [
+      { surah: clicked.surah, ayah: clicked.ayah, wordIndex: startWord },
+      { surah: currentAnchor.ref.surah, ayah: currentAnchor.ref.ayah, wordIndex: endWord },
+    ];
+  };
+
+  // Word click inside the active slot (start or end): supports single word or multi-word partial ayah
+  const handleWordClick = (surah: number, ayah: number, wordIndex: number) => {
+    if (!isSelectable) return;
+    const clicked: AyahWordRef = { surah, ayah, wordIndex };
+    if (!anchor) {
+      setAnchor({ ref: clicked, fullAyah: false });
+      commitSlotRange(activeSlot, clicked, clicked, false);
+    } else if (!anchor.fullAyah && isSameWordRef(anchor.ref, clicked)) {
+      commitSlotRange(activeSlot, clicked, clicked, activeSlot === 'start');
+      setAnchor(null);
+    } else {
+      const [sRef, eRef] = resolveEndpointWithAnchor(anchor, clicked, false);
+      commitSlotRange(activeSlot, sRef, eRef, activeSlot === 'start');
+      setAnchor(null);
+    }
+  };
+
+  // Ayah marker (۝) or ayah header click inside the active slot: selects full ayah immediately
+  const handleAyahMarkerClick = (surah: number, ayah: number) => {
+    if (!isSelectable) return;
+    const lastIdx = getAyahLastWordIndex(surah, ayah);
+    const startRef: AyahWordRef = { surah, ayah, wordIndex: 0 };
+    const endRef: AyahWordRef = { surah, ayah, wordIndex: lastIdx };
+
+    if (!anchor) {
+      commitSlotRange(activeSlot, startRef, endRef, activeSlot === 'start');
+    } else {
+      const [sRef, eRef] = resolveEndpointWithAnchor(anchor, startRef, true);
+      commitSlotRange(activeSlot, sRef, eRef, activeSlot === 'start');
+      setAnchor(null);
+    }
+  };
+
+  const handleSelectSlot = (slot: 'start' | 'end') => {
+    setActiveSlot(slot);
+    setAnchor(null);
+  };
+
+  const handleClearSlot = (slot: 'start' | 'end') => {
+    if (slot === 'start') setStartSelection(null);
+    else setEndSelection(null);
+    setActiveSlot(slot);
+    setAnchor(null);
+  };
+
   const handleResetSelection = () => {
-    setAnchorAyah(null);
-    setSelectionRange(null);
+    setAnchor(null);
+    setStartSelection(null);
+    setEndSelection(null);
+    setActiveSlot('start');
+  };
+
+  const handleSurahJump = (surahNum: number) => {
+    const startPage = findSurahStartPrintPage(mushafDataset, surahNum);
+    if (startPage !== null) {
+      setNavPrintPage(startPage);
+    }
   };
 
   const handleJumpSubmit = (e: React.FormEvent) => {
@@ -505,6 +705,19 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {extraHeaderAction}
+          <select
+            value={uniqueSurahs[0] ?? 1}
+            onChange={(e) => handleSurahJump(Number(e.target.value))}
+            aria-label="সূরা পরিবর্তন করুন"
+            title="সূরা নির্বাচন করে সরাসরি সেই সূরার শুরুতে যান"
+            className="max-w-[165px] px-2 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+          >
+            {surahList.map((s) => (
+              <option key={s.number} value={s.number}>
+                {toBanglaDigits(s.number)}. {s.nameBn}
+              </option>
+            ))}
+          </select>
           <form onSubmit={handleJumpSubmit} className="inline-flex items-center gap-1">
             <button
               type="button"
@@ -577,38 +790,59 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
         </div>
 
         {isSelectable && (
-          <div className="flex items-center gap-2.5 text-xs text-slate-600 tabular-nums min-w-0">
-            {anchorAyah ? (
-              <span className="text-amber-800 font-medium truncate">
-                শুরু: {getSurahNameBn(anchorAyah.surah)} ({toBanglaDigits(anchorAyah.ayah)}) — শেষ আয়াতে ক্লিক করুন
-              </span>
-            ) : selectionRange && selectionMetrics ? (
-              <span className="truncate">
-                নির্বাচিত:{' '}
-                <strong className="text-teal-800">
-                  {formatRangeLabelBn(selectionRange, getSurahNameBn, toBanglaDigits)}
-                </strong>
-                {selectionMetrics.totalLines > 0 && (
-                  <>
-                    {' '}· মোট {toBanglaDigits(selectionMetrics.totalLines)} লাইন
-                  </>
-                )}
-                {selectionMetrics.pagesCovered.length > 1 && (
-                  <>
-                    {' '}· পৃষ্ঠা {toBanglaDigits(selectionMetrics.startPrintPage)}–{toBanglaDigits(selectionMetrics.endPrintPage)}
-                  </>
-                )}
-              </span>
-            ) : (
-              <span className="text-slate-500">যেকোনো আয়াতে ক্লিক করে শুরু নির্বাচন করুন</span>
-            )}
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <button
+              type="button"
+              onClick={() => handleSelectSlot('start')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                activeSlot === 'start'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : startSelection
+                    ? 'bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <span>১. শুরুর অংশ</span>
+              {startSelection && (
+                <span className="opacity-85 tabular-nums">
+                  ({toBanglaDigits(startSelection.start.ayah)}
+                  {startSelection.end.ayah !== startSelection.start.ayah
+                    ? `–${toBanglaDigits(startSelection.end.ayah)}`
+                    : ''}
+                  )
+                </span>
+              )}
+            </button>
 
-            {(selectionRange || anchorAyah) && (
+            <button
+              type="button"
+              onClick={() => handleSelectSlot('end')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                activeSlot === 'end'
+                  ? 'bg-indigo-700 text-white border-indigo-700'
+                  : endSelection
+                    ? 'bg-indigo-50 text-indigo-800 border-indigo-300 hover:bg-indigo-100'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <span>২. শেষের অংশ</span>
+              {endSelection && (
+                <span className="opacity-85 tabular-nums">
+                  ({toBanglaDigits(endSelection.start.ayah)}
+                  {endSelection.end.ayah !== endSelection.start.ayah
+                    ? `–${toBanglaDigits(endSelection.end.ayah)}`
+                    : ''}
+                  )
+                </span>
+              )}
+            </button>
+
+            {(startSelection || endSelection || anchor) && (
               <button
                 type="button"
                 onClick={handleResetSelection}
-                className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 font-medium whitespace-nowrap flex-shrink-0"
-                title="নির্বাচন বাতিল করুন"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-800 font-medium whitespace-nowrap flex-shrink-0"
+                title="সব নির্বাচন বাতিল করুন"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>রিসেট</span>
@@ -617,6 +851,33 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
           </div>
         )}
       </div>
+
+      {/* Concise live instruction strip for active slot */}
+      {isSelectable && (
+        <div
+          className={`px-3.5 py-1.5 border-b text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+            anchor
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : activeSlot === 'start'
+                ? 'bg-teal-50/60 border-teal-100 text-teal-900'
+                : 'bg-indigo-50/60 border-indigo-100 text-indigo-900'
+          }`}
+        >
+          <span>
+            {anchor
+              ? `${activeSlot === 'start' ? 'শুরুর অংশের' : 'শেষের অংশের'} শুরুর শব্দ নির্বাচিত — শেষ শব্দে (বা পূর্ণ আয়াতের ۝ চিহ্নে) ক্লিক করুন।`
+              : activeSlot === 'start'
+                ? 'প্রশ্নের শুরুর অংশের জন্য যেকোনো শব্দ (আয়াতাংশ) অথবা আয়াত নম্বরে/۝ (পূর্ণ আয়াত) ক্লিক করুন।'
+                : 'প্রশ্নের শেষের অংশের জন্য যেকোনো শব্দ (আয়াতাংশ) অথবা আয়াত নম্বরে/۝ (পূর্ণ আয়াত) ক্লিক করুন।'}
+          </span>
+          {selectionRange && selectionMetrics && (
+            <span className="tabular-nums font-medium opacity-85 whitespace-nowrap">
+              রেঞ্জ: {formatRangeLabelBn(selectionRange, getSurahNameBn, toBanglaDigits)}
+              {selectionMetrics.totalLines > 0 && ` · ${toBanglaDigits(selectionMetrics.totalLines)} লাইন`}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Main Content Area: Tab 1 (Authentic 15-Line Mushaf) or Tab 2 (Ayah List) */}
       <div
@@ -736,50 +997,123 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                         <span className="text-xs text-slate-300">—</span>
                       ) : (
                         line.segments.map((seg) => {
-                          const ref: AyahRef = { surah: seg.surah, ayah: seg.ayah };
-                          const key = ayahRefKey(ref);
-                          const selected = isAyahInRange(ref, selectionRange);
-                          const isAnchor = isSameAyah(anchorAyah, ref);
-                          const isHovered = hoveredKey === key;
+                          const segWords = seg.isLoaded && seg.text ? splitAyahWords(seg.text) : [];
+                          const markerEndRef: AyahWordRef = {
+                            surah: seg.surah,
+                            ayah: seg.ayah,
+                            wordIndex: getAyahLastWordIndex(seg.surah, seg.ayah),
+                          };
+                          const markerInStart = isWordInRange(markerEndRef, startSelection);
+                          const markerInEnd = isWordInRange(markerEndRef, endSelection);
+                          const markerIsAnchor = Boolean(
+                            anchor?.fullAyah &&
+                              anchor.ref.surah === seg.surah &&
+                              anchor.ref.ayah === seg.ayah
+                          );
 
                           return (
                             <span
                               key={seg.key}
-                              role={isSelectable ? 'button' : undefined}
-                              tabIndex={isSelectable ? 0 : undefined}
-                              onClick={() => handleAyahClick(seg.surah, seg.ayah)}
-                              onKeyDown={(e) => {
-                                if (isSelectable && (e.key === 'Enter' || e.key === ' ')) {
-                                  e.preventDefault();
-                                  handleAyahClick(seg.surah, seg.ayah);
-                                }
-                              }}
-                              onMouseEnter={() => isSelectable && setHoveredKey(key)}
-                              onMouseLeave={() => isSelectable && setHoveredKey((curr) => (curr === key ? null : curr))}
-                              title={`${getSurahNameBn(seg.surah)} · আয়াত ${toBanglaDigits(seg.ayah)} · লাইন ${toBanglaDigits(seg.lineNumber)}${isSelectable ? ' (ক্লিক করে নির্বাচন করুন)' : ''}`}
                               className={`font-arabic ${
                                 compact ? 'text-[18px] sm:text-[20px]' : 'text-[20px] sm:text-[22px]'
-                              } leading-[2.05] rounded px-1 transition-colors inline ${
-                                isSelectable ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600' : ''
-                              } ${
-                                isAnchor
-                                  ? 'bg-amber-200/80 text-slate-950 ring-1 ring-amber-500/70'
-                                  : selected
-                                    ? 'bg-teal-100/90 text-teal-950'
-                                    : isHovered
-                                      ? 'bg-amber-100/80 text-slate-950'
-                                      : 'text-slate-900'
-                              }`}
+                              } leading-[2.05] inline`}
                               style={{ letterSpacing: 0 }}
                             >
                               {!seg.isAyahStart && seg.isFirstOnPage && (
                                 <span className="text-amber-700/80 text-sm ml-0.5 select-none">…</span>
                               )}
-                              {seg.isLoaded ? seg.text || (seg.isAyahEnd ? '' : '…') : '...'}
+                              {isSelectable && segWords.length > 0 ? (
+                                segWords.map((word, wOffset) => {
+                                  const wIdx = seg.wordStartIndex + wOffset;
+                                  const wRef: AyahWordRef = {
+                                    surah: seg.surah,
+                                    ayah: seg.ayah,
+                                    wordIndex: wIdx,
+                                  };
+                                  const inStart = isWordInRange(wRef, startSelection);
+                                  const inEnd = isWordInRange(wRef, endSelection);
+                                  const wAnchor = Boolean(
+                                    anchor &&
+                                      (anchor.fullAyah
+                                        ? anchor.ref.surah === seg.surah &&
+                                          anchor.ref.ayah === seg.ayah
+                                        : isSameWordRef(anchor.ref, wRef))
+                                  );
+                                  const activeHover =
+                                    activeSlot === 'start'
+                                      ? 'hover:bg-teal-50 text-slate-900'
+                                      : 'hover:bg-indigo-50 text-slate-900';
+
+                                  return (
+                                    <span
+                                      key={wordRefKey(wRef)}
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={() => handleWordClick(seg.surah, seg.ayah, wIdx)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
+                                          handleWordClick(seg.surah, seg.ayah, wIdx);
+                                        }
+                                      }}
+                                      title={`${getSurahNameBn(seg.surah)} · আয়াত ${toBanglaDigits(seg.ayah)} · শব্দ ${toBanglaDigits(wIdx + 1)} (${activeSlot === 'start' ? 'শুরুর অংশ' : 'শেষের অংশ'})`}
+                                      className={`cursor-pointer rounded px-0.5 mx-[1px] transition-colors inline-block focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                                        wAnchor
+                                          ? 'bg-amber-300/90 text-slate-950 ring-1 ring-amber-600/70'
+                                          : inEnd && inStart
+                                            ? 'bg-purple-100/95 text-purple-950'
+                                            : inEnd
+                                              ? 'bg-indigo-100/95 text-indigo-950'
+                                              : inStart
+                                                ? 'bg-teal-100/95 text-teal-950'
+                                                : activeHover
+                                      }`}
+                                    >
+                                      {word}
+                                    </span>
+                                  );
+                                })
+                              ) : (
+                                <span
+                                  className={`rounded px-1 ${
+                                    isAyahInRange({ surah: seg.surah, ayah: seg.ayah }, selectionRange)
+                                      ? 'bg-teal-100/70 text-teal-950'
+                                      : 'text-slate-900'
+                                  }`}
+                                >
+                                  {seg.isLoaded ? seg.text || (seg.isAyahEnd ? '' : '…') : '...'}
+                                </span>
+                              )}
                               {seg.isAyahEnd && (
                                 <span
-                                  className={`mx-1 text-[0.78em] inline-block select-none ${
-                                    selected ? 'text-teal-800 font-bold' : 'text-amber-800'
+                                  role={isSelectable ? 'button' : undefined}
+                                  tabIndex={isSelectable ? 0 : undefined}
+                                  onClick={() => handleAyahMarkerClick(seg.surah, seg.ayah)}
+                                  onKeyDown={(e) => {
+                                    if (isSelectable && (e.key === 'Enter' || e.key === ' ')) {
+                                      e.preventDefault();
+                                      handleAyahMarkerClick(seg.surah, seg.ayah);
+                                    }
+                                  }}
+                                  title={
+                                    isSelectable
+                                      ? `${activeSlot === 'start' ? 'শুরুর অংশে' : 'শেষের অংশে'} পূর্ণ আয়াত ${toBanglaDigits(seg.ayah)} নির্বাচন করুন`
+                                      : undefined
+                                  }
+                                  className={`mx-1 px-0.5 rounded text-[0.78em] inline-block select-none transition-colors ${
+                                    isSelectable
+                                      ? activeSlot === 'start'
+                                        ? 'cursor-pointer hover:bg-teal-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                                        : 'cursor-pointer hover:bg-indigo-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600'
+                                      : ''
+                                  } ${
+                                    markerIsAnchor
+                                      ? 'bg-amber-300/90 text-slate-950 font-bold ring-1 ring-amber-600/70'
+                                      : markerInEnd
+                                        ? 'bg-indigo-100/95 text-indigo-800 font-bold'
+                                        : markerInStart
+                                          ? 'bg-teal-100/95 text-teal-800 font-bold'
+                                          : 'text-amber-800'
                                   }`}
                                 >
                                   ۝{toBanglaDigits(seg.ayah)}
@@ -811,8 +1145,21 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
               const prevBlock = idx > 0 ? ayahBlocks[idx - 1] : null;
               const showSurahHeader = !prevBlock || prevBlock.surahNumber !== block.surahNumber;
               const ref: AyahRef = { surah: block.surahNumber, ayah: block.ayahNumber };
-              const selected = isAyahInRange(ref, selectionRange);
-              const isAnchor = isSameAyah(anchorAyah, ref);
+              const hasStartOnAyah = Boolean(
+                startSelection &&
+                  compareAyahRefs(ref, { surah: startSelection.start.surah, ayah: startSelection.start.ayah }) >= 0 &&
+                  compareAyahRefs(ref, { surah: startSelection.end.surah, ayah: startSelection.end.ayah }) <= 0
+              );
+              const hasEndOnAyah = Boolean(
+                endSelection &&
+                  compareAyahRefs(ref, { surah: endSelection.start.surah, ayah: endSelection.start.ayah }) >= 0 &&
+                  compareAyahRefs(ref, { surah: endSelection.end.surah, ayah: endSelection.end.ayah }) <= 0
+              );
+              const isAyahAnchor = Boolean(
+                anchor &&
+                  anchor.ref.surah === block.surahNumber &&
+                  anchor.ref.ayah === block.ayahNumber
+              );
               const arabic = getAyahArabic(block.surahNumber, block.ayahNumber);
               const lineLabel =
                 block.startLine === block.endLine
@@ -828,52 +1175,121 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                   )}
 
                   <div
-                    role={isSelectable ? 'button' : undefined}
-                    tabIndex={isSelectable ? 0 : undefined}
-                    onClick={() => handleAyahClick(block.surahNumber, block.ayahNumber)}
-                    onKeyDown={(e) => {
-                      if (isSelectable && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        handleAyahClick(block.surahNumber, block.ayahNumber);
-                      }
-                    }}
                     className={`px-4 py-3 transition-colors ${
-                      isSelectable ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600' : ''
-                    } ${
-                      isAnchor
-                        ? 'bg-amber-50 hover:bg-amber-100/70'
-                        : selected
-                          ? 'bg-teal-50/80 hover:bg-teal-50'
-                          : 'hover:bg-slate-50'
+                      isAyahAnchor && anchor?.fullAyah
+                        ? 'bg-amber-50'
+                        : hasEndOnAyah && hasStartOnAyah
+                          ? 'bg-purple-50/50'
+                          : hasEndOnAyah
+                            ? 'bg-indigo-50/60'
+                            : hasStartOnAyah
+                              ? 'bg-teal-50/60'
+                              : 'hover:bg-slate-50/70'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1 tabular-nums">
-                      <span className={selected ? 'font-semibold text-teal-800' : 'text-slate-700 font-medium'}>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5 tabular-nums">
+                      <button
+                        type="button"
+                        disabled={!isSelectable}
+                        onClick={() => handleAyahMarkerClick(block.surahNumber, block.ayahNumber)}
+                        title={
+                          isSelectable
+                            ? `${activeSlot === 'start' ? 'শুরুর অংশে' : 'শেষের অংশে'} পূর্ণ আয়াত ${toBanglaDigits(block.ayahNumber)} নির্বাচন করুন`
+                            : undefined
+                        }
+                        className={`text-left rounded px-1.5 py-0.5 -ml-1.5 transition-colors ${
+                          isSelectable
+                            ? activeSlot === 'start'
+                              ? 'hover:bg-teal-100 cursor-pointer'
+                              : 'hover:bg-indigo-100 cursor-pointer'
+                            : ''
+                        } ${
+                          hasEndOnAyah
+                            ? 'font-semibold text-indigo-800'
+                            : hasStartOnAyah
+                              ? 'font-semibold text-teal-800'
+                              : 'text-slate-700 font-medium'
+                        }`}
+                      >
                         আয়াত {toBanglaDigits(block.ayahNumber)}
-                        {isAnchor && <span className="ml-2 text-amber-800">· শুরু নির্বাচিত</span>}
-                        {!isAnchor && selected && isSameAyah(selectionRange?.start ?? null, ref) && (
-                          <span className="ml-2 text-teal-700">· শুরু</span>
+                        {hasStartOnAyah && (
+                          <span className="ml-2 text-teal-700 font-semibold">· শুরুর অংশ</span>
                         )}
-                        {!isAnchor &&
-                          selected &&
-                          !isSameAyah(selectionRange?.start ?? null, ref) &&
-                          isSameAyah(selectionRange?.end ?? null, ref) && (
-                            <span className="ml-2 text-teal-700">· শেষ</span>
-                          )}
-                      </span>
+                        {hasEndOnAyah && (
+                          <span className="ml-2 text-indigo-700 font-semibold">· শেষের অংশ</span>
+                        )}
+                        {isAyahAnchor && (
+                          <span className="ml-2 text-amber-800">· নির্বাচন চলছে</span>
+                        )}
+                      </button>
                       <span className="text-slate-500">
                         {block.isPartialFromPrev && 'আগের পৃষ্ঠা থেকে চলমান · '}
                         {block.continuesToNext && 'পরের পৃষ্ঠায় চলমান · '}
                         {lineLabel}
                       </span>
                     </div>
-                    <p
-                      dir="rtl"
-                      className="font-arabic text-xl sm:text-2xl leading-[2.1] text-slate-900 text-right"
-                      style={{ letterSpacing: 0 }}
-                    >
-                      {arabic ?? 'লোড হচ্ছে...'}
-                    </p>
+                    {isSelectable && arabic ? (
+                      <p
+                        dir="rtl"
+                        className="font-arabic text-xl sm:text-2xl leading-[2.1] text-slate-900 text-right flex flex-wrap gap-x-1 gap-y-0.5 justify-start"
+                        style={{ letterSpacing: 0 }}
+                      >
+                        {splitAyahWords(arabic).map((word, wIdx) => {
+                          const wRef: AyahWordRef = {
+                            surah: block.surahNumber,
+                            ayah: block.ayahNumber,
+                            wordIndex: wIdx,
+                          };
+                          const inStart = isWordInRange(wRef, startSelection);
+                          const inEnd = isWordInRange(wRef, endSelection);
+                          const wAnchor = Boolean(
+                            anchor &&
+                              (anchor.fullAyah
+                                ? anchor.ref.surah === block.surahNumber &&
+                                  anchor.ref.ayah === block.ayahNumber
+                                : isSameWordRef(anchor.ref, wRef))
+                          );
+                          return (
+                            <span
+                              key={wordRefKey(wRef)}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => handleWordClick(block.surahNumber, block.ayahNumber, wIdx)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleWordClick(block.surahNumber, block.ayahNumber, wIdx);
+                                }
+                              }}
+                              title={`আয়াত ${toBanglaDigits(block.ayahNumber)} · শব্দ ${toBanglaDigits(wIdx + 1)}`}
+                              className={`cursor-pointer rounded px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                                wAnchor
+                                  ? 'bg-amber-300/90 text-slate-950 ring-1 ring-amber-600/70'
+                                  : inEnd && inStart
+                                    ? 'bg-purple-100/95 text-purple-950'
+                                    : inEnd
+                                      ? 'bg-indigo-100/95 text-indigo-950'
+                                      : inStart
+                                        ? 'bg-teal-100/95 text-teal-950'
+                                        : activeSlot === 'start'
+                                          ? 'hover:bg-teal-50 text-slate-900'
+                                          : 'hover:bg-indigo-50 text-slate-900'
+                              }`}
+                            >
+                              {word}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    ) : (
+                      <p
+                        dir="rtl"
+                        className="font-arabic text-xl sm:text-2xl leading-[2.1] text-slate-900 text-right"
+                        style={{ letterSpacing: 0 }}
+                      >
+                        {arabic ?? 'লোড হচ্ছে...'}
+                      </p>
+                    )}
                   </div>
                 </div>
               );
@@ -888,33 +1304,108 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
         )}
       </div>
 
-      {/* Smart Auto-Trim Live Preview & Apply Footer */}
+      {/* Two-Part Preview & Apply Footer */}
       {renderApplyBar && (
         <div className="border-t border-slate-200 bg-slate-50 px-3.5 py-3 space-y-2.5">
-          {selectionRange && selectionMetrics ? (
+          {hasActiveSelection && selectionMetrics ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <label className="inline-flex items-center gap-1.5 text-slate-800 font-medium cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={useSmartTrim}
-                    onChange={(e) => setUseSmartTrim(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                  />
-                  <Scissors className="w-3.5 h-3.5 text-teal-700" />
-                  <span>স্মার্ট সংক্ষিপ্ত (শুরু ... শেষ)</span>
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div
+                  onClick={() => handleSelectSlot('start')}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') handleSelectSlot('start');
+                  }}
+                  className={`rounded-lg border px-2.5 py-1.5 cursor-pointer transition-colors ${
+                    activeSlot === 'start'
+                      ? 'bg-teal-50/90 border-teal-400'
+                      : 'bg-white border-slate-200 hover:border-teal-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-teal-800 mb-0.5">
+                    <span>১. শুরুর অংশ</span>
+                    {startSelection && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleClearSlot('start');
+                        }}
+                        aria-label="শুরুর অংশ মুছুন"
+                        className="text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <p
+                    dir="rtl"
+                    className="font-arabic text-sm sm:text-base leading-[1.85] text-slate-900 text-right truncate"
+                    style={{ letterSpacing: 0 }}
+                  >
+                    {startText || 'নির্বাচন করা হয়নি'}
+                  </p>
+                </div>
 
-                <span className="text-slate-500 tabular-nums">
-                  {rangeLoading
-                    ? 'নির্বাচিত আয়াতের টেক্সট লোড হচ্ছে...'
-                    : useSmartTrim
-                      ? trimResult.wasTrimmed
-                        ? `মাঝের অংশ বাদ (${toBanglaDigits(selectionMetrics.ayahCount)} আয়াত)`
-                        : 'ছোট টেক্সট — সম্পূর্ণ রাখা হবে'
-                      : `সম্পূর্ণ টেক্সট (${toBanglaDigits(selectionMetrics.ayahCount)} আয়াত)`}
-                </span>
+                <div
+                  onClick={() => handleSelectSlot('end')}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') handleSelectSlot('end');
+                  }}
+                  className={`rounded-lg border px-2.5 py-1.5 cursor-pointer transition-colors ${
+                    activeSlot === 'end'
+                      ? 'bg-indigo-50/90 border-indigo-400'
+                      : 'bg-white border-slate-200 hover:border-indigo-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-indigo-800 mb-0.5">
+                    <span>২. শেষের অংশ</span>
+                    {endSelection && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleClearSlot('end');
+                        }}
+                        aria-label="শেষের অংশ মুছুন"
+                        className="text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <p
+                    dir="rtl"
+                    className="font-arabic text-sm sm:text-base leading-[1.85] text-slate-900 text-right truncate"
+                    style={{ letterSpacing: 0 }}
+                  >
+                    {endText || 'নির্বাচন করা হয়নি (ঐচ্ছিক)'}
+                  </p>
+                </div>
               </div>
+
+              {!hasBothParts && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <label className="inline-flex items-center gap-1.5 text-slate-800 font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={useSmartTrim}
+                      onChange={(e) => setUseSmartTrim(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <Scissors className="w-3.5 h-3.5 text-teal-700" />
+                    <span>স্মার্ট সংক্ষিপ্ত (শুরু ... শেষ)</span>
+                  </label>
+                  <span className="text-slate-500 text-[11px]">
+                    {rangeLoading
+                      ? 'নির্বাচিত আয়াতের টেক্সট লোড হচ্ছে...'
+                      : 'চাইলে “২. শেষের অংশ” নির্বাচন করুন'}
+                  </span>
+                </div>
+              )}
 
               {!rangeLoading && applyPayload && (
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 max-h-24 overflow-y-auto">
@@ -953,7 +1444,7 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
             </>
           ) : (
             <p className="text-xs text-slate-500 text-center py-1">
-              উপরের মুসহাফ পৃষ্ঠা বা আয়াত তালিকা থেকে শুরুর ও শেষের আয়াতে ক্লিক করে নির্বাচন করুন।
+              প্রথমে প্রশ্নের <strong>১. শুরুর অংশ</strong> এবং এরপর <strong>২. শেষের অংশ</strong>-এর জন্য যেকোনো শব্দ বা পূর্ণ আয়াত (۝) নির্বাচন করুন।
             </p>
           )}
         </div>

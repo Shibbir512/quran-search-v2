@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  smartTrimArabicAyahs,
   smartTrimArabicAyahsWithMeta,
   smartTrimForExamPaper,
   extractNormalizedPrefix,
 } from '../utils/arabicTrim';
+import {
+  computeWordSelectionMetrics,
+  findSurahStartPrintPage,
+} from '../utils/mushafLayout';
 import {
   getVerifiedMushafPagesFile,
   loadDefaultMutashabihatDataset,
@@ -202,18 +207,34 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
     expect(afterOverDelete.mutashabihat['mut_1'].totalCount).toBe(0);
   });
 
-  it('4) arabicTrim handles "الا" (2:255), waqf marks, prefix collisions, spoiler guard, and preserves harakat', () => {
-    // Ayat al-Kursi (2:255): must NOT stop opening phrase on إِلَّا
+  it('4) arabicTrim uses unified 8+6 profile, handles "الا" (2:255), waqf marks, prefix collisions (max 10), spoiler guard, and preserves harakat', () => {
+    // Default unified exam paper trim keeps 8 opening + 6 closing words (excluding waqf marks)
+    const cleanLongAyah =
+      'وَإِذْ قُلْنَا لِلْمَلَائِكَةِ اسْجُدُوا لِآدَمَ فَسَجَدُوا إِلَّا إِبْلِيسَ أَبَىٰ وَاسْتَكْبَرَ وَكَانَ مِنَ الْكَافِرِينَ وَقُلْنَا يَا آدَمُ اسْكُنْ أَنتَ وَزَوْجُكَ الْجَنَّةَ وَكُلَا مِنْهَا رَغَدًا حَيْثُ شِئْتُمَا';
+    const defaultPaperRes = smartTrimForExamPaper(cleanLongAyah);
+    expect(defaultPaperRes.wasTrimmed).toBe(true);
+    expect(defaultPaperRes.openingPhrase.split(/\s+/).length).toBe(8);
+    expect(defaultPaperRes.closingPhrase.split(/\s+/).length).toBe(6);
+
+    // Ayat al-Kursi (2:255): must NOT stop opening phrase on إِلَّا or لَا
     const ayatAlKursi =
       'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ مَن ذَا الَّذِي يَشْفَعُ عِندَهُ إِلَّا بِإِذْنِهِ ۚ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ ۖ وَلَا يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلَّا بِمَا شَاءَ ۚ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهُوَ الْعَلِيُّ الْعَظِيمُ';
-    const kursiRes = smartTrimForExamPaper(ayatAlKursi);
+    const kursi4Res = smartTrimArabicAyahsWithMeta(ayatAlKursi, {
+      startWords: 4,
+      endWords: 4,
+      maxWordsPerSide: 7,
+    });
+    expect(kursi4Res.wasTrimmed).toBe(true);
+    expect(kursi4Res.openingPhrase.endsWith('إِلَّا')).toBe(false);
+    expect(kursi4Res.openingPhrase).toContain('هُوَ');
 
-    expect(kursiRes.wasTrimmed).toBe(true);
-    expect(kursiRes.openingPhrase.endsWith('إِلَّا')).toBe(false);
-    expect(kursiRes.openingPhrase).toContain('هُوَ');
+    const kursiDefaultRes = smartTrimForExamPaper(ayatAlKursi);
+    expect(kursiDefaultRes.wasTrimmed).toBe(true);
+    expect(kursiDefaultRes.openingPhrase.endsWith('لَا')).toBe(false);
+    expect(kursiDefaultRes.openingPhrase).toContain('تَأْخُذُهُ');
     // Harakat/tashdid preserved intact
-    expect(kursiRes.openingPhrase).toContain('اللَّهُ');
-    expect(kursiRes.closingPhrase).toContain('الْعَظِيمُ');
+    expect(kursiDefaultRes.openingPhrase).toContain('اللَّهُ');
+    expect(kursiDefaultRes.closingPhrase).toContain('الْعَظِيمُ');
 
     // Waqf marks must not inflate opening word count
     const waqfText =
@@ -226,20 +247,20 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
     expect(waqfRes.wasTrimmed).toBe(true);
     expect(waqfRes.openingPhrase).toContain('اسْجُدُوا');
 
-    // Prefix Collision Check: extends opening words up to max 7 words
+    // Prefix Collision Check: extends opening words beyond 8 up to max 10 words
     const ayahA =
       'وَمِنَ النَّاسِ مَن يَقُولُ آمَنَّا بِاللَّهِ وَبِالْيَوْمِ الْآخِرِ وَمَا هُم بِمُؤْمِنِينَ يُخَادِعُونَ اللَّهَ وَالَّذِينَ آمَنُوا وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ';
     const existingPrefix = extractNormalizedPrefix(
-      'وَمِنَ النَّاسِ مَن يَقُولُ آمَنَّا بِاللَّهِ ثُمَّ إِذَا أُوذِيَ فِي اللَّهِ',
-      6
+      'وَمِنَ النَّاسِ مَن يَقُولُ آمَنَّا بِاللَّهِ وَبِالْيَوْمِ الْآخِرِ وَمَا يَقُولُونَ',
+      8
     );
     const collisionRes = smartTrimForExamPaper(ayahA, {
       existingOpeningPrefixes: [existingPrefix],
-      maxCollisionStartWords: 7,
+      maxCollisionStartWords: 10,
     });
     expect(collisionRes.prefixExtended).toBe(true);
-    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeGreaterThan(4);
-    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeLessThanOrEqual(7);
+    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeGreaterThan(8);
+    expect(collisionRes.openingPhrase.split(/\s+/).length).toBeLessThanOrEqual(10);
 
     // Mutashabihat Spoiler Guard: forbids exact difference phrase inside trimmed snippet
     const spoilerRes = smartTrimForExamPaper(ayahA, {
@@ -313,6 +334,92 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
         expect(p.selected.history_records[0].marhala).toBe('বিশ পারা');
       });
     }
+  });
+
+  it('7) forbids closing snippet from starting with من/عن/في/إلى/على/حتى/ثم, supports Surah lookup, and slices partial ayahs', () => {
+    const forbiddenParticles = ['مِنْ', 'عَنْ', 'فِي', 'إِلَى', 'إلى', 'عَلَى', 'حَتَّى', 'ثُمَّ'];
+
+    // A. Standard pull-back & tight maxWordsPerSide forward-skip guarantee
+    for (const p of forbiddenParticles) {
+      const sample = `كِتَابٌ أُنزِلَ إِلَيْكَ مُبَارَكٌ لِيَدَّبَّرُوا آيَاتِهِ وَلِيَتَذَكَّرَ أُولُو الْأَلْبَابِ ${p} قَوْمٍ يَعْقِلُونَ بِرَحْمَةٍ`;
+      // Case 1: tight cap forces forward advance past particle
+      const tight = smartTrimArabicAyahsWithMeta(sample, {
+        startWords: 4,
+        endWords: 4,
+        maxWordsPerSide: 4,
+      });
+      expect(tight.wasTrimmed).toBe(true);
+      expect(tight.closingPhrase.split(' ')[0]).not.toBe(p);
+      expect(tight.closingPhrase.startsWith('قَوْمٍ')).toBe(true);
+
+      // Case 2: roomy cap pulls backward to a clean word before the particle
+      const roomy = smartTrimArabicAyahsWithMeta(sample, {
+        startWords: 4,
+        endWords: 4,
+        maxWordsPerSide: 7,
+      });
+      expect(roomy.wasTrimmed).toBe(true);
+      expect(roomy.closingPhrase.split(' ')[0]).not.toBe(p);
+      expect(roomy.closingPhrase).toContain(p);
+    }
+
+    // B. Even after Mutashabihat spoiler guard, closing snippet must not start with a dangling particle
+    const spoilerSample =
+      'وَقَالُوا الْحَمْدُ لِلَّهِ الَّذِي صَدَقَنَا وَعْدَهُ وَأَوْرَثَنَا الْأَرْضَ نَتَبَوَّأُ مِنْهَا حَيْثُ نَشَاءُ فَنِعْمَ أَجْرُ الْعَامِلِينَ';
+    const spoilerRes = smartTrimArabicAyahs(spoilerSample, {
+      startWords: 4,
+      endWords: 6,
+      maxWordsPerSide: 7,
+      forbiddenMutashabihatPhrases: ['نَتَبَوَّأُ مِنْهَا'],
+    });
+    const afterEllipsis = spoilerRes.split(' ... ')[1] || '';
+    expect(afterEllipsis.length).toBeGreaterThan(0);
+    expect(afterEllipsis.split(' ')[0]).not.toBe('مِنْ');
+    expect(afterEllipsis.split(' ')[0]).not.toBe('فِي');
+
+    // C. Surah start print page lookup on the real 15-line Indo-Pak Mushaf
+    const rawMushaf = loadJson<MushafDataset>('data/mushaf_15line_full.json');
+    expect(findSurahStartPrintPage(rawMushaf, 1)).toBe(2);
+    expect(findSurahStartPrintPage(rawMushaf, 2)).toBe(3);
+    const yaseenPage = findSurahStartPrintPage(rawMushaf, 36);
+    expect(yaseenPage).not.toBeNull();
+    expect(yaseenPage!).toBeGreaterThan(400);
+
+    // D. Partial-ayah single and cross-ayah word-range slicing preserves harakat
+    const ayah1 = 'اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ';
+    const ayah2 = 'لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ';
+    const mockTexts = {
+      2: [
+        { surah: 2, ayah: 255, arabic: ayah1 },
+        { surah: 2, ayah: 256, arabic: ayah2 },
+      ],
+    };
+
+    const singlePartial = computeWordSelectionMetrics(
+      rawMushaf,
+      {
+        start: { surah: 2, ayah: 255, wordIndex: 2 },
+        end: { surah: 2, ayah: 255, wordIndex: 5 },
+      },
+      mockTexts
+    );
+    expect(singlePartial.fullText).toBe('إِلَٰهَ إِلَّا هُوَ الْحَيُّ');
+    expect(singlePartial.wordCount).toBe(4);
+    expect(singlePartial.isPartialStart).toBe(true);
+    expect(singlePartial.isPartialEnd).toBe(true);
+
+    const crossAyahPartial = computeWordSelectionMetrics(
+      rawMushaf,
+      {
+        start: { surah: 2, ayah: 255, wordIndex: 5 },
+        end: { surah: 2, ayah: 256, wordIndex: 2 },
+      },
+      mockTexts
+    );
+    expect(crossAyahPartial.fullText).toBe('الْحَيُّ الْقَيُّومُ ۝ لَا تَأْخُذُهُ سِنَةٌ');
+    expect(crossAyahPartial.wordCount).toBe(5);
+    expect(crossAyahPartial.isPartialStart).toBe(true);
+    expect(crossAyahPartial.isPartialEnd).toBe(true);
   });
 });
 

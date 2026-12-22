@@ -30,7 +30,7 @@ import {
 import { markazData, type Madrasa } from '../utils/madrasaData';
 import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
 import { getSurahByNumber, toBanglaDigits } from '../utils/surahData';
-import { smartTrimArabicAyahs } from '../utils/arabicTrim';
+import { smartTrimArabicAyahs, smartTrimForExamPaper } from '../utils/arabicTrim';
 import {
   getCachedAyahRangeText,
   prefetchSurahs,
@@ -617,7 +617,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     newBatchId: string,
     target: BatchCenterTarget,
     selected: SelectedExamPaper,
-    seedUsed: number
+    seedUsed: number,
+    seenOpeningPrefixes?: string[]
   ): BulkDraftItem => {
     const resolvedDivision = target.division ?? selected.division;
     if (resolvedDivision && lockedPlan) {
@@ -635,14 +636,29 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
     const quranQuestions: QuranQuestion[] = selected.questions.map((q, qIdx) => {
       const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
-      const trimmedArabic = rawArabic ? smartTrimArabicAyahs(rawArabic) : '';
+      const forbiddenPhrases =
+        qIdx === 0
+          ? []
+          : q.mutashabihat.flatMap((m) =>
+              (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+            );
+      const trimmed = rawArabic
+        ? smartTrimForExamPaper(rawArabic, {
+            existingOpeningPrefixes: seenOpeningPrefixes,
+            forbiddenMutashabihatPhrases: forbiddenPhrases,
+            maxCollisionStartWords: 10,
+          })
+        : null;
+      if (seenOpeningPrefixes && trimmed?.openingPhrase) {
+        seenOpeningPrefixes.push(trimmed.openingPhrase);
+      }
       return {
         id: qIdx + 1,
         surah: String(q.surah_number),
         ayat: q.ayat_range_label,
         page: String(q.print_page ?? q.online_page),
         text:
-          trimmedArabic ||
+          trimmed?.text ||
           `[সূরা ${toBanglaDigits(q.surah_number)}, আয়াত ${toBanglaDigits(q.ayat_range_label)} — আরবি টেক্সট লোড হয়নি]`,
       };
     });
@@ -869,8 +885,9 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         );
       }
 
-      setGenProgressText('স্মার্ট অটো-ট্রিম ও প্রিভিউ তৈরি হচ্ছে...');
+      setGenProgressText('স্মার্ট অটো-ট্রিম (৮+৬), প্রিফিক্স কলিশন ও স্পয়লার গার্ড প্রয়োগ হচ্ছে...');
       const SLICE = 200;
+      const seenOpeningPrefixes: string[] = [];
       const builtItems: BulkDraftItem[] = [];
       for (let start = 0; start < rawSelections.length; start += SLICE) {
         const end = Math.min(start + SLICE, rawSelections.length);
@@ -882,7 +899,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               newBatchId,
               item.target,
               item.selected,
-              item.seedUsed
+              item.seedUsed,
+              seenOpeningPrefixes
             )
           );
         }
@@ -977,6 +995,11 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
       await prefetchSurahs(selected.questions.map((q) => q.surah_number), 2);
 
+      const otherOpeningPrefixes = draftItems
+        .filter((_, idx) => idx !== itemIndex)
+        .flatMap((d) =>
+          d.paper.quranQuestions.map((qq) => qq.text.split(' ... ')[0] || '').filter(Boolean)
+        );
       const rebuilt = buildDraftItem(
         existing.index,
         batchId,
@@ -990,7 +1013,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           division: resolvedDivision,
         },
         selected,
-        newSeed
+        newSeed,
+        otherOpeningPrefixes
       );
 
       setDraftItems((prev) => prev.map((it, idx) => (idx === itemIndex ? rebuilt : it)));

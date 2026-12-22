@@ -426,7 +426,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             ? smartTrimForExamPaper(rawArabic, {
                 existingOpeningPrefixes: seenOpeningPrefixes,
                 forbiddenMutashabihatPhrases: forbiddenPhrases,
-                maxCollisionStartWords: 7,
+                maxCollisionStartWords: 10,
               })
             : null;
 
