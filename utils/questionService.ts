@@ -141,6 +141,33 @@ export async function deleteQuestionPaper(paperId: string): Promise<void> {
   }
 }
 
+export async function deleteQuestionPapersBatch(
+  paperIds: string[],
+  onProgress?: (deleted: number, total: number) => void
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(paperIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const CHUNK_SIZE = 400; // Stay safely under Firestore's 500 writes/batch limit
+  let deleted = 0;
+
+  try {
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const slice = uniqueIds.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const id of slice) {
+        batch.delete(doc(db, QUESTION_PAPERS_COLLECTION, id));
+      }
+      await batch.commit();
+      deleted += slice.length;
+      onProgress?.(deleted, uniqueIds.length);
+    }
+    return deleted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, QUESTION_PAPERS_COLLECTION);
+  }
+}
+
 export async function migrateLocalPapersToCloud(
   ownerId: string,
   papers: PaperInput[]

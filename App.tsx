@@ -17,6 +17,8 @@ import {
   CloudUpload,
   CheckCircle2,
   ArrowUpDown,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -39,6 +41,7 @@ import {
   createQuestionPaper,
   updateQuestionPaper,
   deleteQuestionPaper,
+  deleteQuestionPapersBatch,
   migrateLocalPapersToCloud,
   type PaperInput,
 } from './utils/questionService';
@@ -110,6 +113,14 @@ const DashboardApp: React.FC = () => {
 
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [paperToDelete, setPaperToDelete] = useState<string | null>(null);
+  const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteTarget, setBulkDeleteTarget] = useState<{
+    mode: 'selected' | 'all';
+    ids: string[];
+    title: string;
+  } | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteProgress, setBulkDeleteProgress] = useState<string>('');
   const [toast, setToast] = useState<string | null>(null);
 
   // Legacy localStorage migration banner
@@ -274,8 +285,92 @@ const DashboardApp: React.FC = () => {
     if (activePaperId === id) {
       setActivePaperId(null);
     }
+    setSelectedPaperIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     setPaperToDelete(null);
     showToast('প্রশ্নপত্রটি মুছে ফেলা হয়েছে এবং এর স্থানটি পুনরায় ব্যবহারের জন্য মুক্ত করা হয়েছে।');
+  };
+
+  // Prune any selected IDs that are no longer present in savedQuestionPapers
+  useEffect(() => {
+    setSelectedPaperIds((prev) => {
+      if (prev.size === 0) return prev;
+      const existing = new Set(savedQuestionPapers.map((p) => p.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (existing.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [savedQuestionPapers]);
+
+  const toggleSelectPaper = (id: string) => {
+    setSelectedPaperIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (!bulkDeleteTarget || bulkDeleteTarget.ids.length === 0) return;
+    const targetIds = bulkDeleteTarget.ids;
+    const idSet = new Set(targetIds);
+    const papersToDecrement = savedQuestionPapers.filter((p) => idSet.has(p.id));
+
+    setBulkDeleting(true);
+    setBulkDeleteProgress(`০ / ${toBanglaDigits(targetIds.length)} টি মুছে ফেলা হচ্ছে...`);
+    try {
+      const deletedCount = await deleteQuestionPapersBatch(targetIds, (done, total) => {
+        setBulkDeleteProgress(`${toBanglaDigits(done)} / ${toBanglaDigits(total)} টি মুছে ফেলা হচ্ছে...`);
+      });
+
+      targetIds.forEach((id) => {
+        try {
+          removePaperFromHistory(id);
+        } catch {
+          // Non-blocking local history cleanup
+        }
+      });
+
+      // Single batched decrement to Two-Tier Global Fairness Tracker (clamped >= 0)
+      if (uid && papersToDecrement.length > 0) {
+        try {
+          const [currentStats, mutDb] = await Promise.all([
+            loadUsageStats(uid),
+            loadActiveMutashabihatDataset().catch(() => undefined),
+          ]);
+          const usageItems = papersToDecrement.map((p) => extractUsageItemsFromPaper(p, mutDb));
+          const updatedStats = decrementUsageStats(currentStats, usageItems);
+          await saveUsageStats(uid, updatedStats);
+        } catch {
+          // Non-blocking: deletion succeeded in Firestore
+        }
+      }
+
+      if (activePaperId && idSet.has(activePaperId)) {
+        setActivePaperId(null);
+      }
+      setSelectedPaperIds((prev) => {
+        const next = new Set(prev);
+        targetIds.forEach((id) => next.delete(id));
+        return next;
+      });
+      setBulkDeleteTarget(null);
+      showToast(`${toBanglaDigits(deletedCount)} টি প্রশ্নপত্র মুছে ফেলা হয়েছে এবং স্থানগুলো পুনরায় ব্যবহারের জন্য মুক্ত হয়েছে।`);
+    } catch (err: any) {
+      showToast(err?.message || 'প্রশ্নপত্র মুছে ফেলতে সমস্যা হয়েছে।');
+    } finally {
+      setBulkDeleting(false);
+      setBulkDeleteProgress('');
+    }
   };
 
   const handleImportLegacy = async () => {
@@ -348,6 +443,29 @@ const DashboardApp: React.FC = () => {
     () => savedQuestionPapers.reduce((sum, p) => sum + p.quranQuestions.length, 0),
     [savedQuestionPapers]
   );
+
+  const visibleIds = useMemo(
+    () => filteredAndSortedPapers.map((p) => p.id),
+    [filteredAndSortedPapers]
+  );
+  const selectedVisibleCount = useMemo(
+    () => visibleIds.filter((id) => selectedPaperIds.has(id)).length,
+    [visibleIds, selectedPaperIds]
+  );
+  const allVisibleSelected =
+    visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
+
+  const toggleSelectAllVisible = () => {
+    setSelectedPaperIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        visibleIds.forEach((id) => next.delete(id));
+      } else {
+        visibleIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
 
   // Loading auth gate
   if (!authReady) {
@@ -617,6 +735,78 @@ const DashboardApp: React.FC = () => {
           </div>
         ) : (
           <>
+            {/* Bulk Selection & Delete Bar */}
+            {filteredAndSortedPapers.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="সব প্রশ্নপত্র নির্বাচন করুন"
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <span>
+                      সব নির্বাচন করুন ({toBanglaDigits(visibleIds.length)} টি)
+                    </span>
+                  </label>
+                  {selectedPaperIds.size > 0 && (
+                    <span className="text-xs font-semibold text-teal-800 tabular-nums">
+                      নির্বাচিত: {toBanglaDigits(selectedPaperIds.size)} টি
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPaperIds(new Set())}
+                        className="ml-2 text-slate-500 hover:text-slate-800 font-medium underline underline-offset-2"
+                      >
+                        বাতিল
+                      </button>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {selectedPaperIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkDeleteTarget({
+                          mode: 'selected',
+                          ids: Array.from(selectedPaperIds),
+                          title: `নির্বাচিত ${toBanglaDigits(selectedPaperIds.size)} টি প্রশ্নপত্র মুছে ফেলবেন?`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>নির্বাচিত মুছুন ({toBanglaDigits(selectedPaperIds.size)})</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBulkDeleteTarget({
+                        mode: 'all',
+                        ids: visibleIds,
+                        title: hasActiveFilters
+                          ? `ফিল্টারকৃত সব ${toBanglaDigits(visibleIds.length)} টি প্রশ্নপত্র মুছে ফেলবেন?`
+                          : `তালিকার সব ${toBanglaDigits(visibleIds.length)} টি প্রশ্নপত্র মুছে ফেলবেন?`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white hover:bg-red-50 text-red-700 border border-red-200 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {hasActiveFilters
+                        ? `দৃশ্যমান সব মুছুন (${toBanglaDigits(visibleIds.length)})`
+                        : `সব প্রশ্ন মুছুন (${toBanglaDigits(visibleIds.length)})`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Mobile Card List */}
             <div className="md:hidden space-y-3">
               <div className="flex items-center justify-between text-xs text-slate-600 px-1">
@@ -651,12 +841,25 @@ const DashboardApp: React.FC = () => {
                 return (
                   <article
                     key={paper.id}
-                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5"
+                    className={`border rounded-xl p-4 space-y-2.5 transition-colors ${
+                      selectedPaperIds.has(paper.id)
+                        ? 'bg-teal-50/40 border-teal-300'
+                        : 'bg-white border-slate-200'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                        {displayName}
-                      </h3>
+                      <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedPaperIds.has(paper.id)}
+                          onChange={() => toggleSelectPaper(paper.id)}
+                          aria-label={`${displayName} নির্বাচন করুন`}
+                          className="h-4 w-4 mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 flex-shrink-0"
+                        />
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {displayName}
+                        </h3>
+                      </label>
                       <span className="text-xs text-slate-500 whitespace-nowrap tabular-nums">
                         {paper.createdAt.toLocaleDateString('bn-BD')}
                       </span>
@@ -729,6 +932,15 @@ const DashboardApp: React.FC = () => {
               <table className="w-full text-sm text-left">
                 <thead className="text-xs font-semibold text-slate-600 bg-slate-50 border-b border-slate-200">
                   <tr>
+                    <th scope="col" className="w-10 pl-4 pr-1 py-3">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        aria-label="সব প্রশ্নপত্র নির্বাচন করুন"
+                        className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 align-middle"
+                      />
+                    </th>
                     <th
                       scope="col"
                       className="px-5 py-3 cursor-pointer hover:text-slate-900 select-none whitespace-nowrap"
@@ -776,8 +988,23 @@ const DashboardApp: React.FC = () => {
                         .find((mad) => mad.code === paper.madrasa)?.name ||
                       paper.madrasa;
 
+                    const isChecked = selectedPaperIds.has(paper.id);
                     return (
-                      <tr key={paper.id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr
+                        key={paper.id}
+                        className={`transition-colors ${
+                          isChecked ? 'bg-teal-50/50 hover:bg-teal-50/80' : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="pl-4 pr-1 py-3.5">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectPaper(paper.id)}
+                            aria-label={`${displayName} নির্বাচন করুন`}
+                            className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 align-middle"
+                          />
+                        </td>
                         <td className="px-5 py-3.5 whitespace-nowrap text-slate-600 tabular-nums">
                           {paper.createdAt.toLocaleDateString('bn-BD')}
                         </td>
@@ -851,7 +1078,7 @@ const DashboardApp: React.FC = () => {
                   })}
                   {filteredAndSortedPapers.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center py-10 text-slate-500 text-sm">
+                      <td colSpan={7} className="text-center py-10 text-slate-500 text-sm">
                         আপনার অনুসন্ধান অনুযায়ী কোনো প্রশ্নপত্র পাওয়া যায়নি।
                       </td>
                     </tr>
@@ -904,6 +1131,84 @@ const DashboardApp: React.FC = () => {
 
         <Footer />
       </div>
+
+      {/* Bulk Delete Confirmation Modal */}
+      {bulkDeleteTarget && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bulk-delete-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <h3 id="bulk-delete-title" className="text-base font-bold text-slate-900">
+                    {bulkDeleteTarget.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    এই কাজটি আর ফেরানো যাবে না।
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setBulkDeleteTarget(null)}
+                aria-label="বন্ধ করুন"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-4 text-sm text-slate-700 space-y-2">
+              <p>
+                ক্লাউড থেকে মোট{' '}
+                <strong className="text-slate-900 tabular-nums">
+                  {toBanglaDigits(bulkDeleteTarget.ids.length)} টি
+                </strong>{' '}
+                প্রশ্নপত্র স্থায়ীভাবে মুছে ফেলা হবে।
+              </p>
+              <p className="text-xs text-slate-500">
+                মুছে ফেলা প্রশ্নপত্রগুলোর আয়াত/মুতাশাবিহাত স্থানগুলো পরবর্তী বাল্ক বা মারকায জেনারেটে পুনরায় ব্যবহারের জন্য মুক্ত করে দেওয়া হবে।
+              </p>
+              {bulkDeleting && bulkDeleteProgress && (
+                <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-teal-800">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span className="tabular-nums">{bulkDeleteProgress}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setBulkDeleteTarget(null)}
+                className="px-4 py-2 text-xs sm:text-sm font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-50"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={handleConfirmBulkDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg disabled:opacity-60"
+              >
+                {bulkDeleting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>হ্যাঁ, মুছে ফেলুন</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Subtle toast notification */}
       {toast && (
