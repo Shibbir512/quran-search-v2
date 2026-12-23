@@ -11,6 +11,7 @@
     "test": "node -e \"const os=require('os'),path=require('path'),cp=require('child_process'),f=path.join(os.tmpdir(),'quran-search-test.cjs');require('esbuild').buildSync({entryPoints:['tests/questionSelectionEngine.test.ts'],bundle:true,platform:'node',format:'cjs',loader:{'.jpg':'dataurl'},outfile:f});const r=cp.spawnSync(process.execPath,['--test',f],{stdio:'inherit'});process.exit(r.status??1)\" && npx vitest run tests/markazGenerator.test.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "firebase": "^13.5.1",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

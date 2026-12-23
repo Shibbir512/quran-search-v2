@@ -103,7 +103,17 @@ import type {
   VerificationPolicy,
 } from '../types';
 import { MarkazGeneratorPanel } from './MarkazGeneratorPanel';
+import {
+  applyTrimSuggestionSafely,
+  generateMarkazAuditReport,
+  reviewSuspiciousTrims,
+  type MarkazAuditMetrics,
+  type MarkazAuditReport,
+  type TrimQaInputItem,
+  type TrimQaResult,
+} from '../src/utils/qaReviewerClient';
 const BatchPdfModal = lazy(() => import('./BatchPdfModal'));
+const MarkazQaPanel = lazy(() => import('../src/components/MarkazQaPanel'));
 
 interface BulkGeneratorProps {
   ownerId: string;
@@ -410,6 +420,16 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   const [previewQuestionIdx, setPreviewQuestionIdx] = useState<number>(0);
   const [showMushafPane, setShowMushafPane] = useState<boolean>(true);
   const [bulkEditPrevTexts, setBulkEditPrevTexts] = useState<Record<number, string>>({});
+
+  // AI QA Reviewer state (Free-Tier safe, optional, non-breaking)
+  const [qaLoading, setQaLoading] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [qaResults, setQaResults] = useState<Record<string, TrimQaResult>>({});
+  const [qaTokenLookup, setQaTokenLookup] = useState<
+    Record<string, { itemIndex: number; qIdx: number; tokens: string[] }>
+  >({});
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditReport, setAuditReport] = useState<MarkazAuditReport | null>(null);
   const [isBatchPdfOpen, setBatchPdfOpen] = useState(false);
 
   // Approval & Chunked Save states
@@ -1201,6 +1221,174 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     }
   };
 
+  // AI QA: Inspect up to 15 suspicious/edge-case trimmed questions using Token-Index Selection
+  const handleRunTrimQa = async () => {
+    if (draftItems.length === 0 || qaLoading) return;
+    setQaError(null);
+    setQaLoading(true);
+    try {
+      const DANGLING_CHECK = new Set([
+        'في', 'من', 'على', 'إلى', 'الى', 'عن', 'إلا', 'الا', 'حتى', 'ثم', 'لا', 'ما', 'إن', 'أن',
+      ]);
+      const stripMarks = (w: string) =>
+        w.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200A\u2060]/g, '').replace(/[أإآٱ]/g, 'ا').trim();
+
+      const candidates: Array<{ input: TrimQaInputItem; itemIndex: number; qIdx: number }> = [];
+      for (const item of draftItems) {
+        if (candidates.length >= 15) break;
+        item.paper.quranQuestions.forEach((q, qIdx) => {
+          if (candidates.length >= 15) return;
+          if (!q.text || !q.text.includes('...')) return;
+          const rec = item.meta.historyRecords[qIdx];
+          if (!rec) return;
+          const fullText = getCachedAyahRangeText(rec.surah_number, rec.from_ayah, rec.to_ayah);
+          if (!fullText) return;
+          const tokens = fullText.split(' ').filter(Boolean);
+          if (tokens.length < 10) return;
+
+          const [opPart, clPart] = q.text.split(/\s*\.\.\.\s*/);
+          const opWords = (opPart || '').trim().split(' ').filter(Boolean);
+          const clWords = (clPart || '').trim().split(' ').filter(Boolean);
+          if (opWords.length === 0 || clWords.length === 0) return;
+
+          const lastOp = stripMarks(opWords[opWords.length - 1]);
+          const firstCl = stripMarks(clWords[0]);
+          const isSuspicious =
+            opWords.length <= 5 ||
+            clWords.length <= 4 ||
+            DANGLING_CHECK.has(lastOp) ||
+            DANGLING_CHECK.has(firstCl) ||
+            qIdx > 0; // include Q2/Q3 edge checks
+
+          if (!isSuspicious) return;
+          const startEndIndex = Math.min(tokens.length - 4, Math.max(2, opWords.length - 1));
+          const endStartIndex = Math.max(startEndIndex + 3, tokens.length - clWords.length);
+          const rangeKey = `${item.docId}_q${qIdx}`;
+          candidates.push({
+            itemIndex: item.index,
+            qIdx,
+            input: { rangeKey, tokens, startEndIndex, endStartIndex },
+          });
+        });
+      }
+
+      if (candidates.length === 0) {
+        setQaError('বর্তমান ব্যাচে সন্দেহজনক কোনো ট্রিম পাওয়া যায়নি।');
+        return;
+      }
+
+      const tokenLookup: Record<string, { itemIndex: number; qIdx: number; tokens: string[] }> = {};
+      for (const c of candidates) {
+        tokenLookup[c.input.rangeKey] = {
+          itemIndex: c.itemIndex,
+          qIdx: c.qIdx,
+          tokens: c.input.tokens,
+        };
+      }
+      const results = await reviewSuspiciousTrims(candidates.map((c) => c.input));
+      const nextMap: Record<string, TrimQaResult> = {};
+      for (const r of results) {
+        if (r.rangeKey) nextMap[r.rangeKey] = r;
+      }
+      setQaTokenLookup((prev) => ({ ...prev, ...tokenLookup }));
+      setQaResults((prev) => ({ ...prev, ...nextMap }));
+    } catch (err: any) {
+      setQaError(err?.message || 'AI ট্রিম যাচাই করা যায়নি।');
+    } finally {
+      setQaLoading(false);
+    }
+  };
+
+  // Apply AI-suggested cut strictly by slicing the original verified Arabic token array
+  const handleApplyQaCut = (rangeKey: string) => {
+    const result = qaResults[rangeKey];
+    const meta = qaTokenLookup[rangeKey];
+    if (!result || !meta) return;
+    const sliced = applyTrimSuggestionSafely(
+      meta.tokens,
+      result.suggestedStartEndIndex,
+      result.suggestedEndStartIndex
+    );
+    if (!sliced) {
+      setQaError('প্রস্তাবিত কাট ইনডেক্স নিরাপদ সীমার বাইরে থাকায় প্রয়োগ করা হয়নি।');
+      return;
+    }
+    setDraftItems((prev) =>
+      prev.map((it) =>
+        it.index === meta.itemIndex
+          ? {
+              ...it,
+              paper: {
+                ...it.paper,
+                quranQuestions: it.paper.quranQuestions.map((q, idx) =>
+                  idx === meta.qIdx ? { ...q, text: sliced } : q
+                ),
+              },
+            }
+          : it
+      )
+    );
+    setQaResults((prev) => ({
+      ...prev,
+      [rangeKey]: {
+        ...result,
+        status: 'ok',
+        suggestedStartEndIndex: null,
+        suggestedEndStartIndex: null,
+        reasonBn: 'প্রস্তাবিত কাট সফলভাবে প্রয়োগ করা হয়েছে।',
+      },
+    }));
+  };
+
+  // Compute strictly anonymized MarkazAuditMetrics locally (zero PII or Markaz names)
+  const handleRunMarkazAudit = async () => {
+    if (draftItems.length === 0 || auditLoading) return;
+    setAuditLoading(true);
+    try {
+      const regionTotals = { start: 0, middle: 0, end: 0 };
+      const seenRanges = new Set<string>();
+      const rangeFreq = new Map<string, number>();
+      let duplicateCount = 0;
+      let balancedPapers = 0;
+
+      for (const item of draftItems) {
+        const diffParts = item.meta.difficultyProfile.split(' → ');
+        if (diffParts.length >= 3 && diffParts[1] !== diffParts[2]) {
+          balancedPapers++;
+        }
+        item.meta.historyRecords.forEach((rec) => {
+          regionTotals[rec.start_region] = (regionTotals[rec.start_region] || 0) + 1;
+          const sig = `${rec.surah_number}:${rec.from_ayah}-${rec.to_ayah}`;
+          if (seenRanges.has(sig)) duplicateCount++;
+          seenRanges.add(sig);
+          rangeFreq.set(sig, (rangeFreq.get(sig) || 0) + 1);
+        });
+      }
+
+      const totalQuestions = Math.max(1, regionTotals.start + regionTotals.middle + regionTotals.end);
+      const topReusedRangesCount = Array.from(rangeFreq.values()).filter((c) => c >= 2).length;
+      const flaggedTrimCount = Object.values(qaResults).filter((r) => r.status === 'flagged').length;
+      const metrics: MarkazAuditMetrics = {
+        totalSets: draftItems.length,
+        decadeMode: primaryDecadeMode,
+        policyViolations: 0,
+        intraMarkazDuplicates: duplicateCount,
+        regionPercentages: {
+          start: Math.round((regionTotals.start / totalQuestions) * 100),
+          middle: Math.round((regionTotals.middle / totalQuestions) * 100),
+          end: Math.round((regionTotals.end / totalQuestions) * 100),
+        },
+        difficultyBalanceRatio: Number((balancedPapers / Math.max(1, draftItems.length)).toFixed(2)),
+        topReusedRangesCount,
+        flaggedTrimCount,
+      };
+      const report = await generateMarkazAuditReport(metrics);
+      setAuditReport(report);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
   const openInlineEdit = (itemIdx: number) => {
     const item = draftItems[itemIdx];
     if (!item) return;
@@ -1935,6 +2123,32 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={handleRunTrimQa}
+                  disabled={qaLoading || draftItems.length === 0}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-900 disabled:opacity-40 transition-colors whitespace-nowrap"
+                >
+                  {qaLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{qaLoading ? 'যাচাই হচ্ছে...' : 'সন্দেহজনক ট্রিম যাচাই করুন (AI QA)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunMarkazAudit}
+                  disabled={auditLoading || draftItems.length === 0}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-40 transition-colors whitespace-nowrap"
+                >
+                  {auditLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  )}
+                  <span>{auditLoading ? 'রিপোর্ট তৈরি...' : 'মারকায অডিট রিপোর্ট (AI)'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setBatchPdfOpen(true)}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition-colors"
                 >
@@ -2025,6 +2239,21 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               </div>
             </div>
           </div>
+
+          {qaError && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
+              <span>{qaError}</span>
+              <button type="button" onClick={() => setQaError(null)}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {auditReport && (
+            <Suspense fallback={null}>
+              <MarkazQaPanel report={auditReport} onClose={() => setAuditReport(null)} />
+            </Suspense>
+          )}
 
           {/* Paginated Preview Table */}
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
@@ -2132,9 +2361,45 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                             <p
                               dir="rtl"
                               className="font-arabic text-base leading-[1.9] text-slate-900 bg-slate-50/70 p-2 rounded-lg border border-slate-100"
+                              style={{ letterSpacing: 0 }}
                             >
                               {part.q?.text}
                             </p>
+                            {(() => {
+                              const rKey = `${item.docId}_q${pIdx}`;
+                              const qaRes = qaResults[rKey];
+                              if (!qaRes) return null;
+                              const hasSuggestion =
+                                qaRes.suggestedStartEndIndex !== null &&
+                                qaRes.suggestedEndStartIndex !== null;
+                              return (
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] bg-white border-slate-200">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`font-semibold px-1.5 py-0.5 rounded-full ${
+                                        qaRes.status === 'flagged'
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {qaRes.status === 'flagged' ? 'সংশোধন প্রস্তাবিত' : 'ঠিক আছে'}
+                                    </span>
+                                    {qaRes.reasonBn && (
+                                      <span className="text-slate-600">{qaRes.reasonBn}</span>
+                                    )}
+                                  </div>
+                                  {qaRes.status === 'flagged' && hasSuggestion && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyQaCut(rKey)}
+                                      className="font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2 py-0.5 rounded-md whitespace-nowrap"
+                                    >
+                                      প্রস্তাবিত কাট প্রয়োগ করুন
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
                         );
                       })}
