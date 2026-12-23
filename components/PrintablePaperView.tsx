@@ -173,21 +173,25 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       .filter((p): p is SavedQuestionPaper => Boolean(p));
     if (savedSubset.length === 0) return;
 
-    await exportPapersInSafeChunks(savedSubset, onProgress, {
+    const result = await exportPapersInSafeChunks(savedSubset, onProgress, {
       chunkSize: 50,
       filePrefix: 'Quran_Exam_Markaz',
     });
 
-    const entries = savedSubset.map((p) => ({
-      paperId: p.id,
-      zone: p.markaz,
-      markazCode: p.madrasa,
-      markazName: p.madrasaName || p.madrasa,
-      copies: 1,
-      method: 'pdf_export' as const,
-    }));
-    const updated = recordPrintEntries(entries);
-    setPrintHistory(updated);
+    // Record "প্রিন্ট সম্পন্ন" ONLY when export fully succeeded
+    if (result.status === 'completed') {
+      const entries = savedSubset.map((p) => ({
+        paperId: p.id,
+        zone: p.markaz,
+        markazCode: p.madrasa,
+        markazName: p.madrasaName || p.madrasa,
+        copies: 1,
+        method: 'pdf_export' as const,
+      }));
+      const updated = recordPrintEntries(entries);
+      setPrintHistory(updated);
+    }
+    return result;
   };
 
   // Initialize single-paper print-time Markaz defaults whenever selected paper changes
@@ -298,6 +302,33 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     return list;
   }, [selectedBulkSets, safeBulkCopies]);
 
+  // Track active afterprint listener for clean unmount/cancel teardown
+  const afterPrintRef = React.useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      if (afterPrintRef.current) {
+        window.removeEventListener('afterprint', afterPrintRef.current);
+        afterPrintRef.current = null;
+      }
+    };
+  }, []);
+
+  const attachAfterPrint = (handler: () => void) => {
+    if (afterPrintRef.current) {
+      window.removeEventListener('afterprint', afterPrintRef.current);
+    }
+    const wrapped = () => {
+      window.removeEventListener('afterprint', wrapped);
+      if (afterPrintRef.current === wrapped) {
+        afterPrintRef.current = null;
+      }
+      handler();
+    };
+    afterPrintRef.current = wrapped;
+    window.addEventListener('afterprint', wrapped);
+    return wrapped;
+  };
+
   const triggerBankAllPrint = () => {
     if (allPapers.length === 0) return;
     const validation = validatePapersBeforePrint(allPapers);
@@ -305,8 +336,16 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       setPrintNotice(validation.summaryBn);
       return;
     }
+    // For large banks (>50 papers), open BatchPdfModal so printing always uses safe 50/100 chunks
+    if (allPapers.length > 50) {
+      setBatchModalOpen(true);
+      setPrintNotice(
+        `নিরাপদ প্রিন্টের জন্য ${toBanglaDigits(allPapers.length)}টি প্রশ্নপত্র ৫০/১০০টি চাঙ্কে বিভক্ত করা হয়েছে। নিচ থেকে চাঙ্ক নির্বাচন করে প্রিন্ট/PDF করুন।`
+      );
+      return;
+    }
     setActiveMultiPrintPapers(allPapers);
-    const handleAfterPrint = () => {
+    const wrapped = attachAfterPrint(() => {
       const updated = recordPrintEntries(
         allPapers.map((p) => ({
           paperId: p.id,
@@ -322,13 +361,13 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         `✓ সকল সংরক্ষিত প্রশ্নপত্র (${toBanglaDigits(allPapers.length)}টি) একসাথে প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
       );
       setActiveMultiPrintPapers(null);
-      window.removeEventListener('afterprint', handleAfterPrint);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
+    });
 
     requestAnimationFrame(() => {
       waitForPrintAssets(document.querySelector('.print-area')).then(() => {
-        window.setTimeout(() => window.print(), 80);
+        if (afterPrintRef.current === wrapped) {
+          window.print();
+        }
       });
     });
   };
@@ -347,7 +386,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     }
 
     setActiveMultiPrintPapers(expandedBulkCopies);
-    const handleAfterPrint = () => {
+    const wrapped = attachAfterPrint(() => {
       const updated = recordPrintEntries(
         selectedBulkSets.map((p) => ({
           paperId: p.id,
@@ -363,13 +402,13 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         `✓ ${toBanglaDigits(selectedBulkSets.length)} টি প্রশ্নসেট (${toBanglaDigits(expandedBulkCopies.length)} কপি) "${finalName}"-এর জন্য প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
       );
       setActiveMultiPrintPapers(null);
-      window.removeEventListener('afterprint', handleAfterPrint);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
+    });
 
     requestAnimationFrame(() => {
       waitForPrintAssets(document.querySelector('.print-area')).then(() => {
-        window.setTimeout(() => window.print(), 80);
+        if (afterPrintRef.current === wrapped) {
+          window.print();
+        }
       });
     });
   };
@@ -482,8 +521,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       setPrintNotice(validation.summaryBn);
       return;
     }
-    waitForPrintAssets(document.querySelector('.print-area')).then(() => {
-      window.print();
+    const wrapped = attachAfterPrint(() => {
       const updated = recordPrintEntries([
         {
           paperId: paper.id,
@@ -498,6 +536,11 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       setPrintNotice(
         `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
       );
+    });
+    waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+      if (afterPrintRef.current === wrapped) {
+        window.print();
+      }
     });
   };
 

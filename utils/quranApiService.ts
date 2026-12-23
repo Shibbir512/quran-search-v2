@@ -6,8 +6,224 @@ export interface SurahAyahText {
   arabic: string;
 }
 
+export const SURAH_CACHE_SCHEMA_VERSION = 1;
+export const SURAH_CACHE_DB_NAME = 'tanzim_quran_cache_v1';
+export const SURAH_CACHE_STORE = 'surahs';
+
+interface StoredSurahRecord {
+  surah: number;
+  schemaVersion: number;
+  ayahs: SurahAyahText[];
+  updatedAt: number;
+}
+
 const surahCache = new Map<number, SurahAyahText[]>();
 const inFlightRequests = new Map<number, Promise<SurahAyahText[]>>();
+
+function hasIndexedDb(): boolean {
+  try {
+    return typeof indexedDB !== 'undefined' && indexedDB !== null;
+  } catch {
+    return false;
+  }
+}
+
+function openSurahDb(): Promise<IDBDatabase | null> {
+  if (!hasIndexedDb()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(SURAH_CACHE_DB_NAME, SURAH_CACHE_SCHEMA_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(SURAH_CACHE_STORE)) {
+          db.createObjectStore(SURAH_CACHE_STORE, { keyPath: 'surah' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readSurahFromDb(surahNum: number): Promise<SurahAyahText[] | null> {
+  const db = await openSurahDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SURAH_CACHE_STORE, 'readonly');
+      const store = tx.objectStore(SURAH_CACHE_STORE);
+      const req = store.get(surahNum);
+      req.onsuccess = () => {
+        const rec = req.result as StoredSurahRecord | undefined;
+        if (
+          rec &&
+          rec.schemaVersion === SURAH_CACHE_SCHEMA_VERSION &&
+          Array.isArray(rec.ayahs) &&
+          rec.ayahs.length > 0
+        ) {
+          resolve(rec.ayahs);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+      tx.oncomplete = () => db.close();
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function writeSurahToDb(surahNum: number, ayahs: SurahAyahText[]): Promise<void> {
+  const db = await openSurahDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SURAH_CACHE_STORE, 'readwrite');
+      const store = tx.objectStore(SURAH_CACHE_STORE);
+      const record: StoredSurahRecord = {
+        surah: surahNum,
+        schemaVersion: SURAH_CACHE_SCHEMA_VERSION,
+        ayahs,
+        updatedAt: Date.now(),
+      };
+      store.put(record);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Hydrates matching schemaVersion surah records from IndexedDB into memory cache.
+ * Purges any stale records from an older schemaVersion automatically.
+ */
+export async function hydrateSurahCacheFromDb(): Promise<number> {
+  const db = await openSurahDb();
+  if (!db) return 0;
+  return new Promise((resolve) => {
+    let loaded = 0;
+    try {
+      const tx = db.transaction(SURAH_CACHE_STORE, 'readwrite');
+      const store = tx.objectStore(SURAH_CACHE_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const records = (req.result || []) as StoredSurahRecord[];
+        for (const rec of records) {
+          if (
+            rec &&
+            rec.schemaVersion === SURAH_CACHE_SCHEMA_VERSION &&
+            Array.isArray(rec.ayahs) &&
+            rec.ayahs.length > 0
+          ) {
+            surahCache.set(rec.surah, rec.ayahs);
+            loaded++;
+          } else if (rec && typeof rec.surah === 'number') {
+            store.delete(rec.surah);
+          }
+        }
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(loaded);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(loaded);
+      };
+    } catch {
+      db.close();
+      resolve(loaded);
+    }
+  });
+}
+
+/**
+ * Clears both the in-memory and IndexedDB surah caches ("ক্যাশ রিফ্রেশ করুন").
+ */
+export async function clearSurahCache(): Promise<void> {
+  surahCache.clear();
+  inFlightRequests.clear();
+  const db = await openSurahDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SURAH_CACHE_STORE, 'readwrite');
+      tx.objectStore(SURAH_CACHE_STORE).clear();
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Returns cache stats for diagnostics / UI badge.
+ */
+export async function getSurahCacheInfo(): Promise<{
+  count: number;
+  schemaVersion: number;
+}> {
+  const db = await openSurahDb();
+  if (!db) {
+    return { count: surahCache.size, schemaVersion: SURAH_CACHE_SCHEMA_VERSION };
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SURAH_CACHE_STORE, 'readonly');
+      const req = tx.objectStore(SURAH_CACHE_STORE).getAll();
+      req.onsuccess = () => {
+        const records = (req.result || []) as StoredSurahRecord[];
+        const validCount = records.filter(
+          (r) =>
+            r &&
+            r.schemaVersion === SURAH_CACHE_SCHEMA_VERSION &&
+            Array.isArray(r.ayahs) &&
+            r.ayahs.length > 0
+        ).length;
+        resolve({
+          count: Math.max(validCount, surahCache.size),
+          schemaVersion: SURAH_CACHE_SCHEMA_VERSION,
+        });
+      };
+      req.onerror = () =>
+        resolve({ count: surahCache.size, schemaVersion: SURAH_CACHE_SCHEMA_VERSION });
+      tx.oncomplete = () => db.close();
+    } catch {
+      db.close();
+      resolve({ count: surahCache.size, schemaVersion: SURAH_CACHE_SCHEMA_VERSION });
+    }
+  });
+}
+
+/**
+ * Test helper to seed or clear the in-memory surah cache cleanly.
+ */
+export function setCachedSurahVersesForTest(surahNum: number, ayahs: SurahAyahText[] | null): void {
+  if (ayahs === null) surahCache.delete(surahNum);
+  else surahCache.set(surahNum, ayahs);
+}
 
 async function fetchWithTimeout(url: string, timeoutMs = 12000): Promise<Response> {
   const controller = new AbortController();
@@ -21,7 +237,7 @@ async function fetchWithTimeout(url: string, timeoutMs = 12000): Promise<Respons
 
 /**
  * Fetches and caches all ayahs of a surah in Indo-Pak script from api.alquran.cloud.
- * Deduplicates concurrent requests and retries transient failures with backoff.
+ * Checks memory cache -> IndexedDB (schemaVersion-validated) -> network with retries.
  */
 export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promise<SurahAyahText[]> {
   const cached = surahCache.get(surahNum);
@@ -31,6 +247,14 @@ export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promis
   if (pending) return pending;
 
   const promise = (async () => {
+    // 1. Check persistent IndexedDB cache first (validated against SURAH_CACHE_SCHEMA_VERSION)
+    const fromDb = await readSurahFromDb(surahNum);
+    if (fromDb && fromDb.length > 0) {
+      surahCache.set(surahNum, fromDb);
+      return fromDb;
+    }
+
+    // 2. Fetch from api.alquran.cloud with timeout + retry backoff
     const url = `https://api.alquran.cloud/v1/surah/${surahNum}/quran-indopak`;
     let lastError: unknown;
 
@@ -54,6 +278,7 @@ export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promis
         }));
 
         surahCache.set(surahNum, parsed);
+        await writeSurahToDb(surahNum, parsed);
         return parsed;
       } catch (err) {
         lastError = err;

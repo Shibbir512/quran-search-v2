@@ -41,8 +41,7 @@ export const formatSurahReference = (surahStr: string): string => {
 };
 
 /**
- * Shared A4 printable question paper layout used by both single-paper Print view
- * and chunked Batch PDF export / print to guarantee 100% layout parity.
+ * Shared A5 Landscape (210×148mm) printable question paper layout reference.
  */
 const PaperSheetContent: React.FC<PaperSheetContentProps> = ({
   paper,

@@ -9,7 +9,8 @@ import { TANJIM_LOGO_DATA_URI } from '../assets/tanjimLogoDataUri';
 export { TANJIM_LOGO_DATA_URI };
 
 /**
- * Waits for web fonts AND every <img> inside `container` to finish loading and decoding
+ * Waits for web fonts, every <img> inside `container` to finish loading/decoding,
+ * AND every `AutoFitArabicLine` element (`[data-autofit-pending="true"]`) to settle
  * before invoking window.print() or html2canvas().
  */
 export async function waitForPrintAssets(container: ParentNode | null): Promise<void> {
@@ -38,6 +39,21 @@ export async function waitForPrintAssets(container: ParentNode | null): Promise<
         });
       })
     );
+
+    // Wait for AutoFitArabicLine measurements to settle (replaces fragile fixed 20ms timeout)
+    const maxWaitMs = 600;
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const pending = container.querySelectorAll('[data-autofit-pending="true"]');
+      if (pending.length === 0) break;
+      await new Promise<void>((resolve) => {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => resolve());
+        } else {
+          setTimeout(resolve, 16);
+        }
+      });
+    }
   }
 
   await new Promise<void>((resolve) => {

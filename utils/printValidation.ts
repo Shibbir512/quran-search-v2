@@ -26,11 +26,13 @@ export interface PrintableCheckQuestion {
   number?: number;
   surah?: string | number;
   surahNo?: number;
+  surahLabel?: string;
   ayat?: string;
   ayahRange?: string;
   text?: string;
   startText?: string;
   endText?: string;
+  isTrimmed?: boolean;
 }
 
 export interface PrintableCheckPaper {
@@ -66,16 +68,25 @@ export function findPaperPrintIssues(paper: PrintableCheckPaper): PaperPrintIssu
     return issues;
   }
 
-  list.slice(0, 3).forEach((q, idx) => {
+  // Validate ALL questions (no slice(0, 3) truncation)
+  list.forEach((q, idx) => {
     const qNo = q.number ?? idx + 1;
-    const s = q.surahNo ?? q.surah ?? '?';
+    const s = q.surahLabel ?? q.surahNo ?? q.surah ?? '?';
     const a = q.ayahRange ?? q.ayat ?? '?';
     const surahRef = `${s}:${a}`;
 
     if (typeof q.startText === 'string' || typeof q.endText === 'string') {
       const startBad = isMissingOrFallbackArabic(q.startText);
-      const endBad = isMissingOrFallbackArabic(q.endText);
-      if (startBad || endBad) {
+      const endRaw = (q.endText ?? '').trim();
+      const hasFallbackInEnd =
+        endRaw.length > 0 && FALLBACK_ERROR_MARKERS.some((marker) => endRaw.includes(marker));
+      // Allow short/untrimmed ayahs where endText is intentionally empty and isTrimmed !== true
+      const endRequiredAndBad =
+        q.isTrimmed === true
+          ? isMissingOrFallbackArabic(q.endText)
+          : endRaw.length > 0 && isMissingOrFallbackArabic(q.endText);
+
+      if (startBad || hasFallbackInEnd || endRequiredAndBad) {
         issues.push({
           paperLabel: label,
           questionNumber: qNo,

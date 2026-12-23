@@ -1666,7 +1666,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              পরীক্ষার শিরোনাম (A4 হেডারে দেখাবে)
+              পরীক্ষার শিরোনাম (A5 Landscape হেডারে দেখাবে)
             </label>
             <input
               type="text"

@@ -3,18 +3,31 @@
 .tanjim-a5-sheet {
   position: relative;
   width: 210mm;
-  height: 147mm; /* A5 (148mm) থেকে 1mm সেফটি মার্জিন যাতে ফাঁকা পেইজ না আসে */
+  min-height: 147mm; /* A5 (148mm) থেকে 1mm সেফটি মার্জিন যাতে ফাঁকা পেইজ না আসে */
   margin: 0 auto 12px;
   padding: 5.5mm 6.5mm;
   background: #ffffff;
   color: #000000;
   font-family: 'Noto Sans Bengali', sans-serif;
   box-sizing: border-box;
-  overflow: hidden;
   page-break-after: always;
   break-after: page;
   page-break-inside: avoid;
   break-inside: avoid;
+}
+
+.tanjim-density-compact .tanjim-question-item {
+  margin-bottom: 1.8mm;
+}
+
+.tanjim-density-compact .tanjim-q-arabic {
+  line-height: 1.48;
+}
+
+.tanjim-density-compact .tanjim-text-list li {
+  font-size: 8pt;
+  line-height: 1.35;
+  margin-bottom: 0.5mm;
 }
 
 .tanjim-a5-sheet * {
@@ -256,7 +269,7 @@
   text-align: center;
   white-space: nowrap;
   color: #000000;
-  letter-spacing: 0;
+  letter-spacing: 0 !important;
 }
 
 .tanjim-gap {
@@ -336,7 +349,9 @@
   html,
   body {
     width: 210mm;
-    height: 148mm;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -345,6 +360,7 @@
   }
 
   .tanjim-a5-sheet {
+    height: 147mm;
     margin: 0;
     box-shadow: none !important;
   }

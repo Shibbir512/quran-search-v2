@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import type { PrintablePaperLike } from './PaperSheetContent';
 import { A5PrintBatch } from '../src/components/QuestionPaperPrintView';
+import { waitForPrintAssets } from '../src/utils/printAssets';
 import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
+import { validatePapersBeforePrint } from '../utils/printValidation';
 import type { PaperInput } from '../utils/questionService';
 import {
   buildPdfExportChunks,
@@ -50,6 +52,22 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
 
   const pauseRef = useRef(false);
   const cancelRef = useRef(false);
+  const prevTitleRef = useRef<string | null>(null);
+  const afterPrintRef = useRef<(() => void) | null>(null);
+  const printAreaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (afterPrintRef.current) {
+        window.removeEventListener('afterprint', afterPrintRef.current);
+        afterPrintRef.current = null;
+      }
+      if (prevTitleRef.current !== null) {
+        document.title = prevTitleRef.current;
+        prevTitleRef.current = null;
+      }
+    };
+  }, []);
 
   const markazOptions = useMemo(
     () => Array.from(new Set(papers.map((p) => p.markaz).filter(Boolean))),
@@ -124,12 +142,13 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
     setIsExporting(true);
 
     try {
-      await exportPdfChunksSequentially(chunksToRun, {
+      const result = await exportPdfChunksSequentially(chunksToRun, {
         onProgress: (p) => setProgress(p),
         shouldPause: () => pauseRef.current,
         shouldCancel: () => cancelRef.current,
       });
-      if (notifyComplete && !cancelRef.current && onExportComplete) {
+      // Mark as exported ONLY when PDF export actually finishes with status === 'completed'
+      if (notifyComplete && result.status === 'completed' && onExportComplete) {
         onExportComplete(chunksToRun.flatMap((c) => c.papers));
       }
     } finally {
@@ -152,25 +171,58 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
     void runPdfExport(testChunks);
   };
 
+  const closeChunkPreview = () => {
+    if (afterPrintRef.current) {
+      window.removeEventListener('afterprint', afterPrintRef.current);
+      afterPrintRef.current = null;
+    }
+    if (prevTitleRef.current !== null) {
+      document.title = prevTitleRef.current;
+      prevTitleRef.current = null;
+    }
+    setActiveBrowserPrintChunk(null);
+  };
+
   const handleBrowserPrintChunk = () => {
     const chosen = exportChunks[selectedPrintChunkIdx];
     if (!chosen) return;
+    const validation = validatePapersBeforePrint(chosen.papers);
+    if (!validation.valid) {
+      setProgress({
+        status: 'error',
+        currentChunk: 0,
+        totalChunks: exportChunks.length,
+        currentPaperInChunk: 0,
+        chunkTotalPapers: chosen.papers.length,
+        overallCompleted: 0,
+        overallTotal: chosen.papers.length,
+        currentFileName: chosen.fileName,
+        exportedFiles: [],
+        errorMessage: validation.summaryBn,
+      });
+      return;
+    }
 
-    const prevTitle = document.title;
+    if (prevTitleRef.current === null) {
+      prevTitleRef.current = document.title;
+    }
     document.title = chosen.fileName.replace(/\.pdf$/i, '');
     setActiveBrowserPrintChunk(selectedPrintChunkIdx);
 
-    const cleanup = () => {
-      document.title = prevTitle;
-      setActiveBrowserPrintChunk(null);
-      window.removeEventListener('afterprint', cleanup);
-    };
+    if (afterPrintRef.current) {
+      window.removeEventListener('afterprint', afterPrintRef.current);
+    }
+    const cleanup = () => closeChunkPreview();
+    afterPrintRef.current = cleanup;
     window.addEventListener('afterprint', cleanup);
 
-    // Allow React to mount only the selected 50/100-paper chunk before calling print()
-    window.setTimeout(() => {
-      window.print();
-    }, 180);
+    requestAnimationFrame(() => {
+      waitForPrintAssets(printAreaRef.current).then(() => {
+        if (afterPrintRef.current === cleanup) {
+          window.print();
+        }
+      });
+    });
   };
 
   const percent = progress
@@ -197,7 +249,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveBrowserPrintChunk(null)}
+              onClick={closeChunkPreview}
               className="bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg"
             >
               বন্ধ করুন
@@ -205,7 +257,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
           </div>
         </div>
 
-        <div className="print-area overflow-x-auto p-4 sm:p-6 print:p-0">
+        <div ref={printAreaRef} className="print-area overflow-x-auto p-4 sm:p-6 print:p-0">
           <A5PrintBatch papers={chunk.papers.map(toQuestionPaperProps)} />
         </div>
       </div>
@@ -554,7 +606,7 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
         <footer className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
           <span className="inline-flex items-center gap-1">
             <Download className="w-3.5 h-3.5" />
-            AlQuran IndoPak + Noto Sans Bengali · A4 Portrait
+            AlQuran IndoPak + Amiri + Noto Sans Bengali · A5 Landscape (210×148mm)
           </span>
           <button
             type="button"

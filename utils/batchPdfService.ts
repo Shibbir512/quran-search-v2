@@ -87,6 +87,25 @@ export function buildPdfExportChunks(
   }
 
   const chunks: PdfExportChunk[] = [];
+  const usedFileNames = new Set<string>();
+  const ensureUniqueFileName = (baseName: string): string => {
+    if (!usedFileNames.has(baseName)) {
+      usedFileNames.add(baseName);
+      return baseName;
+    }
+    const dotIdx = baseName.lastIndexOf('.');
+    const stem = dotIdx > -1 ? baseName.slice(0, dotIdx) : baseName;
+    const ext = dotIdx > -1 ? baseName.slice(dotIdx) : '';
+    let counter = 2;
+    let candidate = `${stem}_${counter}${ext}`;
+    while (usedFileNames.has(candidate)) {
+      counter++;
+      candidate = `${stem}_${counter}${ext}`;
+    }
+    usedFileNames.add(candidate);
+    return candidate;
+  };
+
   let centerIdx = 1;
   grouped.forEach((groupPapers, markazName) => {
     const slug = sanitizeFileSlug(markazName);
@@ -95,9 +114,10 @@ export function buildPdfExportChunks(
       const slice = groupPapers.slice(s, s + chunkSize);
       const partNum = Math.floor(s / chunkSize) + 1;
       const partSuffix = subParts > 1 ? `_Part${partNum}` : '';
+      const rawName = `Quran_Exam_Center_${String(centerIdx).padStart(2, '0')}_${slug}${partSuffix}.pdf`;
       chunks.push({
         chunkIndex: chunks.length,
-        fileName: `Quran_Exam_Center_${String(centerIdx).padStart(2, '0')}_${slug}${partSuffix}.pdf`,
+        fileName: ensureUniqueFileName(rawName),
         label: `${markazName}${subParts > 1 ? ` (অংশ ${partNum})` : ''}`,
         papers: slice,
       });
@@ -237,8 +257,6 @@ export async function exportPdfChunksSequentially(
         root.render(React.createElement(QuestionPaperPrintView, toQuestionPaperProps(paper)));
 
         await waitForPrintAssets(mountEl);
-        // Allow AutoFitArabicLine effect to complete re-fit after fonts.ready
-        await new Promise((r) => setTimeout(r, 20));
 
         const canvas = await html2canvas(mountEl, {
           scale: 2,

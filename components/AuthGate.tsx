@@ -11,7 +11,7 @@ const features = [
   },
   {
     icon: <Printer className="w-4 h-4 text-teal-700" />,
-    title: 'পরিচ্ছন্ন A4 প্রিন্ট',
+    title: 'পরিচ্ছন্ন A5 Landscape (210×148mm) প্রিন্ট',
     desc: 'বাংলা ও আরবি ফন্টে পরীক্ষার উপযোগী প্রশ্নপত্র প্রিন্ট ও PDF',
   },
   {

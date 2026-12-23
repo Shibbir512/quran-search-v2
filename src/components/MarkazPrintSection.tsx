@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { A5PrintBatch, QuestionPaperProps } from './QuestionPaperPrintView';
 import { TANJIM_LOGO_DATA_URI, waitForPrintAssets } from '../utils/printAssets';
 import { validatePapersBeforePrint } from '../../utils/printValidation';
+import type { BatchPdfProgress } from '../../utils/batchPdfService';
 
 export type DivisionKey =
   | 'p10_b1'
@@ -27,7 +28,7 @@ interface MarkazPrintSectionProps {
   onExportPdf?: (
     papers: GeneratedExamPaper[],
     onProgress: (done: number, total: number) => void
-  ) => Promise<void>;
+  ) => Promise<BatchPdfProgress | void>;
   onMarkAsPrinted?: (paperIds: string[]) => void;
 }
 
@@ -106,7 +107,22 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
   const [printQueue, setPrintQueue] = useState<GeneratedExamPaper[]>([]);
   const [printError, setPrintError] = useState<string | null>(null);
   const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const [printChunkSize, setPrintChunkSize] = useState<50 | 100>(50);
+  const [pendingPrintChunks, setPendingPrintChunks] = useState<{
+    label: string;
+    chunks: GeneratedExamPaper[][];
+  } | null>(null);
   const printBatchRef = useRef<HTMLDivElement>(null);
+  const afterPrintHandlerRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (afterPrintHandlerRef.current) {
+        window.removeEventListener('afterprint', afterPrintHandlerRef.current);
+        afterPrintHandlerRef.current = null;
+      }
+    };
+  }, []);
 
   // প্রথমবার বা ডেটা লোড হলে ডিফল্ট মারকায সেট করা
   useEffect(() => {
@@ -221,8 +237,42 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     [groupedPapers]
   );
 
-  // ৪. এক ক্লিকে সরাসরি ব্রাউজার প্রিন্ট (A5 Landscape)
-  const triggerDirectPrint = (targetPapers: GeneratedExamPaper[]) => {
+  const executeChunkPrint = (chunkPapers: GeneratedExamPaper[]) => {
+    if (chunkPapers.length === 0) return;
+    const prepared = chunkPapers.map((p) => ({
+      ...p,
+      logoUrl: p.logoUrl || TANJIM_LOGO_DATA_URI,
+    }));
+    setPrintQueue(prepared);
+
+    if (afterPrintHandlerRef.current) {
+      window.removeEventListener('afterprint', afterPrintHandlerRef.current);
+      afterPrintHandlerRef.current = null;
+    }
+
+    const handleAfterPrint = () => {
+      if (onMarkAsPrinted) {
+        onMarkAsPrinted(chunkPapers.map((p) => p.id));
+      }
+      setPrintQueue([]);
+      window.removeEventListener('afterprint', handleAfterPrint);
+      afterPrintHandlerRef.current = null;
+    };
+    afterPrintHandlerRef.current = handleAfterPrint;
+    window.addEventListener('afterprint', handleAfterPrint);
+
+    // DOM রেন্ডার, ফন্ট, সকল <img> ও AutoFitArabicLine সেটল হওয়া নিশ্চিত করে প্রিন্ট ডায়ালগ খোলা
+    requestAnimationFrame(() => {
+      waitForPrintAssets(printBatchRef.current).then(() => {
+        if (afterPrintHandlerRef.current === handleAfterPrint) {
+          window.print();
+        }
+      });
+    });
+  };
+
+  // ৪. এক ক্লিকে নিরাপদ চাঙ্কভিত্তিক ব্রাউজার প্রিন্ট (A5 Landscape, 50/100 চাঙ্ক)
+  const triggerDirectPrint = (targetPapers: GeneratedExamPaper[], label = 'প্রিন্ট') => {
     if (targetPapers.length === 0) return;
     const validation = validatePapersBeforePrint(targetPapers);
     if (!validation.valid) {
@@ -231,29 +281,20 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     }
     setPrintError(null);
 
-    const prepared = targetPapers.map((p) => ({
-      ...p,
-      logoUrl: p.logoUrl || TANJIM_LOGO_DATA_URI,
-    }));
-    setPrintQueue(prepared);
-
-    const handleAfterPrint = () => {
-      if (onMarkAsPrinted) {
-        onMarkAsPrinted(targetPapers.map((p) => p.id));
+    if (targetPapers.length > printChunkSize) {
+      const chunks: GeneratedExamPaper[][] = [];
+      for (let i = 0; i < targetPapers.length; i += printChunkSize) {
+        chunks.push(targetPapers.slice(i, i + printChunkSize));
       }
-      window.removeEventListener('afterprint', handleAfterPrint);
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
+      setPendingPrintChunks({ label, chunks });
+      return;
+    }
 
-    // DOM রেন্ডার, ফন্ট ও সকল <img> (লোগো ও জলছাপসহ) ডিকোড নিশ্চিত করে প্রিন্ট ডায়ালগ খোলা
-    requestAnimationFrame(() => {
-      waitForPrintAssets(printBatchRef.current).then(() => {
-        setTimeout(() => window.print(), 80);
-      });
-    });
+    setPendingPrintChunks(null);
+    executeChunkPrint(targetPapers);
   };
 
-  // ৫. এক ক্লিকে ব্যাচ PDF ডাউনলোড (প্রোগ্রেস বারসহ)
+  // ৫. এক ক্লিকে ব্যাচ PDF ডাউনলোড — status === 'completed' হলেই কেবল "প্রিন্ট সম্পন্ন" মার্ক হবে
   const triggerPdfDownload = async (targetPapers: GeneratedExamPaper[]) => {
     if (!onExportPdf || targetPapers.length === 0) return;
     const validation = validatePapersBeforePrint(targetPapers);
@@ -264,9 +305,15 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     setPrintError(null);
     setPdfProgress({ done: 0, total: targetPapers.length });
     try {
-      await onExportPdf(targetPapers, (done, total) => {
+      const result = await onExportPdf(targetPapers, (done, total) => {
         setPdfProgress({ done, total });
       });
+      if (result && result.status !== 'completed') {
+        if (result.status === 'error' && result.errorMessage) {
+          setPrintError(result.errorMessage);
+        }
+        return;
+      }
       if (onMarkAsPrinted) {
         onMarkAsPrinted(targetPapers.map((p) => p.id));
       }
@@ -292,6 +339,38 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
             >
               বন্ধ করুন
             </button>
+          </div>
+        )}
+        {pendingPrintChunks && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-sky-900">
+                নিরাপদ চাঙ্ক প্রিন্ট — {pendingPrintChunks.label} ({toBn(pendingPrintChunks.chunks.length)}টি চাঙ্ক, প্রতি চাঙ্কে সর্বোচ্চ {toBn(printChunkSize)}টি)
+              </p>
+              <button
+                type="button"
+                onClick={() => setPendingPrintChunks(null)}
+                className="text-xs font-semibold text-sky-800 hover:underline"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {pendingPrintChunks.chunks.map((chunk, idx) => {
+                const startNum = idx * printChunkSize + 1;
+                const endNum = startNum + chunk.length - 1;
+                return (
+                  <button
+                    key={`chunk_${idx}_${startNum}`}
+                    type="button"
+                    onClick={() => executeChunkPrint(chunk)}
+                    className="rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-700 hover:text-white transition"
+                  >
+                    চাঙ্ক {toBn(idx + 1)} প্রিন্ট ({toBn(startNum)}–{toBn(endNum)})
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
         {/* শীর্ষ বার: মারকায সিলেক্টর + প্রিন্ট অ্যাকশন বাটন */}
@@ -362,11 +441,21 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
             </label>
 
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="প্রিন্ট চাঙ্ক সাইজ"
+                value={printChunkSize}
+                onChange={(e) => setPrintChunkSize(Number(e.target.value) === 100 ? 100 : 50)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700"
+              >
+                <option value={50}>৫০টি / চাঙ্ক</option>
+                <option value={100}>১০০টি / চাঙ্ক</option>
+              </select>
+
               {markazList.length > 1 && selectedMarkazId !== ALL_MARKAZES_ID && (
                 <button
                   type="button"
                   disabled={allMarkazesOrderedPapers.length === 0 || pdfProgress !== null}
-                  onClick={() => triggerDirectPrint(allMarkazesOrderedPapers)}
+                  onClick={() => triggerDirectPrint(allMarkazesOrderedPapers, 'সকল মারকায')}
                   className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-40"
                 >
                   সকল মারকায একসাথে প্রিন্ট ({toBn(allMarkazesOrderedPapers.length)}টি)
@@ -547,7 +636,7 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
         )}
       </section>
 
-      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (স্ক্রিনে লুকানো থাকবে) */}
+      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (স্ক্রিনে লুকানো থাকবে, এবং printQueue কেবল সক্রিয় চাঙ্ক ধারণ করে) */}
       <div ref={printBatchRef} className="print-only-batch">
         <A5PrintBatch papers={printQueue} />
       </div>

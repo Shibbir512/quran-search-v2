@@ -8,48 +8,88 @@ import { TANJIM_LOGO_DATA_URI } from '../src/utils/printAssets';
 function parseAsciiInt(raw: string | number | undefined, fallback = 0): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : fallback;
   if (!raw) return fallback;
-  const ascii = raw
+  const ascii = String(raw)
     .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
     .trim();
   const n = parseInt(ascii, 10);
   return Number.isFinite(n) ? n : fallback;
 }
 
-function splitStartEnd(rawText: string): { startText: string; endText: string } {
+function formatSurahDisplay(raw: string | number | undefined): { surahNo: number; surahLabel?: string } {
+  const str = String(raw ?? '').trim();
+  if (!str) return { surahNo: 0 };
+  const ascii = str.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).trim();
+  if (/^\d+$/.test(ascii)) {
+    return { surahNo: parseInt(ascii, 10) };
+  }
+  // Preserve cross-surah references cleanly (e.g. "2, 3" or "2-3")
+  const firstNum = parseAsciiInt(ascii, 0);
+  return { surahNo: firstNum, surahLabel: ascii };
+}
+
+function formatPageDisplay(raw: string | number | undefined): { pageNo: number; pageLabel?: string } {
+  const str = String(raw ?? '').trim();
+  if (!str) return { pageNo: 0 };
+  const ascii = str.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).trim();
+  if (/^\d+$/.test(ascii)) {
+    return { pageNo: parseInt(ascii, 10) };
+  }
+  // Preserve cross-page ranges cleanly (e.g. "23-24")
+  const firstNum = parseAsciiInt(ascii, 0);
+  return { pageNo: firstNum, pageLabel: ascii };
+}
+
+/**
+ * Splits trimmed Arabic text strictly on `...`, `…`, or `---` separators.
+ * When no separator is present (e.g. short untrimmed ayah), keeps the full text in
+ * `startText` with `endText: ''` and `isTrimmed: false` so no artificial `-----` is forced.
+ */
+export function splitStartEndArabic(rawText: string): {
+  startText: string;
+  endText: string;
+  isTrimmed: boolean;
+} {
   const cleaned = normalizeArabicWordWhitespace(rawText || '');
-  if (!cleaned) return { startText: '', endText: '' };
+  if (!cleaned) return { startText: '', endText: '', isTrimmed: false };
   const parts = cleaned.split(/\s*(?:\.{3,}|…|-{3,})\s*/);
   if (parts.length >= 2) {
+    const startPart = dedupeRepeatedArabicPrefix(parts[0].trim());
+    const endPart = normalizeArabicWordWhitespace(parts.slice(1).join(' '));
     return {
-      startText: dedupeRepeatedArabicPrefix(parts[0].trim()),
-      endText: normalizeArabicWordWhitespace(parts.slice(1).join(' ')),
+      startText: startPart,
+      endText: endPart,
+      isTrimmed: Boolean(endPart),
     };
   }
-  const deduped = dedupeRepeatedArabicPrefix(cleaned);
-  const words = deduped.split(' ');
-  const mid = Math.ceil(words.length / 2);
   return {
-    startText: words.slice(0, mid).join(' '),
-    endText: words.slice(mid).join(' '),
+    startText: dedupeRepeatedArabicPrefix(cleaned),
+    endText: '',
+    isTrimmed: false,
   };
 }
 
 /**
  * Adapts the app's SavedQuestionPaper / PaperInput record into the exact
  * QuestionPaperProps shape expected by the pre-cut A5 Landscape print template.
+ * Preserves ALL questions (no slice(0, 3) truncation) and cross-page/cross-surah labels.
  */
 export function toQuestionPaperProps(
   paper: PrintablePaperLike | PaperInput
 ): QuestionPaperProps {
-  const questions: QuestionItem[] = (paper.quranQuestions || []).slice(0, 3).map((q, idx) => {
-    const { startText, endText } = splitStartEnd(q.text);
+  const questions: QuestionItem[] = (paper.quranQuestions || []).map((q, idx) => {
+    const { startText, endText, isTrimmed } = splitStartEndArabic(q.text);
+    const { surahNo, surahLabel } = formatSurahDisplay(q.surah);
+    const { pageNo, pageLabel } = formatPageDisplay(q.page);
     return {
       number: idx + 1,
-      surahNo: parseAsciiInt(q.surah, 0),
-      ayahRange: q.ayat,
-      pageNo: parseAsciiInt(q.page, 0),
+      surahNo,
+      ...(surahLabel ? { surahLabel } : {}),
+      ayahRange: String(q.ayat ?? '').trim(),
+      pageNo,
+      ...(pageLabel ? { pageLabel } : {}),
       startText,
       endText,
+      isTrimmed,
     };
   });
 
@@ -71,6 +111,7 @@ export function toQuestionPaperProps(
           .filter((t): t is string => Boolean(t));
 
   return {
+    id: 'id' in paper && paper.id ? String(paper.id) : undefined,
     logoUrl: TANJIM_LOGO_DATA_URI,
     markaz: paper.madrasaName || paper.madrasa || paper.markaz,
     marhala: paper.marhala,

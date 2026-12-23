@@ -4,23 +4,27 @@ import { TANJIM_LOGO_DATA_URI } from '../utils/printAssets';
 import { CornerOrnaments } from './CornerOrnaments';
 
 export interface QuestionItem {
-  number: number;    // ১, ২, ৩
-  surahNo: number;   // কেবল সূরার নম্বর (সূরার নাম থাকবে না)
-  ayahRange: string; // যেমন: "26-30" বা "২৬-৩০"
-  pageNo: number;    // যেমন: 154
-  startText: string; // শুরুর অংশ
-  endText: string;   // শেষের অংশ
+  number: number;      // ১, ২, ৩
+  surahNo: number;     // কেবল সূরার নম্বর (সূরার নাম থাকবে না)
+  surahLabel?: string; // একাধিক সূরার ক্ষেত্রে (যেমন: "2, 3")
+  ayahRange: string;   // যেমন: "26-30" বা "২৬-৩০"
+  pageNo: number;      // যেমন: 154
+  pageLabel?: string;  // একাধিক পৃষ্ঠার ক্ষেত্রে (যেমন: "23-24")
+  startText: string;   // শুরুর অংশ (বা সংক্ষিপ্ত না হলে পূর্ণ আয়াত)
+  endText: string;     // শেষের অংশ (খালি থাকলে ----- দেখাবে না)
+  isTrimmed?: boolean; // true হলে মাঝখানে ----- দেখাবে
 }
 
 export interface QuestionPaperProps {
-  logoUrl?: string;           // public/tanjim-logo.png
+  id?: string;                // স্টেবল React key-এর জন্য
+  logoUrl?: string;           // inline base64 Data URI
   examEdition?: string;       // যেমন: "২৪তম"
   hijriYear?: string;         // যেমন: "১৪৪৮"
   gregorianYear?: string;     // যেমন: "২০২৭"
   markaz?: string;
   marhala: string;            // যেমন: "৩০ পারা", "২০ পারা", "১০ পারা"
   paraGroup: string;          // যেমন: "প্রযোজ্য নয়", "১–১০"
-  questions: QuestionItem[];  // ক. তিলাওয়াতের ৩টি প্রশ্ন
+  questions: QuestionItem[];  // ক. তিলাওয়াতের প্রশ্নসমূহ
   tajweedQuestions: string[]; // খ. তাজবীদ সংক্রান্ত প্রশ্ন
   masalaQuestions: string[];  // গ. মাসায়েল
 }
@@ -38,41 +42,78 @@ function cleanArabic(text: string): string {
 function AutoFitArabicLine({
   startText,
   endText,
+  isTrimmed,
 }: {
   startText: string;
   endText: string;
+  isTrimmed?: boolean;
 }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const startClean = cleanArabic(startText);
   const endClean = cleanArabic(endText);
+  const showGap = Boolean(endClean) && isTrimmed !== false;
 
   useEffect(() => {
+    const MIN_READABLE_PX = 10.5;
+    const el = ref.current;
+    if (!el) return;
+
     const fit = () => {
-      const el = ref.current;
-      if (!el) return;
+      const node = ref.current;
+      if (!node) return;
       let size = 16; // AlQuran IndoPak A5 ল্যান্ডস্কেপ ইনার ফ্রেমের জন্য
-      el.style.fontSize = `${size}px`;
-      while (el.scrollWidth > el.clientWidth && size > 9.5) {
+      node.style.whiteSpace = 'nowrap';
+      node.style.fontSize = `${size}px`;
+      while (node.scrollWidth > node.clientWidth && size > MIN_READABLE_PX) {
         size -= 0.35;
-        el.style.fontSize = `${size.toFixed(1)}px`;
+        node.style.fontSize = `${Math.max(MIN_READABLE_PX, size).toFixed(1)}px`;
+      }
+      // Enforce readable minimum floor: wrap cleanly instead of clipping or shrinking illegibly
+      if (node.scrollWidth > node.clientWidth) {
+        node.style.whiteSpace = 'normal';
+        node.style.lineHeight = '1.5';
+      } else {
+        node.style.lineHeight = '';
       }
     };
 
+    el.setAttribute('data-autofit-pending', 'true');
     fit();
+
     let active = true;
+    const done = () => {
+      if (!active) return;
+      fit();
+      ref.current?.setAttribute('data-autofit-pending', 'false');
+      ref.current?.setAttribute('data-autofit-done', 'true');
+    };
+
     if (document.fonts?.ready) {
-      document.fonts.ready.then(() => {
-        if (active) fit();
-      });
+      document.fonts.ready.then(done);
+    } else {
+      done();
     }
+
     return () => {
       active = false;
     };
-  }, [startClean, endClean]);
+  }, [startClean, endClean, showGap]);
 
   return (
-    <p ref={ref} dir="rtl" lang="ar" className="tanjim-q-arabic">
-      {startClean} <span className="tanjim-gap">-----</span> {endClean} -
+    <p
+      ref={ref}
+      dir="rtl"
+      lang="ar"
+      data-autofit-pending="true"
+      className="tanjim-q-arabic"
+    >
+      {showGap ? (
+        <>
+          {startClean} <span className="tanjim-gap">-----</span> {endClean} -
+        </>
+      ) : (
+        startClean
+      )}
     </p>
   );
 }
@@ -91,9 +132,11 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
 }) => {
   const examTitle = `${examEdition} কেন্দ্রীয় পরীক্ষা ${hijriYear} হিজরী, ${gregorianYear} ঈসাব্দ-এর প্রশ্নপত্র`;
   const hasBottomOral = tajweedQuestions.length > 0 || masalaQuestions.length > 0;
+  const isCompact =
+    questions.length > 3 || tajweedQuestions.length + masalaQuestions.length > 8;
 
   return (
-    <article className="tanjim-a5-sheet">
+    <article className={`tanjim-a5-sheet${isCompact ? ' tanjim-density-compact' : ''}`}>
       <div className="frame-outer">
         <div className="frame-inner">
           <CornerOrnaments />
@@ -136,15 +179,19 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
                 <span className="sec-title-left">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</span>
                 <span className="sec-title-marks">মান: ১০০</span>
               </h2>
-              {questions.slice(0, 3).map((q) => (
+              {questions.map((q) => (
                 <div key={q.number} className="tanjim-question-item">
                   <div className="tanjim-q-meta">
                     <strong>{toBnDigits(q.number)} নং প্রশ্ন:</strong>
-                    <span>সূরা নং: {toBnDigits(q.surahNo)}</span>
+                    <span>সূরা নং: {toBnDigits(q.surahLabel ?? q.surahNo)}</span>
                     <span>আয়াত নং: {toBnDigits(q.ayahRange)}</span>
-                    <span>পৃষ্ঠা নং: {toBnDigits(q.pageNo)}</span>
+                    <span>পৃষ্ঠা নং: {toBnDigits(q.pageLabel ?? q.pageNo)}</span>
                   </div>
-                  <AutoFitArabicLine startText={q.startText} endText={q.endText} />
+                  <AutoFitArabicLine
+                    startText={q.startText}
+                    endText={q.endText}
+                    isTrimmed={q.isTrimmed}
+                  />
                 </div>
               ))}
             </section>
@@ -194,7 +241,10 @@ export const A5PrintBatch: React.FC<{ papers: QuestionPaperProps[] }> = ({
 }) => (
   <div className="tanjim-print-container">
     {papers.map((paper, idx) => (
-      <QuestionPaperPrintView key={idx} {...paper} />
+      <QuestionPaperPrintView
+        key={paper.id || `a5_${idx}_${paper.markaz || ''}_${paper.questions[0]?.pageNo ?? 0}`}
+        {...paper}
+      />
     ))}
   </div>
 );

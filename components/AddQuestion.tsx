@@ -487,7 +487,7 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              পরীক্ষার শিরোনাম (ঐচ্ছিক — A4 প্রিন্টে দেখাবে)
+              পরীক্ষার শিরোনাম (ঐচ্ছিক — A5 Landscape প্রিন্টে দেখাবে)
             </label>
             <input
               type="text"
