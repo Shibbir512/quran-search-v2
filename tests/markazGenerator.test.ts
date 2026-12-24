@@ -290,25 +290,40 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
     expect(spoilerCloseWords.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('5) crash-safe resume skips already-existing deterministic docIds without PERMISSION_DENIED', async () => {
+  it('5) crash-safe resume skips already-existing deterministic docIds and halts on PERMISSION_DENIED collision', async () => {
     const items = [
-      { docId: 'mkz_A_0001_M01', payload: 1 },
-      { docId: 'mkz_A_0002_M01', payload: 2 },
-      { docId: 'mkz_A_0003_M01', payload: 3 },
-      { docId: 'mkz_A_0004_M01', payload: 4 },
+      { docId: 'uowner123_mkz_A_0001_M01', payload: 1 },
+      { docId: 'uowner123_mkz_A_0002_M01', payload: 2 },
+      { docId: 'uowner123_mkz_A_0003_M01', payload: 3 },
+      { docId: 'uowner123_mkz_A_0004_M01', payload: 4 },
     ];
-    const existingInFirestore = new Set(['mkz_A_0001_M01', 'mkz_A_0002_M01']);
+    const existingInFirestore = new Set([
+      'uowner123_mkz_A_0001_M01',
+      'uowner123_mkz_A_0002_M01',
+    ]);
 
-    const res = await skipExistingDocIds(items, async (docId) => {
-      if (docId === 'mkz_A_0003_M01') {
-        // Simulate rules throwing permission error on non-existent get()
-        throw new Error('PERMISSION_DENIED on non-existent doc');
-      }
-      return existingInFirestore.has(docId);
-    });
+    // With allow get permitting resource == null, missing docs cleanly return false
+    const res = await skipExistingDocIds(items, async (docId) =>
+      existingInFirestore.has(docId)
+    );
+    expect(res.alreadyThere).toEqual([
+      'uowner123_mkz_A_0001_M01',
+      'uowner123_mkz_A_0002_M01',
+    ]);
+    expect(res.missing.map((m) => m.docId)).toEqual([
+      'uowner123_mkz_A_0003_M01',
+      'uowner123_mkz_A_0004_M01',
+    ]);
 
-    expect(res.alreadyThere).toEqual(['mkz_A_0001_M01', 'mkz_A_0002_M01']);
-    expect(res.missing.map((m) => m.docId)).toEqual(['mkz_A_0003_M01', 'mkz_A_0004_M01']);
+    // PERMISSION_DENIED now signals a cross-owner collision or rules denial and must halt
+    await expect(
+      skipExistingDocIds(items, async (docId) => {
+        if (docId === 'uowner123_mkz_A_0003_M01') {
+          throw new Error('PERMISSION_DENIED on cross-owner doc');
+        }
+        return existingInFirestore.has(docId);
+      })
+    ).rejects.toThrow(/PERMISSION_DENIED/);
   });
 
   it('6) supports all three 20-Para groups (p20_12, p20_23, p20_13) with 2:1 / 1:2 decade balance and 0 duplicates', () => {

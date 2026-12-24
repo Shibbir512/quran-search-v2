@@ -776,7 +776,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         : spoilerWarn
       : baseMutNote;
 
-    const docId = makeDeterministicPaperId(newBatchId, index, target.examCenterCode);
+    const docId = makeDeterministicPaperId(newBatchId, index, target.examCenterCode, ownerId);
     const taggedHistoryRecords = selected.history_records.map((rec) => ({
       ...rec,
       paper_id: docId,

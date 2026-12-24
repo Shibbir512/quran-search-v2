@@ -560,7 +560,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         const docId = makeDeterministicPaperId(
           newBatchId,
           idx,
-          markazCode.trim() || markazName.trim()
+          markazCode.trim() || markazName.trim(),
+          ownerId
         );
         builtRows.push({ index: idx, docId, paper, generated: adjustedGenPaper });
       });

@@ -78,13 +78,27 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNumRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
     // CEL has no list loops; validate bounded length and first elements without
-    // exceeding Firestore's per-request expression limit.
+    // exceeding Firestore's per-request 1,000-expression limit.
     function isValidStringArray(arr, maxLen, maxItemLen) {
       return arr is list
         && arr.size() <= maxLen
-        && (arr.size() == 0 || isValidString(arr[0], 0, maxItemLen))
-        && (arr.size() <= 1 || isValidString(arr[1], 0, maxItemLen));
+        && (arr.size() == 0 || isOptStr(arr[0], maxItemLen))
+        && (arr.size() <= 1 || isOptStr(arr[1], maxItemLen));
+    }
+
+    function isValidMutashabihatIds(m) {
+      return m is list
+        && m.size() <= 20
+        && (m.size() == 0 || (m[0] is string && m[0].size() >= 1 && m[0].size() <= 128));
     }
 
     function isValidQuranQuestionItem(q) {
@@ -94,19 +108,15 @@ service cloud.firestore {
           'id', 'surah', 'ayat', 'page', 'text',
           'onlinePage', 'startLine', 'batchId', 'mutashabihatIds'
         ])
-        && (q.id is int || q.id is float)
-        && isValidString(q.surah, 0, 60)
-        && isValidString(q.ayat, 0, 80)
-        && isValidString(q.page, 0, 40)
-        && isValidString(q.text, 0, 6000)
-        && (!('onlinePage' in q) || (q.onlinePage is int && q.onlinePage >= 1 && q.onlinePage <= 1000))
-        && (!('startLine' in q) || (q.startLine is int && q.startLine >= 1 && q.startLine <= 100))
-        && (!('batchId' in q) || isValidString(q.batchId, 0, 128))
-        && (!('mutashabihatIds' in q) || (
-          q.mutashabihatIds is list
-          && q.mutashabihatIds.size() <= 20
-          && (q.mutashabihatIds.size() == 0 || isValidString(q.mutashabihatIds[0], 1, 128))
-        ));
+        && q.id is number
+        && isOptStr(q.surah, 60)
+        && isOptStr(q.ayat, 80)
+        && isOptStr(q.page, 40)
+        && isOptStr(q.text, 6000)
+        && isNumRange(q.get('onlinePage', 1), 1, 1000)
+        && isNumRange(q.get('startLine', 1), 1, 100)
+        && isOptStr(q.get('batchId', ''), 128)
+        && isValidMutashabihatIds(q.get('mutashabihatIds', []));
     }
 
     function isValidQuranQuestionsList(arr) {
@@ -119,10 +129,10 @@ service cloud.firestore {
 
     function isValidTajweedSnapshotItem(item) {
       return item is map
-        && item.keys().hasAll(['id', 'text'])
+        && item.size() == 2
         && item.keys().hasOnly(['id', 'text'])
-        && isValidString(item.id, 0, 128)
-        && isValidString(item.text, 0, 500);
+        && isOptStr(item.id, 128)
+        && isOptStr(item.text, 500);
     }
 
     function isValidTajweedSnapshotList(arr) {
@@ -134,12 +144,11 @@ service cloud.firestore {
 
     function isValidDuaMasalaSnapshotItem(item) {
       return item is map
-        && item.keys().hasAll(['id', 'type', 'text'])
+        && item.size() == 3
         && item.keys().hasOnly(['id', 'type', 'text'])
-        && isValidString(item.id, 0, 128)
-        && item.type is string
+        && isOptStr(item.id, 128)
         && item.type in ['দোয়া', 'মাসআলা']
-        && isValidString(item.text, 0, 500);
+        && isOptStr(item.text, 500);
     }
 
     function isValidDuaMasalaSnapshotList(arr) {
@@ -151,25 +160,20 @@ service cloud.firestore {
 
     // --- Validation Blueprints (called in BOTH create and update) ---
     function isValidQuestionPaper(data) {
-      return data.keys().hasAll([
-          'ownerId', 'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
-          'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
-          'tajweedSnapshot', 'duaMasalaSnapshot', 'createdAt', 'updatedAt'
-        ])
+      return data.size() == 14
         && data.keys().hasOnly([
           'ownerId', 'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
           'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
           'tajweedSnapshot', 'duaMasalaSnapshot', 'createdAt', 'updatedAt'
         ])
-        && isValidString(data.ownerId, 1, 128)
-        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
         && isValidString(data.marhala, 1, 80)
         && isValidString(data.paraGroup, 1, 80)
         && isValidString(data.markaz, 1, 160)
         && isValidString(data.madrasa, 1, 240)
         && isValidString(data.madrasaName, 1, 240)
-        && isValidString(data.examTitle, 0, 160)
+        && isOptStr(data.examTitle, 160)
         && isValidQuranQuestionsList(data.quranQuestions)
         && isValidStringArray(data.tajweedQuestionIds, 40, 128)
         && isValidStringArray(data.duaMasalaQuestionIds, 40, 128)
@@ -194,26 +198,26 @@ service cloud.firestore {
 
     // --- Saved Question Papers Collection ---
     match /questionPapers/{paperId} {
-      // Signed-in owners may read their own papers; missing-doc gets intentionally
-      // return PERMISSION_DENIED (used by crash-safe batch resume checks).
-      allow get: if isSignedIn() && isValidId(paperId) && isOwnerResource();
+      // Signed-in owners may read their own papers; allow missing-doc existence checks
+      // cleanly so crash-safe batch resume never masks a cross-owner collision.
+      allow get: if isSignedIn() && isValidId(paperId) && (resource == null || isOwnerResource());
 
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
 
       allow create: if isVerifiedUser()
         && isValidId(paperId)
-        && isValidQuestionPaper(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && isValidQuestionPaper(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
 
       allow update: if isVerifiedUser()
         && isValidId(paperId)
-        && isValidQuestionPaper(incoming())
+        && isValidQuestionPaper(request.resource.data)
         && isOwnerResource()
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'marhala', 'paraGroup', 'markaz', 'madrasa', 'madrasaName',
           'examTitle', 'quranQuestions', 'tajweedQuestionIds', 'duaMasalaQuestionIds',
           'tajweedSnapshot', 'duaMasalaSnapshot', 'updatedAt'
@@ -224,7 +228,7 @@ service cloud.firestore {
 
     // --- Custom Tajweed / Dua / Masala Question Bank ---
     match /customQuestions/{questionId} {
-      allow get: if isSignedIn() && isValidId(questionId) && isOwnerResource();
+      allow get: if isSignedIn() && isValidId(questionId) && (resource == null || isOwnerResource());
 
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
 

@@ -22,6 +22,7 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 import type {
   CustomQuestion,
   CustomQuestionCategory,
@@ -95,27 +96,29 @@ const sanitizePaperPayload = (paper: PaperInput) => ({
   madrasa: clampStr(paper.madrasa, LIMITS.madrasa),
   madrasaName: clampStr(paper.madrasaName || paper.madrasa, LIMITS.madrasaName),
   examTitle: clampStr(paper.examTitle || '', LIMITS.examTitle),
-  quranQuestions: paper.quranQuestions.slice(0, LIMITS.quranQuestions).map((q, idx) => ({
-    id: Number.isFinite(q.id) ? q.id : idx + 1,
-    surah: q.surah.trim().slice(0, 60),
-    ayat: q.ayat.trim().slice(0, 80),
-    page: q.page.trim().slice(0, 40),
-    text: q.text.trim().slice(0, 6000),
-    ...(typeof q.onlinePage === 'number' && Number.isFinite(q.onlinePage) && q.onlinePage > 0
-      ? { onlinePage: Math.floor(q.onlinePage) }
-      : {}),
-    ...(typeof q.startLine === 'number' && Number.isFinite(q.startLine) && q.startLine >= 1
-      ? { startLine: Math.floor(q.startLine) }
-      : {}),
-    ...(q.batchId ? { batchId: String(q.batchId).trim().slice(0, 128) } : {}),
-    ...(Array.isArray(q.mutashabihatIds) && q.mutashabihatIds.length > 0
-      ? {
-          mutashabihatIds: Array.from(
-            new Set(q.mutashabihatIds.map((m) => String(m).trim().slice(0, 128)).filter(Boolean))
-          ).slice(0, 20),
-        }
-      : {}),
-  })),
+  quranQuestions: paper.quranQuestions.slice(0, LIMITS.quranQuestions).map((q, idx) => {
+    const cleanMutIds = Array.isArray(q.mutashabihatIds)
+      ? Array.from(
+          new Set(q.mutashabihatIds.map((m) => String(m).trim().slice(0, 128)).filter(Boolean))
+        ).slice(0, 20)
+      : [];
+    const cleanBatchId = q.batchId ? String(q.batchId).trim().slice(0, 128) : '';
+    return {
+      id: Number.isFinite(q.id) ? q.id : idx + 1,
+      surah: q.surah.trim().slice(0, 60),
+      ayat: q.ayat.trim().slice(0, 80),
+      page: q.page.trim().slice(0, 40),
+      text: q.text.trim().slice(0, 6000),
+      ...(typeof q.onlinePage === 'number' && Number.isFinite(q.onlinePage) && q.onlinePage > 0
+        ? { onlinePage: Math.min(1000, Math.max(1, Math.floor(q.onlinePage))) }
+        : {}),
+      ...(typeof q.startLine === 'number' && Number.isFinite(q.startLine) && q.startLine >= 1
+        ? { startLine: Math.min(100, Math.max(1, Math.floor(q.startLine))) }
+        : {}),
+      ...(cleanBatchId ? { batchId: cleanBatchId } : {}),
+      ...(cleanMutIds.length > 0 ? { mutashabihatIds: cleanMutIds } : {}),
+    };
+  }),
   tajweedQuestionIds: paper.tajweedQuestionIds.slice(0, LIMITS.tajweedQuestionIds).map((id) => String(id).slice(0, 128)),
   duaMasalaQuestionIds: paper.duaMasalaQuestionIds.slice(0, LIMITS.duaMasalaQuestionIds).map((id) => String(id).slice(0, 128)),
   tajweedSnapshot: paper.tajweedSnapshot.slice(0, LIMITS.tajweedSnapshot).map((item) => ({
@@ -423,18 +426,26 @@ function diagnosePaperRulePredicates(
 
 /**
  * Normalizes a deterministic Firestore document ID to satisfy firestore.rules isValidId().
+ * When ownerId is provided, prepends a sanitized 8-char owner prefix (u<uid8>_) to avoid cross-user collisions.
  */
-export function makeDeterministicPaperId(batchId: string, index: number, centerCode: string): string {
+export function makeDeterministicPaperId(
+  batchId: string,
+  index: number,
+  centerCode: string,
+  ownerId?: string
+): string {
+  const cleanOwner = ownerId ? ownerId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) : '';
+  const ownerPrefix = cleanOwner ? `u${cleanOwner}_` : '';
   const cleanBatch = batchId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 48);
   const cleanCode = centerCode.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 32) || 'c';
-  const raw = `${cleanBatch}_${String(index + 1).padStart(4, '0')}_${cleanCode}`.slice(0, 120);
-  return VALID_DOC_ID_REGEX.test(raw) ? raw : `batch_${Date.now()}_${index + 1}`;
+  const raw = `${ownerPrefix}${cleanBatch}_${String(index + 1).padStart(4, '0')}_${cleanCode}`.slice(0, 120);
+  return VALID_DOC_ID_REGEX.test(raw) ? raw : `${ownerPrefix}batch_${Date.now()}_${index + 1}`;
 }
 
 /**
  * Pure crash-safe resume filter: checks each deterministic docId and separates
  * already-existing Firestore docs from missing ones so re-running an interrupted
- * batch never hits PERMISSION_DENIED or creates duplicates.
+ * batch never creates duplicates or attempts to overwrite another owner's doc.
  */
 function isPermissionDeniedError(err: unknown): boolean {
   const code = String((err as { code?: string })?.code || '').toLowerCase();
@@ -452,10 +463,12 @@ export async function skipExistingDocIds<T extends { docId: string }>(
         const exists = await existsFn(item.docId);
         return { item, exists };
       } catch (err) {
-        // Only treat PERMISSION_DENIED as non-existent (rules evaluate ownerId on missing doc get);
-        // W8: HALT on network/offline/timeout errors so we never misclassify an existing doc as missing.
+        // Now that allow get permits resource == null, PERMISSION_DENIED means a real
+        // cross-owner ID collision or rules denial — halt instead of letting batch.set() hit update.
         if (isPermissionDeniedError(err)) {
-          return { item, exists: false };
+          throw new Error(
+            `ডকুমেন্ট আইডি (${item.docId}) যাচাইয়ের অনুমতি নেই (PERMISSION_DENIED) — সম্ভবত অন্য অ্যাকাউন্টের সাথে আইডি কনফ্লিক্ট বা Firestore Rules সমস্যা। সেভ স্থগিত করা হয়েছে।`
+          );
         }
         throw new Error(
           `নেটওয়ার্ক ত্রুটির কারণে ডকুমেন্ট (${item.docId}) যাচাই করা যায়নি — সেভ স্থগিত করা হয়েছে। পুনরায় চেষ্টা করুন।`
@@ -550,6 +563,7 @@ export async function saveQuestionPapersBatchChunked(
     let attempt = 0;
     let lastError: unknown = null;
     let succeeded = false;
+    let tokenRefreshedOnPermDenied = false;
 
     while (attempt <= maxRetries && !succeeded) {
       try {
@@ -568,20 +582,14 @@ export async function saveQuestionPapersBatchChunked(
       } catch (err) {
         lastError = err;
         attempt++;
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (errMsg.toLowerCase().includes('permission') && slice.length > 0) {
-          // Re-check for docs committed in an interrupted prior attempt
-          const { alreadyThere, missing } = await filterNonExistingSlice(slice);
-          if (alreadyThere.length > 0) {
-            alreadyThere.forEach((id) => committedSet.add(id));
-            progress.committedDocIds = Array.from(committedSet);
-            progress.committedCount = committedSet.size;
-            await options.onChunkCommitted?.(alreadyThere, { ...progress });
-            slice = missing;
-            if (slice.length === 0) {
-              succeeded = true;
-              break;
-            }
+        const isPermDenied = isPermissionDeniedError(err);
+        if (isPermDenied && !tokenRefreshedOnPermDenied) {
+          tokenRefreshedOnPermDenied = true;
+          // Force ID token refresh once in case the Firestore SDK stream holds a stale auth claim
+          try {
+            await auth.currentUser?.getIdToken(true);
+          } catch {
+            // Ignore token refresh errors; subsequent diagnostics will surface auth state
           }
         }
         if (attempt <= maxRetries) {
@@ -600,42 +608,113 @@ export async function saveQuestionPapersBatchChunked(
       const errorCode = String((lastError as { code?: string })?.code || 'unknown');
       const rawMsg =
         lastError instanceof Error ? lastError.message : String(lastError || 'Unknown batch error');
-      const msg = errorCode !== 'unknown' && !rawMsg.includes(errorCode)
-        ? `[${errorCode}] ${rawMsg}`
-        : rawMsg;
 
       let emailVerifiedClaim: boolean | 'unknown' = 'unknown';
+      let emailVerifiedClaimFresh: boolean | 'unknown' = 'unknown';
+      let signInProvider = 'unknown';
       const currentUser = auth.currentUser;
       const authUidMatchesOwner = Boolean(currentUser && currentUser.uid === ownerId);
       if (currentUser) {
         try {
           const tokenRes = await currentUser.getIdTokenResult(false);
           emailVerifiedClaim = tokenRes?.claims?.email_verified === true;
+          signInProvider = String(tokenRes?.signInProvider || 'unknown');
         } catch {
           emailVerifiedClaim = 'unknown';
+        }
+        try {
+          const freshTokenRes = await currentUser.getIdTokenResult(true);
+          emailVerifiedClaimFresh = freshTokenRes?.claims?.email_verified === true;
+        } catch {
+          emailVerifiedClaimFresh = 'unknown';
         }
       }
 
       let diagIdx = 0;
-      let diag = slice[0]
-        ? diagnosePaperRulePredicates(slice[0].docId, ownerId, sanitizePaperPayload(slice[0].paper))
+      let sampleSanitized = slice[0] ? sanitizePaperPayload(slice[0].paper) : null;
+      let diag = slice[0] && sampleSanitized
+        ? diagnosePaperRulePredicates(slice[0].docId, ownerId, sampleSanitized)
         : { isValidId: false, docIdLength: 0, failingPredicates: [] as string[] };
       if (diag.failingPredicates.length === 0) {
         for (let i = 1; i < slice.length; i++) {
+          const candSanitized = sanitizePaperPayload(slice[i].paper);
           const candidate = diagnosePaperRulePredicates(
             slice[i].docId,
             ownerId,
-            sanitizePaperPayload(slice[i].paper)
+            candSanitized
           );
           if (candidate.failingPredicates.length > 0) {
             diagIdx = i;
             diag = candidate;
+            sampleSanitized = candSanitized;
             break;
           }
         }
       }
 
+      const arrayLengths = sampleSanitized
+        ? {
+            quranQuestions: sampleSanitized.quranQuestions.length,
+            tajweedQuestionIds: sampleSanitized.tajweedQuestionIds.length,
+            duaMasalaQuestionIds: sampleSanitized.duaMasalaQuestionIds.length,
+            tajweedSnapshot: sampleSanitized.tajweedSnapshot.length,
+            duaMasalaSnapshot: sampleSanitized.duaMasalaSnapshot.length,
+          }
+        : null;
+
+      const allQuranKeys = sampleSanitized
+        ? sampleSanitized.quranQuestions.slice(0, 3).map((q) => Object.keys(q).sort())
+        : [];
+      const numericChecks = sampleSanitized
+        ? sampleSanitized.quranQuestions.slice(0, 3).map((q) => ({
+            id: `${typeof q.id}:${Number.isInteger(q.id)}:${q.id}`,
+            onlinePage: 'onlinePage' in q ? `${typeof q.onlinePage}:${Number.isInteger(q.onlinePage)}:${q.onlinePage}` : 'absent',
+            startLine: 'startLine' in q ? `${typeof q.startLine}:${Number.isInteger(q.startLine)}:${q.startLine}` : 'absent',
+          }))
+        : [];
+      const strLengths = sampleSanitized
+        ? {
+            marhala: codePointLen(sampleSanitized.marhala),
+            paraGroup: codePointLen(sampleSanitized.paraGroup),
+            markaz: codePointLen(sampleSanitized.markaz),
+            madrasa: codePointLen(sampleSanitized.madrasa),
+            madrasaName: codePointLen(sampleSanitized.madrasaName),
+            examTitle: codePointLen(sampleSanitized.examTitle),
+            maxQuranText: Math.max(0, ...sampleSanitized.quranQuestions.map((q) => codePointLen(q.text))),
+            maxSnapText: Math.max(
+              0,
+              ...sampleSanitized.tajweedSnapshot.map((s) => codePointLen(s.text)),
+              ...sampleSanitized.duaMasalaSnapshot.map((s) => codePointLen(s.text))
+            ),
+          }
+        : null;
+      const duaMasalaTypeHex = sampleSanitized
+        ? sampleSanitized.duaMasalaSnapshot.slice(0, 2).map((s) =>
+            [...String(s.type)].map((c) => c.codePointAt(0)?.toString(16)).join(',')
+          )
+        : [];
+      let getDocProbe = 'not-run';
+      if (slice[diagIdx]) {
+        try {
+          const probeSnap = await getDoc(doc(db, QUESTION_PAPERS_COLLECTION, slice[diagIdx].docId));
+          getDocProbe = probeSnap.exists() ? 'exists-same-owner' : 'missing-ok';
+        } catch (probeErr) {
+          getDocProbe = `err:${String((probeErr as { code?: string })?.code || 'unknown')}`;
+        }
+      }
+
+      const hasBulkExtraFields = sampleSanitized
+        ? {
+            onlinePage: sampleSanitized.quranQuestions.some((q) => 'onlinePage' in q),
+            startLine: sampleSanitized.quranQuestions.some((q) => 'startLine' in q),
+            batchId: sampleSanitized.quranQuestions.some((q) => 'batchId' in q),
+            mutashabihatIds: sampleSanitized.quranQuestions.some((q) => 'mutashabihatIds' in q),
+          }
+        : null;
+
       console.error('Bulk Save Failed Diagnostic:', {
+        projectId: firebaseConfig.projectId,
+        databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
         chunkIndex: chunkIdx,
         docIndex: start + diagIdx,
         sliceLength: slice.length,
@@ -643,10 +722,30 @@ export async function saveQuestionPapersBatchChunked(
         docIdLength: diag.docIdLength,
         authUidMatchesOwner,
         emailVerifiedClaim,
+        emailVerifiedClaimFresh,
+        signInProvider,
+        getDocProbe,
+        hasBulkExtraFields,
+        allQuranKeys,
+        numericChecks,
+        strLengths,
+        duaMasalaTypeHex,
+        arrayLengths,
         failingPredicates: diag.failingPredicates,
         errorCode,
         errorMessage: rawMsg,
       });
+
+      const baseMsg = errorCode !== 'unknown' && !rawMsg.includes(errorCode)
+        ? `[${errorCode}] ${rawMsg}`
+        : rawMsg;
+      const msg =
+        errorCode === 'permission-denied' &&
+        diag.failingPredicates.length === 0 &&
+        authUidMatchesOwner &&
+        emailVerifiedClaim === true
+          ? `${baseMsg} — সব লোকাল যাচাই পাস করেছে। Firebase Console (${firebaseConfig.projectId} → Firestore → Rules)-এ সর্বশেষ firestore.rules সঠিকভাবে Publish করা আছে কিনা নিশ্চিত করুন।`
+          : baseMsg;
 
       progress.failedCount += slice.length;
       progress.errors.push({

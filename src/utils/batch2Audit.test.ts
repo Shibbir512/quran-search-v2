@@ -129,21 +129,26 @@ describe('Batch 2 Audit Fixes (C7, C8, W4, W5, W7, W8, S4)', () => {
     }
   });
 
-  it('W8: skipExistingDocIds skips PERMISSION_DENIED but halts on network/timeout errors', async () => {
+  it('W8: skipExistingDocIds halts on both PERMISSION_DENIED collisions and network/timeout errors', async () => {
     const items = [
       { docId: 'doc_1' },
       { docId: 'doc_2' },
     ];
 
-    // PERMISSION_DENIED is treated as missing (existing Firestore rule behavior)
-    const permRes = await skipExistingDocIds(items, async (id) => {
-      if (id === 'doc_1') return true;
-      throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
-    });
-    expect(permRes.alreadyThere).toEqual(['doc_1']);
-    expect(permRes.missing).toEqual([{ docId: 'doc_2' }]);
+    // Existing own doc is skipped; missing doc (false) is kept for create
+    const cleanRes = await skipExistingDocIds(items, async (id) => id === 'doc_1');
+    expect(cleanRes.alreadyThere).toEqual(['doc_1']);
+    expect(cleanRes.missing).toEqual([{ docId: 'doc_2' }]);
 
-    // Network/timeout error MUST throw (halt) instead of misclassifying as missing
+    // PERMISSION_DENIED now signals a cross-owner collision or rules denial and MUST halt
+    await expect(
+      skipExistingDocIds(items, async (id) => {
+        if (id === 'doc_1') return true;
+        throw Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+      })
+    ).rejects.toThrow(/PERMISSION_DENIED/);
+
+    // Network/timeout error MUST also halt instead of misclassifying as missing
     await expect(
       skipExistingDocIds(items, async () => {
         throw new Error('Failed to fetch: network unavailable');

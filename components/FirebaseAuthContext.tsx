@@ -54,8 +54,12 @@ function mapAuthErrorToBengali(err: any, fallback: string): string {
       return 'লগইন উইন্ডো বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।';
     case 'auth/popup-blocked':
       return 'ব্রাউজার পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।';
-    case 'auth/unauthorized-domain':
-      return 'এই ডোমেইনটি Firebase-এ অনুমোদিত নয়। Authorized Domains যাচাই করুন।';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return host
+        ? `এই ডোমেইনটি (${host}) Firebase-এ অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ এই ডোমেইনটি যোগ করুন।`
+        : 'এই ডোমেইনটি Firebase-এ অনুমোদিত নয়। Authorized Domains যাচাই করুন।';
+    }
     default:
       return fallback;
   }
