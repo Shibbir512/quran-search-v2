@@ -7,6 +7,7 @@ import {
   getCachedSurahVerses,
   prefetchSurahs,
   setCachedSurahVersesForTest,
+  setOfflineQulEnabledForTest,
 } from '../../utils/quranApiService';
 import { splitStartEndArabic, toQuestionPaperProps } from '../../utils/paperPrintAdapter';
 import { validatePapersBeforePrint } from '../../utils/printValidation';
@@ -51,32 +52,37 @@ describe('Phase A: Surah Cache Versioning, Adapter, Validation & PDF Status Gati
       );
     });
 
-    const firstPass = await prefetchSurahs([113, 114], 2);
-    expect(firstPass.failedSurahs).toEqual([114]);
-    expect(getCachedSurahVerses(113)).not.toBeNull();
-    expect(getCachedSurahVerses(114)).toBeNull();
+    setOfflineQulEnabledForTest(false);
+    try {
+      const firstPass = await prefetchSurahs([113, 114], 2);
+      expect(firstPass.failedSurahs).toEqual([114]);
+      expect(getCachedSurahVerses(113)).not.toBeNull();
+      expect(getCachedSurahVerses(114)).toBeNull();
 
-    // Retry ONLY failed surah 114 now that network recovered (exact 6 ayahs per W7 cache integrity)
-    fetchSpy.mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          code: 200,
-          data: {
-            ayahs: Array.from({ length: 6 }, (_, idx) => ({
-              numberInSurah: idx + 1,
-              text: idx === 0 ? 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ' : `آية ${idx + 1}`,
-            })),
-          },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
+      // Retry ONLY failed surah 114 now that network recovered (exact 6 ayahs per W7 cache integrity)
+      fetchSpy.mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            code: 200,
+            data: {
+              ayahs: Array.from({ length: 6 }, (_, idx) => ({
+                numberInSurah: idx + 1,
+                text: idx === 0 ? 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ' : `آية ${idx + 1}`,
+              })),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
 
-    const retryPass = await prefetchSurahs(firstPass.failedSurahs, 2);
-    expect(retryPass.failedSurahs).toEqual([]);
-    expect(getCachedSurahVerses(114)?.[0].arabic).toContain('النَّاسِ');
+      const retryPass = await prefetchSurahs(firstPass.failedSurahs, 2);
+      expect(retryPass.failedSurahs).toEqual([]);
+      expect(getCachedSurahVerses(114)?.[0].arabic).toContain('النَّاسِ');
 
-    await clearSurahCache();
+      await clearSurahCache();
+    } finally {
+      setOfflineQulEnabledForTest(true);
+    }
   });
 
   it('preserves >3 questions, cross-surah/cross-page ranges, and short untrimmed ayahs without forcing -----', () => {

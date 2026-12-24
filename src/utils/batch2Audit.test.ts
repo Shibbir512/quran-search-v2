@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { smartTrimArabicAyahsWithMeta } from '../../utils/arabicTrim';
 import { skipExistingDocIds } from '../../utils/questionService';
-import { clearSurahCache, fetchSurahVerses } from '../../utils/quranApiService';
+import { clearSurahCache, fetchSurahVerses, setOfflineQulEnabledForTest } from '../../utils/quranApiService';
 import { handleFirestoreError, OperationType } from '../../firebase';
 
 afterEach(() => {
@@ -121,7 +121,12 @@ describe('Batch 2 Audit Fixes (C7, C8, W4, W5, W7, W8, S4)', () => {
       })
     );
 
-    await expect(fetchSurahVerses(1, 1)).rejects.toThrow(/অসম্পূর্ণ আয়াত/);
+    setOfflineQulEnabledForTest(false);
+    try {
+      await expect(fetchSurahVerses(1, 1)).rejects.toThrow(/অসম্পূর্ণ আয়াত/);
+    } finally {
+      setOfflineQulEnabledForTest(true);
+    }
   });
 
   it('W8: skipExistingDocIds skips PERMISSION_DENIED but halts on network/timeout errors', async () => {

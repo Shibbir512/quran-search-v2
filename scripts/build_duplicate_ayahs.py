@@ -18,9 +18,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List
 
-# Harakat / tashkil / waqf / Indo-Pak marks (including U+08E2) / tatweel / joiners
+# Harakat / tashkil / waqf / Indo-Pak marks (including U+08E2) / QUL PUA marks / tatweel / joiners
 STRIP_MARKS_RE = re.compile(
-    r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF\u0640\u200A\u200C\u200D\u2060\uFEFF]"
+    r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF\uF500-\uF6FF\u0640\u200A\u200C\u200D\u2060\uFEFF]"
 )
 NON_WORD_PUNCT_RE = re.compile(
     r"[\u0600-\u0605\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩۝،؛؟.\-:,;\"«»{}'!]+"
@@ -64,10 +64,8 @@ def strip_prepended_bismillah(surah_num: int, ayah_num: int, raw_text: str) -> s
 
 def resolve_default_quran_json() -> Path:
     candidates = [
+        Path("data/quran_indopak_qul.json"),
         Path("data/quran_indopak_cache.json"),
-        Path(
-            r"C:\Users\user\.gemini\antigravity\brain\6ae4c1fb-1664-4d4a-9a8e-8987fbe599e6\scratch\quran_indopak.json"
-        ),
     ]
     for c in candidates:
         if c.exists():
@@ -109,7 +107,19 @@ def main() -> int:
         return 1
 
     raw = json.loads(args.quran_json.read_text(encoding="utf-8"))
-    surahs = raw.get("data", {}).get("surahs", [])
+    if isinstance(raw, dict) and "data" in raw and isinstance(raw["data"], dict) and "surahs" in raw["data"]:
+        surahs = raw["data"]["surahs"]
+    elif isinstance(raw, dict) and all(str(k).isdigit() and isinstance(v, list) for k, v in raw.items()):
+        surahs = [
+            {
+                "number": int(k),
+                "ayahs": [{"numberInSurah": i + 1, "text": txt} for i, txt in enumerate(raw[k])],
+            }
+            for k in sorted(raw.keys(), key=int)
+        ]
+    else:
+        print(f"ERROR: Unsupported Qur'an JSON format in {args.quran_json}")
+        return 1
     total_ayahs = 0
     by_norm: Dict[str, List[Dict[str, str]]] = defaultdict(list)
     surah_openings: Dict[int, List[str]] = {}

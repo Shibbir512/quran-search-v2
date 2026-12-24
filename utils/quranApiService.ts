@@ -12,9 +12,34 @@ export interface SurahAyahText {
   arabic: string;
 }
 
-export const SURAH_CACHE_SCHEMA_VERSION = 1;
+export const SURAH_CACHE_SCHEMA_VERSION = 2;
 export const SURAH_CACHE_DB_NAME = 'tanzim_quran_cache_v1';
 export const SURAH_CACHE_STORE = 'surahs';
+
+let offlineQulEnabled = true;
+let qulDatasetPromise: Promise<Record<string, string[]>> | null = null;
+
+/**
+ * Lazy-loads the verified offline QUL Indopak Nastaleeq dataset (`data/quran_indopak_qul.json`,
+ * 114 surahs / 6,236 ayahs, 0 missing cmap glyphs) once into memory via dynamic import
+ * so the initial JS bundle stays small.
+ */
+async function loadQulDisplayDataset(): Promise<Record<string, string[]>> {
+  if (!qulDatasetPromise) {
+    qulDatasetPromise = import('../data/quran_indopak_qul.json').then((mod) => {
+      const data = (mod as { default?: Record<string, string[]> }).default ?? mod;
+      return data as Record<string, string[]>;
+    });
+  }
+  return qulDatasetPromise;
+}
+
+/**
+ * Test helper to toggle offline QUL JSON lookup (e.g. for verifying network retry fallback).
+ */
+export function setOfflineQulEnabledForTest(enabled: boolean): void {
+  offlineQulEnabled = enabled;
+}
 
 interface StoredSurahRecord {
   surah: number;
@@ -255,7 +280,25 @@ export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promis
   if (pending) return pending;
 
   const promise = (async () => {
-    // 1. Check persistent IndexedDB cache first (validated against SURAH_CACHE_SCHEMA_VERSION)
+    // 0. Primary offline source: QUL Indopak Nastaleeq JSON (0 missing cmap glyphs, zero API fetch)
+    if (offlineQulEnabled) {
+      try {
+        const qulData = await loadQulDisplayDataset();
+        const ayahsArr = qulData[String(surahNum)];
+        if (Array.isArray(ayahsArr) && isExpectedAyahCountValid(surahNum, ayahsArr.length)) {
+          const parsed: SurahAyahText[] = ayahsArr.map((text, idx) => ({
+            ayah: idx + 1,
+            arabic: normalizeArabicWordWhitespace(String(text || '')),
+          }));
+          surahCache.set(surahNum, parsed);
+          return parsed;
+        }
+      } catch {
+        // Fall through cleanly to IndexedDB / network fallback if lazy chunk cannot load
+      }
+    }
+
+    // 1. Check persistent IndexedDB cache (validated against SURAH_CACHE_SCHEMA_VERSION)
     const fromDb = await readSurahFromDb(surahNum);
     if (fromDb && fromDb.length > 0) {
       surahCache.set(surahNum, fromDb);

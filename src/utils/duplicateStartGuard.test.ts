@@ -26,8 +26,8 @@ describe('Exact-Duplicate Start Guard & Surah-Start Rendered Prefix Guard', () =
   it('blocks mid-surah duplicates, allows unique ayahs, and allows surah starts (ayah 1)', () => {
     const stats = getExactDuplicateAyahStats();
     expect(stats.totalAyahsScanned).toBe(6236);
-    expect(stats.totalGroups).toBe(96);
-    expect(stats.totalDuplicateAyahs).toBe(276);
+    expect(stats.totalGroups).toBe(98);
+    expect(stats.totalDuplicateAyahs).toBe(280);
     expect(stats.totalSurahOpeningCollisionGroups).toBe(2);
     expect(stats.totalCollidingSurahs).toBe(4);
 

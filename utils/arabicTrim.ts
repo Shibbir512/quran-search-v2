@@ -54,6 +54,19 @@ const WORD_SEPARATOR_WS_REGEX = /[ \t\r\n\f\v\u00A0\u2028\u2029\u3000]+/g;
 const LEADING_COMBINING_MARK_REGEX = /^[\u064B-\u065F\u0670\u200A\u2060]/;
 
 /**
+ * Display-only normalization for Mutashabihat Arabic snippets (which remain raw on disk
+ * in `data/mutashabihat_db.json`): maps extended open-tanwin marks missing from
+ * Indopak Nastaleeq's cmap (`U+08F0/1/2`) to standard tanwin (`U+064B/C/D`).
+ * Do NOT use this for file mutation or spoiler comparison.
+ */
+export function normalizeArabicTanwinForDisplay(rawText: string): string {
+  return (rawText ?? '')
+    .replace(/\u08F0/g, '\u064B')
+    .replace(/\u08F1/g, '\u064C')
+    .replace(/\u08F2/g, '\u064D');
+}
+
+/**
  * Normalizes word-separating whitespace while preserving intra-word hair spaces
  * (U+200A) and word joiners (U+2060) used by Indo-Pak Qur'an text around dagger alif (U+0670).
  * Without this, JS `\s+` turns `أَزۡوَ\u200Aٰ\u2060جٌ` into two broken words.

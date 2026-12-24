@@ -1,5 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { dedupeRepeatedArabicPrefix, normalizeArabicWordWhitespace } from '../../utils/arabicTrim';
+import {
+  dedupeRepeatedArabicPrefix,
+  normalizeArabicTanwinForDisplay,
+  normalizeArabicWordWhitespace,
+} from '../../utils/arabicTrim';
 import { loadRequiredPrintFonts, TANJIM_LOGO_DATA_URI } from '../utils/printAssets';
 import { CornerOrnaments } from './CornerOrnaments';
 
@@ -35,7 +39,9 @@ function toBnDigits(value: string | number): string {
 }
 
 function cleanArabic(text: string): string {
-  const cleaned = normalizeArabicWordWhitespace(text.replace(/["“”'‘’]/g, ''));
+  const cleaned = normalizeArabicWordWhitespace(
+    normalizeArabicTanwinForDisplay(text.replace(/["“”'‘’]/g, ''))
+  );
   return dedupeRepeatedArabicPrefix(cleaned);
 }
 
