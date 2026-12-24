@@ -658,6 +658,30 @@ function pickBestSurahStartCandidate(
  * (`from_ayah > 1`) candidates so the markaz stays cleanly inside the soft
  * 2-3 quota and max 1 surah-start per paper without ever overriding fairness.
  */
+/**
+ * Strictly prioritizes non-surah-start (`from_ayah > 1`) candidates whenever a paper
+ * already holds `maxSurahStartsPerPaper` surah-start question(s), falling back to
+ * `from_ayah === 1` only if zero valid regular candidates remain (prevents NO_VALID_COMBINATION).
+ */
+function enforceMaxSurahStartPerPaper(
+  ranked: RankedCandidate[],
+  disallowSurahStart: boolean
+): RankedCandidate[] {
+  if (!disallowSurahStart || ranked.length <= 1) return ranked;
+  const unusedRegular = ranked.filter(
+    (r) => r.candidate.from_ayah > 1 && r.intraUsed === 0 && r.mutAllIntraUsed === 0
+  );
+  if (unusedRegular.length > 0) {
+    const unusedRegularSet = new Set(unusedRegular);
+    return [...unusedRegular, ...ranked.filter((r) => !unusedRegularSet.has(r))];
+  }
+  const anyRegular = ranked.filter((r) => r.candidate.from_ayah > 1);
+  if (anyRegular.length > 0) {
+    return [...anyRegular, ...ranked.filter((r) => r.candidate.from_ayah === 1)];
+  }
+  return ranked;
+}
+
 function preferNonSurahStartInTier(
   ranked: RankedCandidate[],
   shouldDeferSurahStart: boolean
@@ -1183,9 +1207,15 @@ export function generateMarkazBatch(
         );
       }
 
-      const deferQ2Start = deferExtraSurahStarts || paperSurahStarts >= maxSurahStartsPerPaper;
+      const hitPaperStartCap = paperSurahStarts >= maxSurahStartsPerPaper;
+      const deferQ2Start = deferExtraSurahStarts || hitPaperStartCap;
       const rankedQ2 =
-        boostSlot === 'q2' ? rankedQ2Raw : preferNonSurahStartInTier(rankedQ2Raw, deferQ2Start);
+        boostSlot === 'q2'
+          ? rankedQ2Raw
+          : enforceMaxSurahStartPerPaper(
+              preferNonSurahStartInTier(rankedQ2Raw, deferExtraSurahStarts),
+              hitPaperStartCap
+            );
 
       let q2Cand: RangeCandidate;
       if (boostSlot === 'q2') {
@@ -1198,24 +1228,48 @@ export function generateMarkazBatch(
         if (!boostedQ2) return null;
         q2Cand = boostedQ2.candidate;
       } else {
-        // Apply region diversity ONLY within the optimal fairness tier (never override totalCount!)
+        // Blocker #1: Knowing Q1 is `start`, prioritize unused disjoint `middle`/`end`
+        // candidates over lower-usage `start` candidates to prevent regions.size === 1
+        // saturation while preserving strict least-used rotation inside middle/end.
+        const isEligibleRegular = (r: RankedCandidate) =>
+          !hitPaperStartCap || r.candidate.from_ayah > 1;
+        const hasUnusedMut = (r: RankedCandidate) =>
+          pickBestUnusedMutashabihat(
+            r.candidate,
+            usedMutsInMarkaz,
+            usedGroupsInMarkaz,
+            new Set(),
+            new Set(),
+            usageStats,
+            previousMarkazId
+          ) !== null;
+
         const q2Top = rankedQ2[0];
+        const q2NonStartUnused = rankedQ2.find(
+          (r) =>
+            r.intraUsed === 0 &&
+            r.mutAllIntraUsed === 0 &&
+            isEligibleRegular(r) &&
+            r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+            hasUnusedMut(r)
+        );
         const q2RankedMatch =
+          q2NonStartUnused ??
           rankedQ2.find(
             (r) =>
               isSameOptimalFairnessTier(r, q2Top) &&
               !(deferQ2Start && r.candidate.from_ayah === 1) &&
               r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-              pickBestUnusedMutashabihat(
-                r.candidate,
-                usedMutsInMarkaz,
-                usedGroupsInMarkaz,
-                new Set(),
-                new Set(),
-                usageStats,
-                previousMarkazId
-              ) !== null
-          ) ?? q2Top;
+              hasUnusedMut(r)
+          ) ??
+          rankedQ2.find(
+            (r) =>
+              r.intraUsed === 0 &&
+              r.mutAllIntraUsed === 0 &&
+              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+              hasUnusedMut(r)
+          ) ??
+          q2Top;
         q2Cand = q2RankedMatch.candidate;
       }
       if (q2Cand.from_ayah === 1) paperSurahStarts++;
@@ -1269,9 +1323,15 @@ export function generateMarkazBatch(
         return null;
       }
 
-      const deferQ3Start = deferExtraSurahStarts || paperSurahStarts >= maxSurahStartsPerPaper;
+      const hitPaperStartCapQ3 = paperSurahStarts >= maxSurahStartsPerPaper;
+      const deferQ3Start = deferExtraSurahStarts || hitPaperStartCapQ3;
       const rankedQ3 =
-        boostSlot === 'q3' ? rankedQ3Raw : preferNonSurahStartInTier(rankedQ3Raw, deferQ3Start);
+        boostSlot === 'q3'
+          ? rankedQ3Raw
+          : enforceMaxSurahStartPerPaper(
+              preferNonSurahStartInTier(rankedQ3Raw, deferExtraSurahStarts),
+              hitPaperStartCapQ3
+            );
 
       let q3Cand: RangeCandidate;
       if (boostSlot === 'q3') {
@@ -1284,7 +1344,9 @@ export function generateMarkazBatch(
         if (!boostedQ3) return null;
         q3Cand = boostedQ3.candidate;
       } else {
-        // Strongly prefer Q3 with a third distinct region & balanced difficulty ONLY inside top fairness tier
+        // Blocker #1: Guarantee region diversity (and prefer distinct 3rd zone `middle`/`end`)
+        // over lower totalCount `start` picks whenever valid disjoint non-start candidates exist.
+        // In particular, if both Q1 & Q2 are `start`, avoid regions.size === 1 at all costs.
         const q3Top = rankedQ3[0];
         const q2Diff =
           q2Mut && q2Mut.difficulty >= 4
@@ -1292,31 +1354,53 @@ export function generateMarkazBatch(
             : q2Cand.difficulty === 'easy'
               ? 'medium'
               : q2Cand.difficulty;
+        const isAllowedStartQ3 = (r: RankedCandidate) =>
+          !hitPaperStartCapQ3 || r.candidate.from_ayah > 1;
+        const isThirdDistinctZone = (r: RankedCandidate) =>
+          r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+          r.candidate.metrics.start_region !== q2Cand.metrics.start_region;
+        const isNonStartZone = (r: RankedCandidate) =>
+          r.candidate.metrics.start_region !== q1Cand.metrics.start_region;
+        const q1q2BothStart = q1Cand.metrics.start_region === q2Cand.metrics.start_region;
 
         const q3CandidateEntry =
+          // 1) Best fairness inside unused disjoint 3rd distinct zone + balanced difficulty
           rankedQ3.find((r) => {
-            if (!isSameOptimalFairnessTier(r, q3Top)) return false;
-            if (deferQ3Start && r.candidate.from_ayah === 1) return false;
+            if (r.intraUsed !== 0 || r.mutAllIntraUsed !== 0) return false;
+            if (!isAllowedStartQ3(r) || (deferQ3Start && r.candidate.from_ayah === 1)) return false;
+            if (!isThirdDistinctZone(r)) return false;
             const rDiff = r.candidate.difficulty === 'easy' ? 'medium' : r.candidate.difficulty;
-            return (
-              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-              r.candidate.metrics.start_region !== q2Cand.metrics.start_region &&
-              rDiff !== q2Diff
-            );
+            return rDiff !== q2Diff;
           }) ??
+          // 2) Best fairness inside unused disjoint 3rd distinct zone (any difficulty)
           rankedQ3.find(
             (r) =>
-              isSameOptimalFairnessTier(r, q3Top) &&
-              !(deferQ3Start && r.candidate.from_ayah === 1) &&
-              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-              r.candidate.metrics.start_region !== q2Cand.metrics.start_region
+              r.intraUsed === 0 &&
+              r.mutAllIntraUsed === 0 &&
+              isAllowedStartQ3(r) &&
+              isThirdDistinctZone(r)
           ) ??
+          // 3) If Q1 & Q2 are both `start`, ANY disjoint non-start candidate across ANY usage tier
+          (q1q2BothStart
+            ? rankedQ3.find(
+                (r) => r.intraUsed === 0 && r.mutAllIntraUsed === 0 && isAllowedStartQ3(r) && isNonStartZone(r)
+              ) ??
+              rankedQ3.find((r) => r.intraUsed === 0 && r.mutAllIntraUsed === 0 && isNonStartZone(r))
+            : undefined) ??
+          // 4) Same optimal fairness tier preference for 2nd distinct zone
           rankedQ3.find(
             (r) =>
               isSameOptimalFairnessTier(r, q3Top) &&
               !(deferQ3Start && r.candidate.from_ayah === 1) &&
-              (r.candidate.metrics.start_region !== q1Cand.metrics.start_region ||
-                r.candidate.metrics.start_region !== q2Cand.metrics.start_region)
+              isNonStartZone(r)
+          ) ??
+          // 5) Any unused disjoint non-start candidate before falling back to `start`
+          rankedQ3.find(
+            (r) =>
+              r.intraUsed === 0 &&
+              r.mutAllIntraUsed === 0 &&
+              isAllowedStartQ3(r) &&
+              isNonStartZone(r)
           ) ??
           q3Top;
         q3Cand = q3CandidateEntry.candidate;

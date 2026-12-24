@@ -24,6 +24,8 @@ export interface SmartTrimOptions {
   surahNumber?: number;
   /** শুরুর আয়াত নম্বর (Surah-Start Exception & Auto-Extend Guard) */
   fromAyah?: number;
+  /** Exam-paper hard floor: never shrink closing snippet below 4 words (default false on low-level helper, true in smartTrimForExamPaper) */
+  enforceMinClosingFloor?: boolean;
 }
 
 export interface SmartTrimResult {
@@ -356,14 +358,14 @@ export function smartTrimArabicAyahsWithMeta(
   const forbiddenNormalized = (options.forbiddenMutashabihatPhrases || [])
     .map(normalizeFullPhraseForComparison)
     .filter((p) => p.length >= 4);
+  const containsForbidden = (snippet: string): boolean => {
+    if (forbiddenNormalized.length === 0) return false;
+    const normSnippet = normalizeFullPhraseForComparison(snippet);
+    if (!normSnippet) return false;
+    return forbiddenNormalized.some((phrase) => normSnippet.includes(phrase));
+  };
 
   if (forbiddenNormalized.length > 0) {
-    const containsForbidden = (snippet: string): boolean => {
-      const normSnippet = normalizeFullPhraseForComparison(snippet);
-      if (!normSnippet) return false;
-      return forbiddenNormalized.some((phrase) => normSnippet.includes(phrase));
-    };
-
     // প্রথমে শুরুর অংশ থেকে স্পয়লার থাকলে পিছিয়ে আনা (কঠোর ন্যূনতম ফ্লোর: ৪ শব্দ)
     const openingFloor = Math.min(MIN_CLUE_FLOOR, wordIndices.length);
     while (startWordCount > openingFloor) {
@@ -392,23 +394,57 @@ export function smartTrimArabicAyahsWithMeta(
       }
     }
 
-    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় (من/عن/في/على/إلى/حتى/ثم) বা নন-ওয়ার্ড চিহ্ন নেই
+    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় বা নন-ওয়ার্ড চিহ্ন নেই,
+    // এবং কখনোই ৪ শব্দের নিচে নামবে না (প্রয়োজনে পেছনে ৫+ শব্দে প্রসারিত হবে)।
     while (
-      endStartWordPos < wordIndices.length - 1 &&
+      endStartWordPos < maxEndStartPos &&
       (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
         DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
     ) {
-      // যদি অব্যয় এড়াতে গিয়ে ৪ শব্দের নিচে নেমে যায়, তবে কনফ্লিক্ট ফ্ল্যাগ সেট করা
-      if (wordIndices.length - (endStartWordPos + 1) < MIN_CLUE_FLOOR) {
-        spoilerConflict = true;
-      }
       endStartWordPos++;
+    }
+
+    // যদি ফ্লোরে আটকে যাওয়ার ফলে এখনও অব্যয়/নন-ওয়ার্ড দিয়ে শুরু হয়, তবে সামনের বদলে পেছনে প্রসারিত করুন
+    if (
+      !isActualWord(tokens[wordIndices[endStartWordPos]]) ||
+      DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]]))
+    ) {
+      spoilerConflict = true;
+      while (
+        endStartWordPos > startWordCount &&
+        (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
+          DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
+      ) {
+        endStartWordPos--;
+      }
     }
 
     const finalClosingCandidate = tokens
       .slice(wordIndices[Math.min(wordIndices.length - 1, endStartWordPos)])
       .join(' ');
     if (containsForbidden(finalClosingCandidate)) {
+      spoilerConflict = true;
+    }
+  }
+
+  // কঠোর পোস্ট-পাস: পরীক্ষার প্রশ্নপত্রে বা স্পয়লার গার্ড সক্রিয় থাকলে >= ৪ শব্দের মূল টেক্সটে শেষের অংশ কখনোই ৪ শব্দের নিচে নামবে না।
+  if (
+    (options.enforceMinClosingFloor || forbiddenNormalized.length > 0) &&
+    wordIndices.length >= MIN_CLUE_FLOOR &&
+    wordIndices.length - endStartWordPos < MIN_CLUE_FLOOR
+  ) {
+    endStartWordPos = Math.max(startWordCount, wordIndices.length - MIN_CLUE_FLOOR);
+    while (
+      endStartWordPos > startWordCount &&
+      (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
+        DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
+    ) {
+      endStartWordPos--;
+    }
+    const restoredClose = tokens
+      .slice(wordIndices[Math.min(wordIndices.length - 1, endStartWordPos)])
+      .join(' ');
+    if (containsForbidden(restoredClose)) {
       spoilerConflict = true;
     }
   }
@@ -484,6 +520,7 @@ export function smartTrimForExamPaper(
     endWords: 6,
     maxWordsPerSide: maxPerSide,
     maxCollisionStartWords: surahAutoExtended ? 16 : 10,
+    enforceMinClosingFloor: true,
     ...options,
   });
 

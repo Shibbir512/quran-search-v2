@@ -279,12 +279,15 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
     expect(collisionRes.openingPhrase.split(/\s+/).length).toBeGreaterThan(8);
     expect(collisionRes.openingPhrase.split(/\s+/).length).toBeLessThanOrEqual(10);
 
-    // Mutashabihat Spoiler Guard: forbids exact difference phrase inside trimmed snippet
+    // Mutashabihat Spoiler Guard (C4 Guard 2 & 4): never shrinks closing below 4 words;
+    // when the forbidden 4-word phrase sits at the very end, keeps >= 4 clean words and flags spoilerConflict=true.
     const spoilerRes = smartTrimForExamPaper(ayahA, {
       forbiddenMutashabihatPhrases: ['وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ'],
     });
     expect(spoilerRes.spoilerGuarded).toBe(true);
-    expect(spoilerRes.closingPhrase).not.toContain('وَمَا يَخْدَعُونَ إِلَّا أَنفُسَهُمْ');
+    expect(spoilerRes.spoilerConflict).toBe(true);
+    const spoilerCloseWords = spoilerRes.closingPhrase.split(/\s+/).filter(Boolean);
+    expect(spoilerCloseWords.length).toBeGreaterThanOrEqual(4);
   });
 
   it('5) crash-safe resume skips already-existing deterministic docIds without PERMISSION_DENIED', async () => {

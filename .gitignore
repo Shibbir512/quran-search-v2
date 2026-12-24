@@ -8,3 +8,4 @@ data/Quran.pdf
 data/sources/
 data/sources/*.db
 data/sources/*.zip
+tmp/
