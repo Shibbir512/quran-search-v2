@@ -1,6 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Pencil, Trash2, Check, X, Search, RotateCcw } from 'lucide-react';
-import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
+import {
+  tajweed1Questions,
+  tajweed2Questions,
+  masala1Questions,
+  masala2Questions,
+  type QuestionBankGroup,
+} from '../utils/questionData';
 import {
   createCustomQuestion,
   updateCustomQuestion,
@@ -24,6 +30,27 @@ const categoryLabel: Record<CustomQuestionCategory, string> = {
   dua: 'দোয়া',
   masala: 'মাসআলা',
 };
+
+const bankGroupLabel: Record<QuestionBankGroup, string> = {
+  tajweed1: 'তাজবীদ ১',
+  tajweed2: 'তাজবীদ ২',
+  masala1: 'মাসায়েল ১',
+  masala2: 'মাসায়েল ২',
+};
+
+const bankGroupSubtitle: Record<QuestionBankGroup, string> = {
+  tajweed1: 'তাজবীদের ১ নং প্রশ্ন এখান থেকে নির্বাচিত হয়',
+  tajweed2: 'তাজবীদের ২ নং প্রশ্ন এখান থেকে নির্বাচিত হয়',
+  masala1: 'মাসায়েলের ১ নং প্রশ্ন এখান থেকে নির্বাচিত হয়',
+  masala2: 'মাসায়েলের ২ নং প্রশ্ন এখান থেকে নির্বাচিত হয়',
+};
+
+const bankGroupOrder: QuestionBankGroup[] = [
+  'tajweed1',
+  'tajweed2',
+  'masala1',
+  'masala2',
+];
 
 const normalizeSearch = (value: string): string =>
   value
@@ -138,15 +165,31 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
 
   const defaultItems = useMemo(
     () => [
-      ...tajweedQuestions.map((q) => ({
+      ...tajweed1Questions.map((q) => ({
         id: q.id,
         category: 'tajweed' as CustomQuestionCategory,
+        group: 'tajweed1' as QuestionBankGroup,
         text: q.text,
         isCustom: false as const,
       })),
-      ...duaMasalaQuestions.map((q) => ({
+      ...tajweed2Questions.map((q) => ({
         id: q.id,
-        category: (q.type === 'দোয়া' ? 'dua' : 'masala') as CustomQuestionCategory,
+        category: 'tajweed' as CustomQuestionCategory,
+        group: 'tajweed2' as QuestionBankGroup,
+        text: q.text,
+        isCustom: false as const,
+      })),
+      ...masala1Questions.map((q) => ({
+        id: q.id,
+        category: 'masala' as CustomQuestionCategory,
+        group: 'masala1' as QuestionBankGroup,
+        text: q.text,
+        isCustom: false as const,
+      })),
+      ...masala2Questions.map((q) => ({
+        id: q.id,
+        category: 'masala' as CustomQuestionCategory,
+        group: 'masala2' as QuestionBankGroup,
         text: q.text,
         isCustom: false as const,
       })),
@@ -185,11 +228,19 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
     return counts;
   }, [countsSourcePool]);
 
-  const matchesFilters = (item: { category: CustomQuestionCategory; text: string; isCustom: boolean }) => {
+  const matchesFilters = (item: {
+    category: CustomQuestionCategory;
+    group?: QuestionBankGroup;
+    text: string;
+    isCustom: boolean;
+  }) => {
     if (activeTab !== 'all' && item.category !== activeTab) return false;
     if (!normalizedSearch) return true;
     const sourceLabel = item.isCustom ? 'কাস্টম' : 'ডিফল্ট';
-    const haystack = normalizeSearch(`${item.text} ${categoryLabel[item.category]} ${sourceLabel}`);
+    const groupText = item.group ? bankGroupLabel[item.group] : '';
+    const haystack = normalizeSearch(
+      `${item.text} ${categoryLabel[item.category]} ${groupText} ${sourceLabel}`
+    );
     return haystack.includes(normalizedSearch);
   };
 
@@ -497,46 +548,70 @@ const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({
       </div>
       )}
 
-      {/* Built-in Default Questions */}
+      {/* Built-in Default Questions grouped by Tajweed 1/2 & Masala 1/2 */}
       {sourceFilter !== 'custom' && (
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-800">ডিফল্ট প্রশ্নসমূহ</h3>
+      <div className="space-y-4">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-sm font-semibold text-slate-800">ডিফল্ট প্রশ্ন ব্যাংক (তাজবীদ ১/২ ও মাসায়েল ১/২)</h3>
           <span className="text-xs text-slate-500 tabular-nums">
-            {toBanglaDigits(visibleDefault.length)} টি
+            মোট {toBanglaDigits(visibleDefault.length)} টি
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100">
-          {visibleDefault.map((q) => (
-            <div key={q.id} className="px-4 sm:px-6 py-3">
-              <p className="text-sm text-slate-800 leading-relaxed">
-                {renderHighlightedText(q.text, searchTerm)}
-              </p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {categoryLabel[q.category]} · ডিফল্ট
-              </p>
-            </div>
-          ))}
-          {visibleDefault.length === 0 && (
-            <div className="p-6 text-center text-sm text-slate-500 space-y-2">
-              <p>
-                {hasActiveFilters
-                  ? 'নির্বাচিত ফিল্টার বা অনুসন্ধান অনুযায়ী কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'
-                  : 'কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'}
-              </p>
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline underline-offset-2"
-                >
-                  সব ফিল্টার রিসেট করুন
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        {visibleDefault.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-6 text-center text-sm text-slate-500 space-y-2">
+            <p>
+              {hasActiveFilters
+                ? 'নির্বাচিত ফিল্টার বা অনুসন্ধান অনুযায়ী কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'
+                : 'কোনো ডিফল্ট প্রশ্ন পাওয়া যায়নি।'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-900 underline underline-offset-2"
+              >
+                সব ফিল্টার রিসেট করুন
+              </button>
+            )}
+          </div>
+        ) : (
+          bankGroupOrder.map((grp) => {
+            const grpItems = visibleDefault.filter((item) => item.group === grp);
+            if (grpItems.length === 0) return null;
+            return (
+              <div key={grp} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-teal-50/50 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-teal-900">{bankGroupLabel[grp]}</h4>
+                    <p className="text-[11px] text-teal-800/80">{bankGroupSubtitle[grp]}</p>
+                  </div>
+                  <span className="text-xs font-semibold text-teal-800 bg-white border border-teal-200 px-2.5 py-0.5 rounded-full tabular-nums">
+                    {toBanglaDigits(grpItems.length)} টি
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {grpItems.map((q, idx) => (
+                    <div key={q.id} className="px-4 sm:px-6 py-3 flex items-start gap-3">
+                      <span className="text-xs font-semibold text-slate-400 tabular-nums pt-0.5 w-6 flex-shrink-0">
+                        {toBanglaDigits(idx + 1)}.
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm text-slate-800 leading-relaxed">
+                          {renderHighlightedText(q.text, searchTerm)}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {bankGroupLabel[grp]} · {categoryLabel[q.category]} · ডিফল্ট
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
       )}
     </div>

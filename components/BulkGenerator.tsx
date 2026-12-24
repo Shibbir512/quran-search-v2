@@ -28,7 +28,14 @@ import {
   X,
 } from 'lucide-react';
 import { markazData, type Madrasa } from '../utils/madrasaData';
-import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
+import {
+  tajweed1Questions,
+  tajweed2Questions,
+  masala1Questions,
+  masala2Questions,
+  tajweedQuestions,
+  duaMasalaQuestions,
+} from '../utils/questionData';
 import { getSurahByNumber, toBanglaDigits } from '../utils/surahData';
 import { smartTrimArabicAyahs, smartTrimForExamPaper } from '../utils/arabicTrim';
 import {
@@ -609,6 +616,16 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       };
     }
 
+    const pickFromSlot = <T extends { id: string }>(pool: T[], salt: number): T | undefined => {
+      if (pool.length === 0) return undefined;
+      if (bankAssignMode === 'fixed') return pool[0];
+      const offset =
+        bankAssignMode === 'random'
+          ? Math.abs((paperIdx * 2654435761 + salt) % pool.length)
+          : paperIdx % pool.length;
+      return pool[offset];
+    };
+
     const pickSlice = <T extends { id: string }>(pool: T[], count: number, salt: number): T[] => {
       if (pool.length === 0 || count <= 0) return [];
       const take = Math.min(count, pool.length);
@@ -626,8 +643,28 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       return chosen;
     };
 
-    const tPicked = pickSlice(mergedTajweedPool, tajweedPerPaper, 17);
-    const dmPicked = pickSlice(mergedDuaMasalaPool, duaMasalaPerPaper, 53);
+    // তাজবীদ ১ -> ১ নং, তাজবীদ ২ -> ২ নং; মাসায়েল ১ -> ১ নং, মাসায়েল ২ -> ২ নং
+    const tPicked =
+      tajweedPerPaper === 2
+        ? [pickFromSlot(tajweed1Questions, 17), pickFromSlot(tajweed2Questions, 31)].filter(
+            (x): x is (typeof tajweed1Questions)[number] => Boolean(x)
+          )
+        : tajweedPerPaper === 1
+          ? [pickFromSlot(tajweed1Questions, 17)].filter(
+              (x): x is (typeof tajweed1Questions)[number] => Boolean(x)
+            )
+          : pickSlice(mergedTajweedPool, tajweedPerPaper, 17);
+
+    const dmPicked =
+      duaMasalaPerPaper === 2
+        ? [pickFromSlot(masala1Questions, 53), pickFromSlot(masala2Questions, 71)].filter(
+            (x): x is (typeof masala1Questions)[number] => Boolean(x)
+          )
+        : duaMasalaPerPaper === 1
+          ? [pickFromSlot(masala1Questions, 53)].filter(
+              (x): x is (typeof masala1Questions)[number] => Boolean(x)
+            )
+          : pickSlice(mergedDuaMasalaPool, duaMasalaPerPaper, 53);
 
     return {
       tajweedQuestionIds: tPicked.map((i) => i.id),
@@ -635,7 +672,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       duaMasalaQuestionIds: dmPicked.map((i) => i.id),
       duaMasalaSnapshot: dmPicked.map((i) => ({
         id: i.id,
-        type: i.type,
+        type: 'type' in i ? i.type : 'মাসআলা',
         text: i.text,
       })),
     };
@@ -664,13 +701,19 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       );
     }
 
+    let hasSpoilerConflict = false;
     const quranQuestions: QuranQuestion[] = selected.questions.map((q, qIdx) => {
       const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
       const forbiddenPhrases =
         qIdx === 0
           ? []
-          : q.mutashabihat.flatMap((m) =>
-              (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+          : Array.from(
+              new Set(
+                q.mutashabihat.flatMap((m) => [
+                  ...(m.snippet_ar ? [m.snippet_ar] : []),
+                  ...(m.references || []).map((r) => r.snippet_ar || '').filter(Boolean),
+                ])
+              )
             );
       const trimmed = rawArabic
         ? smartTrimForExamPaper(rawArabic, {
@@ -679,6 +722,9 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             maxCollisionStartWords: 10,
           })
         : null;
+      if (qIdx > 0 && trimmed?.spoilerConflict) {
+        hasSpoilerConflict = true;
+      }
       if (seenOpeningPrefixes && trimmed?.openingPhrase) {
         seenOpeningPrefixes.push(trimmed.openingPhrase);
       }
@@ -717,8 +763,16 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     };
 
     const mutCount = q2.mutashabihat.length + q3.mutashabihat.length;
-    const mutNote =
+    const baseMutNote =
       q2.mutashabihat[0]?.note_bn || q3.mutashabihat[0]?.note_bn || undefined;
+    const spoilerWarn = hasSpoilerConflict
+      ? 'মুতাশাবিহাত অংশ শুরু/শেষের খুব কাছাকাছি — প্রিভিউ যাচাই করুন'
+      : undefined;
+    const mutNote = spoilerWarn
+      ? baseMutNote
+        ? `${baseMutNote} · ${spoilerWarn}`
+        : spoilerWarn
+      : baseMutNote;
 
     const docId = makeDeterministicPaperId(newBatchId, index, target.examCenterCode);
     const taggedHistoryRecords = selected.history_records.map((rec) => ({
@@ -1550,7 +1604,27 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
               rec.to_ayah
             );
             if (!rawArabic) return q;
-            const trimmed = smartTrimForExamPaper(rawArabic, { maxCollisionStartWords: 10 });
+            const forbiddenPhrases =
+              qIdx === 0
+                ? []
+                : Array.from(
+                    new Set(
+                      (item.meta.historyRecords[qIdx]?.mutashabihat_ids || [])
+                        .map((id) => mutashabihatDataset.entries.find((e) => e.id === id))
+                        .flatMap((m) =>
+                          m
+                            ? [
+                                ...(m.snippet_ar ? [m.snippet_ar] : []),
+                                ...(m.references || []).map((r) => r.snippet_ar || '').filter(Boolean),
+                              ]
+                            : []
+                        )
+                    )
+                  );
+            const trimmed = smartTrimForExamPaper(rawArabic, {
+              forbiddenMutashabihatPhrases: forbiddenPhrases,
+              maxCollisionStartWords: 10,
+            });
             changed = true;
             return { ...q, text: trimmed.text };
           });

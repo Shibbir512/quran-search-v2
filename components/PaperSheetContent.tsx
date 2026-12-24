@@ -197,7 +197,7 @@ const PaperSheetContent: React.FC<PaperSheetContentProps> = ({
           <ol className="space-y-2 text-sm sm:text-base text-slate-800 list-decimal list-inside">
             {duaMasalaItems.map((item) => (
               <li key={item.id} className="leading-relaxed">
-                <span className="font-semibold text-slate-700">({item.type})</span> {item.text}
+                {item.text}
               </li>
             ))}
           </ol>

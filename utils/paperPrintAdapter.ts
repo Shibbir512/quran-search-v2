@@ -102,12 +102,9 @@ export function toQuestionPaperProps(
 
   const masalaList: string[] =
     paper.duaMasalaSnapshot && paper.duaMasalaSnapshot.length > 0
-      ? paper.duaMasalaSnapshot.map((m) => (m.type ? `(${m.type}) ${m.text}` : m.text))
+      ? paper.duaMasalaSnapshot.map((m) => m.text)
       : (paper.duaMasalaQuestionIds || [])
-          .map((id) => {
-            const found = bankDuaMasala.find((q) => q.id === id);
-            return found ? `(${found.type}) ${found.text}` : undefined;
-          })
+          .map((id) => bankDuaMasala.find((q) => q.id === id)?.text)
           .filter((t): t is string => Boolean(t));
 
   return {

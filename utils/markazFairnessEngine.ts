@@ -127,6 +127,16 @@ export interface MarkazAuditContext {
   usedSpansInMarkazBefore?: AyahSpanRef[];
   usedGroupsInMarkazBefore?: Set<string>;
   allowQ1StartRegionFallback?: boolean;
+  /** C4 Guard 4: True when Q2/Q3 spoiler hiding hits the 4-word floor or dangling-particle rule -> yellow warning */
+  spoilerConflict?: boolean;
+}
+
+export const SPOILER_FLOOR_WARNING_BN =
+  'মুতাশাবিহাত অংশ শুরু/শেষের খুব কাছাকাছি — প্রিভিউ যাচাই করুন';
+
+export function hasVerifiedSnippetAr(entry: MutashabihatEntry): boolean {
+  if (entry.snippet_ar && entry.snippet_ar.trim().length > 0) return true;
+  return (entry.references || []).some((r) => Boolean(r.snippet_ar && r.snippet_ar.trim().length > 0));
 }
 
 /**
@@ -577,6 +587,21 @@ export function auditMarkazPaper(
   }
   if (q3MutIds.length === 0) {
     hardErrors.push('প্রশ্ন ৩-এ রেঞ্জের ভেতরে যাচাইকৃত মুতাশাবিহাত নেই।');
+  }
+
+  // C4 Guard 4: Missing snippet_ar on Q2/Q3 Mutashabihat -> RED (blocks save)
+  for (const m of q2StrictMuts) {
+    if (!hasVerifiedSnippetAr(m)) {
+      hardErrors.push(`প্রশ্ন ২-এ মুতাশাবিহাত (${m.id})-এর snippet_ar অনুপস্থিত।`);
+    }
+  }
+  for (const m of q3StrictMuts) {
+    if (!hasVerifiedSnippetAr(m)) {
+      hardErrors.push(`প্রশ্ন ৩-এ মুতাশাবিহাত (${m.id})-এর snippet_ar অনুপস্থিত।`);
+    }
+  }
+  if (auditContext.spoilerConflict) {
+    softWarnings.push(SPOILER_FLOOR_WARNING_BN);
   }
 
   const sharedMutIds = q2MutIds.filter((id) => q3MutIds.includes(id));

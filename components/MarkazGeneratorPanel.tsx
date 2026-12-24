@@ -18,7 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import { markazData, type Madrasa } from '../utils/madrasaData';
-import { tajweedQuestions, duaMasalaQuestions } from '../utils/questionData';
+import {
+  tajweed1Questions,
+  tajweed2Questions,
+  masala1Questions,
+  masala2Questions,
+} from '../utils/questionData';
 import { getSurahByNumber, toBanglaDigits } from '../utils/surahData';
 import { smartTrimArabicAyahs, smartTrimForExamPaper } from '../utils/arabicTrim';
 import { MushafPageViewer, type MushafApplyPayload } from './MushafPageViewer';
@@ -27,6 +32,7 @@ import { getCachedAyahRangeText, prefetchSurahs } from '../utils/quranApiService
 import { getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
 import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
 import {
+  SPOILER_FLOOR_WARNING_BN,
   auditMarkazPaper,
   canonicalMutashabihatGroupId,
   generateMarkazBatch,
@@ -331,39 +337,21 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     }
   };
 
+  // তাজবীদ ১ -> ১ নং প্রশ্ন, তাজবীদ ২ -> ২ নং প্রশ্ন; মাসায়েল ১ -> ১ নং প্রশ্ন, মাসায়েল ২ -> ২ নং প্রশ্ন
   const pickBankForSet = (idx: number) => {
-    const customTaj = customQuestions
-      .filter((q) => q.category === 'tajweed')
+    const t1 = tajweed1Questions[idx % tajweed1Questions.length];
+    const t2 = tajweed2Questions[idx % tajweed2Questions.length];
+    const m1 = masala1Questions[idx % masala1Questions.length];
+    const m2 = masala2Questions[idx % masala2Questions.length];
+
+    const tajChosen = [t1, t2]
+      .filter(Boolean)
       .map((q) => ({ id: q.id, text: q.text }));
-    const customDua = customQuestions
-      .filter((q) => q.category === 'dua')
-      .map((q) => ({ id: q.id, type: 'দোয়া' as const, text: q.text }));
-    const customMas = customQuestions
-      .filter((q) => q.category === 'masala')
-      .map((q) => ({ id: q.id, type: 'মাসআলা' as const, text: q.text }));
+    const dmChosen = [m1, m2]
+      .filter(Boolean)
+      .map((q) => ({ id: q.id, type: q.type, text: q.text }));
 
-    const tajPool = [
-      ...tajweedQuestions.map((q) => ({ id: q.id, text: q.text })),
-      ...customTaj,
-    ];
-    const dmPool = [
-      ...duaMasalaQuestions.map((q) => ({ id: q.id, type: q.type, text: q.text })),
-      ...customDua,
-      ...customMas,
-    ];
-
-    const tajChosen =
-      tajPool.length > 0
-        ? [tajPool[(idx * 2) % tajPool.length], tajPool[(idx * 2 + 1) % tajPool.length]].filter(
-            (v, i, arr) => arr.findIndex((x) => x.id === v.id) === i
-          )
-        : [];
-    const dmChosen =
-      dmPool.length > 0
-        ? [dmPool[(idx * 2) % dmPool.length], dmPool[(idx * 2 + 1) % dmPool.length]].filter(
-            (v, i, arr) => arr.findIndex((x) => x.id === v.id) === i
-          )
-        : [];
+    void customQuestions;
 
     return {
       tajweedQuestionIds: tajChosen.map((t) => t.id),
@@ -471,13 +459,19 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       const builtRows: MarkazDraftRow[] = [];
 
       result.papers.forEach((genPaper, idx) => {
+        let paperHasSpoilerConflict = false;
         const quranQuestions: QuranQuestion[] = genPaper.selected.questions.map((q, qIdx) => {
           const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
           const forbiddenPhrases =
             qIdx === 0
               ? []
-              : q.mutashabihat.flatMap((m) =>
-                  (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+              : Array.from(
+                  new Set(
+                    q.mutashabihat.flatMap((m) => [
+                      ...(m.snippet_ar ? [m.snippet_ar] : []),
+                      ...(m.references || []).map((r) => r.snippet_ar || '').filter(Boolean),
+                    ])
+                  )
                 );
 
           const trimmed = rawArabic
@@ -488,6 +482,9 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               })
             : null;
 
+          if (qIdx > 0 && trimmed?.spoilerConflict) {
+            paperHasSpoilerConflict = true;
+          }
           if (trimmed?.openingPhrase) {
             seenOpeningPrefixes.push(trimmed.openingPhrase);
           }
@@ -507,6 +504,24 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           };
         });
 
+        // C4 Guard 4: Floor/particle spoiler conflicts downgrade green -> yellow (never red)
+        let adjustedGenPaper = genPaper;
+        if (paperHasSpoilerConflict) {
+          const nextSoft = genPaper.audit.softWarnings.includes(SPOILER_FLOOR_WARNING_BN)
+            ? genPaper.audit.softWarnings
+            : [...genPaper.audit.softWarnings, SPOILER_FLOOR_WARNING_BN];
+          const nextStatus: AuditStatus =
+            genPaper.audit.hardErrors.length > 0 ? 'red' : 'yellow';
+          adjustedGenPaper = {
+            ...genPaper,
+            audit: { ...genPaper.audit, status: nextStatus, softWarnings: nextSoft },
+            selected: {
+              ...genPaper.selected,
+              warnings: [...genPaper.audit.hardErrors, ...nextSoft],
+            },
+          };
+        }
+
         const bank = pickBankForSet(idx);
         const paper: PaperInput = {
           marhala: paraMeta.marhala,
@@ -524,15 +539,16 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           idx,
           markazCode.trim() || markazName.trim()
         );
-        builtRows.push({ index: idx, docId, paper, generated: genPaper });
+        builtRows.push({ index: idx, docId, paper, generated: adjustedGenPaper });
       });
 
+      const finalScorecard = recomputeScorecard(builtRows, usageStats);
       setBatchId(newBatchId);
       setRows(builtRows);
-      setScorecard(result.auditScorecard);
-      if (result.auditScorecard.redCount > 0) {
+      setScorecard(finalScorecard);
+      if (finalScorecard.redCount > 0) {
         setErrorMsg(
-          `Policy v2.2 অডিটে ${toBanglaDigits(result.auditScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
+          `Policy v2.2 অডিটে ${toBanglaDigits(finalScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
         );
       }
     } catch (err: any) {
@@ -966,8 +982,13 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             const forbiddenPhrases =
               qIdx === 0
                 ? []
-                : sq.mutashabihat.flatMap((m) =>
-                    (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+                : Array.from(
+                    new Set(
+                      sq.mutashabihat.flatMap((m) => [
+                        ...(m.snippet_ar ? [m.snippet_ar] : []),
+                        ...(m.references || []).map((r) => r.snippet_ar || '').filter(Boolean),
+                      ])
+                    )
                   );
             const trimmed = smartTrimForExamPaper(rawArabic, {
               forbiddenMutashabihatPhrases: forbiddenPhrases,

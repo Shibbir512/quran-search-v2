@@ -106,6 +106,7 @@ export interface MutashabihatReference {
   page_number?: number;
   print_page?: number;
   snippet_ar?: string;
+  snippet_source?: 'malak_al_tawil' | 'ayah_diff' | string;
 }
 
 /**
@@ -123,6 +124,8 @@ export interface MutashabihatEntry {
   /** 1 (mild) to 5 (complex) */
   difficulty: 1 | 2 | 3 | 4 | 5;
   note_bn?: string;
+  snippet_ar?: string;
+  snippet_source?: 'malak_al_tawil' | 'ayah_diff' | string;
   verified: boolean;
   verification_status?: 'verified' | 'sample' | string;
   references: MutashabihatReference[];

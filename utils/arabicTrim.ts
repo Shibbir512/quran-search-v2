@@ -28,6 +28,8 @@ export interface SmartTrimResult {
   totalWords: number;
   prefixExtended?: boolean;
   spoilerGuarded?: boolean;
+  /** True when hiding a forbidden Mutashabihat snippet hits the 4-word clue floor or particle rule (yellow warning, not red) */
+  spoilerConflict?: boolean;
 }
 
 // কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর, ইন্দোপাক প্রতীক (যেমন U+08E2) ও বিরামচিহ্ন শনাক্তের রেজেক্স
@@ -341,8 +343,10 @@ export function smartTrimArabicAyahsWithMeta(
 
   ensureValidClosingStart();
 
-  // ৩. স্পয়লার গার্ড (Q2/Q3-এ মুতাশাবিহাত পার্থক্য বাক্যাংশ যেন ট্রিম প্রিভিউতে প্রকাশ না পায়)
+  // ৩. স্পয়লার গার্ড (C4 Guard 2: কখনোই শুরু বা শেষের অংশ ৪ শব্দের নিচে নামানো যাবে না)
   let spoilerGuarded = false;
+  let spoilerConflict = false;
+  const MIN_CLUE_FLOOR = 4;
   const forbiddenNormalized = (options.forbiddenMutashabihatPhrases || [])
     .map(normalizeFullPhraseForComparison)
     .filter((p) => p.length >= 4);
@@ -354,8 +358,9 @@ export function smartTrimArabicAyahsWithMeta(
       return forbiddenNormalized.some((phrase) => normSnippet.includes(phrase));
     };
 
-    // প্রথমে শুরুর অংশ থেকে স্পয়লার থাকলে পিছিয়ে আনা (ন্যূনতম ৩ শব্দ রাখা)
-    while (startWordCount > 3) {
+    // প্রথমে শুরুর অংশ থেকে স্পয়লার থাকলে পিছিয়ে আনা (কঠোর ন্যূনতম ফ্লোর: ৪ শব্দ)
+    const openingFloor = Math.min(MIN_CLUE_FLOOR, wordIndices.length);
+    while (startWordCount > openingFloor) {
       const candidateOpen = tokens.slice(0, wordIndices[startWordCount - 1] + 1).join(' ');
       if (containsForbidden(candidateOpen)) {
         startWordCount--;
@@ -364,9 +369,14 @@ export function smartTrimArabicAyahsWithMeta(
         break;
       }
     }
+    const finalOpeningCandidate = tokens.slice(0, wordIndices[Math.max(0, startWordCount - 1)] + 1).join(' ');
+    if (containsForbidden(finalOpeningCandidate)) {
+      spoilerConflict = true;
+    }
 
-    // এরপর শেষের অংশ থেকে স্পয়লার থাকলে সামনের দিকে ছোট করা (ন্যূনতম ২ শব্দ রাখা)
-    while (endStartWordPos < wordIndices.length - 2) {
+    // এরপর শেষের অংশ থেকে স্পয়লার থাকলে সামনের দিকে ছোট করা (কঠোর ন্যূনতম ফ্লোর: ৪ শব্দ)
+    const maxEndStartPos = Math.max(0, wordIndices.length - MIN_CLUE_FLOOR);
+    while (endStartWordPos < maxEndStartPos) {
       const candidateClose = tokens.slice(wordIndices[endStartWordPos]).join(' ');
       if (containsForbidden(candidateClose)) {
         endStartWordPos++;
@@ -376,13 +386,24 @@ export function smartTrimArabicAyahsWithMeta(
       }
     }
 
-    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় বা নন-ওয়ার্ড চিহ্ন নেই
+    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় (من/عن/في/على/إلى/حتى/ثم) বা নন-ওয়ার্ড চিহ্ন নেই
     while (
       endStartWordPos < wordIndices.length - 1 &&
       (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
         DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
     ) {
+      // যদি অব্যয় এড়াতে গিয়ে ৪ শব্দের নিচে নেমে যায়, তবে কনফ্লিক্ট ফ্ল্যাগ সেট করা
+      if (wordIndices.length - (endStartWordPos + 1) < MIN_CLUE_FLOOR) {
+        spoilerConflict = true;
+      }
       endStartWordPos++;
+    }
+
+    const finalClosingCandidate = tokens
+      .slice(wordIndices[Math.min(wordIndices.length - 1, endStartWordPos)])
+      .join(' ');
+    if (containsForbidden(finalClosingCandidate)) {
+      spoilerConflict = true;
     }
   }
 
@@ -399,6 +420,7 @@ export function smartTrimArabicAyahsWithMeta(
       totalWords: wordIndices.length,
       prefixExtended,
       spoilerGuarded,
+      spoilerConflict,
     };
   }
 
@@ -413,6 +435,7 @@ export function smartTrimArabicAyahsWithMeta(
     totalWords: wordIndices.length,
     prefixExtended,
     spoilerGuarded,
+    spoilerConflict,
   };
 }
 
