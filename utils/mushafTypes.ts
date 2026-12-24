@@ -80,6 +80,9 @@ export interface MushafPage {
   juz_number: number;
   decade?: DecadeId;
   verification_status?: 'verified' | 'sample' | string;
+  verified?: boolean;
+  is_sample?: boolean;
+  line_source?: 'qul_15line' | 'manual_pdf' | string;
   lines: MushafLine[];
 }
 

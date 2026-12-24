@@ -52,20 +52,32 @@ afterEach(() => {
 });
 
 describe('Batch 1 Audit Fixes (C1, C2, C3, C6, W1)', () => {
-  it('C1: marks all estimated pages except the 5 pilot pages as "sample"', () => {
-    const mushaf = loadJson<MushafDataset>('data/mushaf_15line_full.json');
+  it('C1: all 610 pages are verified (608 qul_15line + 2 manual_pdf on pages 2 & 3) with 0 sample pages', () => {
+    const mushaf = loadJson<
+      MushafDataset & {
+        pages: Array<MushafDataset['pages'][number] & { verified?: boolean; is_sample?: boolean; line_source?: string }>;
+      }
+    >('data/mushaf_15line_full.json');
     expect(mushaf.pages.length).toBe(610);
-    expect(mushaf.verified).toBe(false);
-    expect(mushaf.is_sample).toBe(true);
+    expect(mushaf.verified).toBe(true);
+    expect(mushaf.is_sample).toBe(false);
 
-    const verifiedPages = mushaf.pages
-      .filter((p) => p.verification_status === 'verified')
+    const verifiedCount = mushaf.pages.filter(
+      (p) => p.verified === true && p.verification_status === 'verified'
+    ).length;
+    const sampleCount = mushaf.pages.filter(
+      (p) => p.is_sample === true || p.verification_status === 'sample'
+    ).length;
+    const qulCount = mushaf.pages.filter((p) => p.line_source === 'qul_15line').length;
+    const manualPdfPages = mushaf.pages
+      .filter((p) => p.line_source === 'manual_pdf')
       .map((p) => p.page_number)
       .sort((a, b) => a - b);
-    const sampleCount = mushaf.pages.filter((p) => p.verification_status === 'sample').length;
 
-    expect(verifiedPages).toEqual([2, 3, 41, 67, 158]);
-    expect(sampleCount).toBe(605);
+    expect(verifiedCount).toBe(610);
+    expect(sampleCount).toBe(0);
+    expect(qulCount).toBe(608);
+    expect(manualPdfPages).toEqual([2, 3]);
   });
 
   it('C2: enforces Policy v2.2 rules across all_three, 1-10, and p20_13 batches', () => {

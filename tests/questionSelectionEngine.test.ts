@@ -383,12 +383,12 @@ test('Full 610-page 15-line Mushaf + Mutashabihat DB passes 100-paper Policy v1.
   ]);
 
   assert.equal(fullMushaf.pages.length, 610);
-  assert.equal(fullMushaf.verified, false);
-  const verifiedPilotCount = fullMushaf.pages.filter((p) => p.verification_status === 'verified').length;
-  assert.equal(verifiedPilotCount, 5);
+  assert.equal(fullMushaf.verified, true);
+  const verifiedCount = fullMushaf.pages.filter((p) => p.verification_status === 'verified').length;
+  assert.equal(verifiedCount, 610);
 
   const ctx = createPolicyEngineContext(fullMushaf, mutDb, {
-    verificationPolicy: 'allow_sample',
+    verificationPolicy: 'verified_only',
   });
 
   const modes = ['1-10', '11-20', '21-30', 'all_three'] as const;
