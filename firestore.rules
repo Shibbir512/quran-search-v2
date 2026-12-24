@@ -15,7 +15,7 @@ rules_version = '2';
 //   - madrasaName: string (required, 1..240)
 //   - examTitle: string (required, 0..160)
 //   - quranQuestions: list<map> (required, max 25 items; items [0..2] strictly validated)
-//       * id: number (required)
+//       * id: int | float (required)
 //       * surah: string (required, 0..60)
 //       * ayat: string (required, 0..80)
 //       * page: string (required, 0..40)
@@ -94,7 +94,7 @@ service cloud.firestore {
           'id', 'surah', 'ayat', 'page', 'text',
           'onlinePage', 'startLine', 'batchId', 'mutashabihatIds'
         ])
-        && q.id is number
+        && (q.id is int || q.id is float)
         && isValidString(q.surah, 0, 60)
         && isValidString(q.ayat, 0, 80)
         && isValidString(q.page, 0, 40)
