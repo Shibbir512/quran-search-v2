@@ -413,6 +413,9 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   const [genProgressText, setGenProgressText] = useState('');
   const [genError, setGenError] = useState<string | null>(null);
   const [apiWarning, setApiWarning] = useState<string | null>(null);
+  // W6: Track failed surahs for targeted retry without overwriting manual edits
+  const [failedSurahsList, setFailedSurahsList] = useState<number[]>([]);
+  const [retryingSurahs, setRetryingSurahs] = useState(false);
 
   // Preview table controls
   const [previewSearch, setPreviewSearch] = useState('');
@@ -918,9 +921,10 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         failedSurahs = retryResult.failedSurahs;
       }
 
+      setFailedSurahsList(failedSurahs);
       if (failedSurahs.length > 0) {
         setApiWarning(
-          `ইন্টারনেট বা API সমস্যার কারণে ${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড করা যায়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। এই প্রশ্নগুলো প্রিন্ট/PDF বা সেভ করার আগে ঠিক করতে হবে।`
+          `ইন্টারনেট বা API সমস্যার কারণে ${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড করা যায়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। সেভ বা PDF করার আগে "ব্যর্থ সূরা পুনরায় লোড করুন" বাটনে ক্লিক করুন।`
         );
       }
 
@@ -1495,12 +1499,75 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
     setGenError(null);
     setApprovedToSave(false);
-    setDraftItems((prev) =>
-      prev.map((it, idx) => (idx === editingItemIndex ? { ...it, paper: updatedPaper } : it))
+    const nextItems = draftItems.map((it, idx) =>
+      idx === editingItemIndex ? { ...it, paper: updatedPaper } : it
     );
+    setDraftItems(nextItems);
+    // W8: Save checkpoint keyed by batchId after draft edit
+    if (batchId) {
+      void saveBulkCheckpoint({
+        batchId,
+        ownerId,
+        createdAtIso: new Date().toISOString(),
+        updatedAtIso: new Date().toISOString(),
+        approved: false,
+        decadeMode: primaryDecadeMode,
+        examTitle: examTitle.trim(),
+        items: nextItems,
+        committedDocIds: Array.from(committedDocIds),
+        failedChunks: saveProgress?.errors || [],
+      }).then((cpRes) => {
+        if (!cpRes.saved || cpRes.error) {
+          setApiWarning(cpRes.error || 'চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে।');
+        }
+      });
+    }
     setEditingItemIndex(null);
     setEditDraftPaper(null);
     setBulkEditPrevTexts({});
+  };
+
+  // W6: Retry ONLY failed surahs and update ONLY affected placeholder questions (preserves manual edits)
+  const handleRetryFailedSurahsBulk = async () => {
+    if (failedSurahsList.length === 0 || retryingSurahs) return;
+    setRetryingSurahs(true);
+    try {
+      const res = await prefetchSurahs(failedSurahsList, 2);
+      const stillFailed = new Set(res.failedSurahs);
+      setFailedSurahsList(res.failedSurahs);
+
+      setDraftItems((prevItems) =>
+        prevItems.map((item) => {
+          let changed = false;
+          const nextQs = item.paper.quranQuestions.map((q, qIdx) => {
+            const rec = item.meta.historyRecords[qIdx];
+            if (!rec) return q;
+            const isPlaceholder = !q.text || q.text.includes('আরবি টেক্সট লোড হয়নি');
+            if (!isPlaceholder || stillFailed.has(rec.surah_number)) return q;
+            const rawArabic = getCachedAyahRangeText(
+              rec.surah_number,
+              rec.from_ayah,
+              rec.to_ayah
+            );
+            if (!rawArabic) return q;
+            const trimmed = smartTrimForExamPaper(rawArabic, { maxCollisionStartWords: 10 });
+            changed = true;
+            return { ...q, text: trimmed.text };
+          });
+          return changed ? { ...item, paper: { ...item.paper, quranQuestions: nextQs } } : item;
+        })
+      );
+
+      if (res.failedSurahs.length === 0) {
+        setApiWarning(null);
+      } else {
+        setApiWarning(
+          `এখনো ${toBanglaDigits(res.failedSurahs.length)} টি সূরা লোড হয়নি (সূরা: ${res.failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})।`
+        );
+      }
+    } finally {
+      setRetryingSurahs(false);
+    }
   };
 
   const percentDone = saveProgress
@@ -2184,11 +2251,28 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       )}
 
       {apiWarning && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center justify-between gap-3">
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3">
           <span>{apiWarning}</span>
-          <button type="button" onClick={() => setApiWarning(null)}>
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {failedSurahsList.length > 0 && (
+              <button
+                type="button"
+                disabled={retryingSurahs}
+                onClick={handleRetryFailedSurahsBulk}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                {retryingSurahs ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>ব্যর্থ সূরা পুনরায় লোড করুন</span>
+              </button>
+            )}
+            <button type="button" onClick={() => setApiWarning(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

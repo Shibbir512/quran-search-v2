@@ -30,9 +30,12 @@ export interface SmartTrimResult {
   spoilerGuarded?: boolean;
 }
 
-// কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর, ইন্দোপাক প্রতীক ও বিরামচিহ্ন শনাক্তের রেজেক্স
+// কুরআনের ওয়াকফ চিহ্ন, আয়াত নম্বর, ইন্দোপাক প্রতীক (যেমন U+08E2) ও বিরামচিহ্ন শনাক্তের রেজেক্স
 const NON_WORD_TOKEN_REGEX =
-  /^(?:[\u0600-\u0605\u0610-\u061A\u06D6-\u06ED\u06DD\u06DE\u06E9\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]|[\u06DD\u06DE][\u0660-\u0669\u06F0-\u06F90-9]*)+$/;
+  /^(?:[\u0600-\u0605\u0610-\u061A\u06D6-\u06ED\u06DD\u06DE\u06E9\u08D3-\u08FF\u0660-\u0669\u06F0-\u06F90-9﴿﴾()\[\]۞۩،؛؟.\-]|[\u06DD\u06DE][\u0660-\u0669\u06F0-\u06F90-9]*)+$/;
+
+// আরবি মূল বর্ণ (Base Letter) শনাক্তকরণ — কোনো টোকেনে একটিও মূল আরবি বর্ণ না থাকলে তা শব্দ নয় (W4)
+const ARABIC_BASE_LETTER_REGEX = /[\u0621-\u064A\u066E-\u066F\u0671-\u06D3\u06D5]/;
 
 // শব্দের ভেতরের hair-space (\u200A) + dagger-alif (\u0670) অক্ষুণ্ণ রেখে কেবল প্রকৃত শব্দ-বিভাজক স্পেস নরমালাইজ করা
 const WORD_SEPARATOR_WS_REGEX = /[ \t\r\n\f\v\u00A0\u2028\u2029\u3000]+/g;
@@ -107,10 +110,11 @@ const DANGLING_END_WORDS = buildNormalizedWordSet([
   'يا', 'أيها', 'ياأيها',
 ]);
 
-/** টোকেনটি আসল আরবি শব্দ নাকি শুধু ওয়াকফ/আয়াত নম্বর তা যাচাই করে */
+/** টোকেনটি আসল আরবি শব্দ নাকি শুধু ওয়াকফ/U+08E2/আয়াত নম্বর তা যাচাই করে */
 function isActualWord(token: string): boolean {
   if (!token) return false;
-  return !NON_WORD_TOKEN_REGEX.test(token);
+  if (NON_WORD_TOKEN_REGEX.test(token)) return false;
+  return ARABIC_BASE_LETTER_REGEX.test(token);
 }
 
 /**
@@ -324,10 +328,11 @@ export function smartTrimArabicAyahsWithMeta(
       }
     }
 
-    // ২খ. সীমায় পৌঁছে গেলেও যদি প্রথম শব্দ অব্যয় থাকে, তবে সামনের দিকে সরে পরিষ্কার শব্দ থেকে শুরু করা
+    // W4: ensure bare non-word markers (like U+08E2 or waqf) right after ellipsis never start closing snippet
     while (
       endStartWordPos < wordIndices.length - 1 &&
-      DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]]))
+      (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
+        DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
     ) {
       endStartWordPos++;
       endWordCount = wordIndices.length - endStartWordPos;
@@ -371,10 +376,11 @@ export function smartTrimArabicAyahsWithMeta(
       }
     }
 
-    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় নেই
+    // স্পয়লার গার্ড শেষেও নিশ্চিত করা যে শেষের অংশের শুরুতে কোনো অব্যয় বা নন-ওয়ার্ড চিহ্ন নেই
     while (
       endStartWordPos < wordIndices.length - 1 &&
-      DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]]))
+      (!isActualWord(tokens[wordIndices[endStartWordPos]]) ||
+        DANGLING_END_WORDS.has(normalizeForCheck(tokens[wordIndices[endStartWordPos]])))
     ) {
       endStartWordPos++;
     }

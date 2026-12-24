@@ -1,5 +1,11 @@
-import { toBanglaDigits } from './surahData';
+import { getSurahByNumber, toBanglaDigits } from './surahData';
 import { normalizeArabicWordWhitespace } from './arabicTrim';
+
+function isExpectedAyahCountValid(surahNum: number, count: number): boolean {
+  const info = getSurahByNumber(surahNum);
+  if (!info) return count > 0;
+  return count === info.ayahCount;
+}
 
 export interface SurahAyahText {
   ayah: number;
@@ -62,7 +68,7 @@ async function readSurahFromDb(surahNum: number): Promise<SurahAyahText[] | null
           rec &&
           rec.schemaVersion === SURAH_CACHE_SCHEMA_VERSION &&
           Array.isArray(rec.ayahs) &&
-          rec.ayahs.length > 0
+          isExpectedAyahCountValid(surahNum, rec.ayahs.length)
         ) {
           resolve(rec.ayahs);
         } else {
@@ -79,6 +85,8 @@ async function readSurahFromDb(surahNum: number): Promise<SurahAyahText[] | null
 }
 
 async function writeSurahToDb(surahNum: number, ayahs: SurahAyahText[]): Promise<void> {
+  // W7: Never persist truncated or incomplete surahs to IndexedDB
+  if (!isExpectedAyahCountValid(surahNum, ayahs.length)) return;
   const db = await openSurahDb();
   if (!db) return;
   return new Promise((resolve) => {
@@ -127,7 +135,7 @@ export async function hydrateSurahCacheFromDb(): Promise<number> {
             rec &&
             rec.schemaVersion === SURAH_CACHE_SCHEMA_VERSION &&
             Array.isArray(rec.ayahs) &&
-            rec.ayahs.length > 0
+            isExpectedAyahCountValid(rec.surah, rec.ayahs.length)
           ) {
             surahCache.set(rec.surah, rec.ayahs);
             loaded++;
@@ -276,6 +284,14 @@ export async function fetchSurahVerses(surahNum: number, maxRetries = 3): Promis
           ayah: Number(ayah.numberInSurah),
           arabic: normalizeArabicWordWhitespace(String(ayah.text || '')),
         }));
+
+        // W7: Reject truncated API responses before caching in memory or IndexedDB
+        const expected = getSurahByNumber(surahNum);
+        if (expected && parsed.length !== expected.ayahCount) {
+          throw new Error(
+            `সূরা ${toBanglaDigits(surahNum)}-এর অসম্পূর্ণ আয়াত পাওয়া গেছে (${toBanglaDigits(parsed.length)}/${toBanglaDigits(expected.ayahCount)})।`
+          );
+        }
 
         surahCache.set(surahNum, parsed);
         await writeSurahToDb(surahNum, parsed);

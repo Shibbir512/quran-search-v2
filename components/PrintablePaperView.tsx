@@ -91,6 +91,19 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
   // Persistent Print History state (stored locally; firestore.rules stays untouched)
   const [printHistory, setPrintHistory] = useState<PrintLogEntry[]>(() => loadPrintHistory());
   const [printNotice, setPrintNotice] = useState<string | null>(null);
+  // C7: Explicit confirmation modal after window.print() closes
+  const [pendingPrintConfirm, setPendingPrintConfirm] = useState<{
+    entries: Array<{
+      paperId: string;
+      zone: string;
+      markazCode: string;
+      markazName: string;
+      copies: number;
+      method: 'browser_print';
+    }>;
+    successNotice: string;
+    totalCopies: number;
+  } | null>(null);
 
   // Bank Multi-Set Print Selector state (in list view)
   const [bulkMarhala, setBulkMarhala] = useState<string>('');
@@ -346,21 +359,20 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     }
     setActiveMultiPrintPapers(allPapers);
     const wrapped = attachAfterPrint(() => {
-      const updated = recordPrintEntries(
-        allPapers.map((p) => ({
+      setActiveMultiPrintPapers(null);
+      // C7: Never auto-record inside afterprint; require explicit user confirmation
+      setPendingPrintConfirm({
+        entries: allPapers.map((p) => ({
           paperId: p.id,
           zone: p.markaz,
           markazCode: p.madrasa,
           markazName: p.madrasaName || p.madrasa,
           copies: 1,
           method: 'browser_print' as const,
-        }))
-      );
-      setPrintHistory(updated);
-      setPrintNotice(
-        `✓ সকল সংরক্ষিত প্রশ্নপত্র (${toBanglaDigits(allPapers.length)}টি) একসাথে প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
-      );
-      setActiveMultiPrintPapers(null);
+        })),
+        totalCopies: allPapers.length,
+        successNotice: `✓ সকল সংরক্ষিত প্রশ্নপত্র (${toBanglaDigits(allPapers.length)}টি) একসাথে প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`,
+      });
     });
 
     requestAnimationFrame(() => {
@@ -385,23 +397,30 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       return;
     }
 
+    // W9: Enforce 50-sheet chunking on large multi-copy browser prints
+    if (expandedBulkCopies.length > 50) {
+      setMultiPdfModalOpen(true);
+      setPrintNotice(
+        `নিরাপদ প্রিন্টের জন্য ${toBanglaDigits(expandedBulkCopies.length)} কপি ৫০/১০০টি চাঙ্কে বিভক্ত করা হয়েছে। নিচ থেকে চাঙ্ক নির্বাচন করে PDF/প্রিন্ট করুন।`
+      );
+      return;
+    }
+
     setActiveMultiPrintPapers(expandedBulkCopies);
     const wrapped = attachAfterPrint(() => {
-      const updated = recordPrintEntries(
-        selectedBulkSets.map((p) => ({
+      setActiveMultiPrintPapers(null);
+      setPendingPrintConfirm({
+        entries: selectedBulkSets.map((p) => ({
           paperId: p.id,
           zone: finalZone,
           markazCode: finalCode,
           markazName: finalName,
           copies: safeBulkCopies,
-          method: 'browser_print',
-        }))
-      );
-      setPrintHistory(updated);
-      setPrintNotice(
-        `✓ ${toBanglaDigits(selectedBulkSets.length)} টি প্রশ্নসেট (${toBanglaDigits(expandedBulkCopies.length)} কপি) "${finalName}"-এর জন্য প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
-      );
-      setActiveMultiPrintPapers(null);
+          method: 'browser_print' as const,
+        })),
+        totalCopies: expandedBulkCopies.length,
+        successNotice: `✓ ${toBanglaDigits(selectedBulkSets.length)} টি প্রশ্নসেট (${toBanglaDigits(expandedBulkCopies.length)} কপি) "${finalName}"-এর জন্য প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`,
+      });
     });
 
     requestAnimationFrame(() => {
@@ -521,21 +540,29 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
       setPrintNotice(validation.summaryBn);
       return;
     }
-    const wrapped = attachAfterPrint(() => {
-      const updated = recordPrintEntries([
-        {
-          paperId: paper.id,
-          zone: resolvedPrintPaper.markaz,
-          markazCode: resolvedPrintPaper.madrasa,
-          markazName: resolvedPrintPaper.madrasaName,
-          copies: safeCopyCount,
-          method: 'browser_print',
-        },
-      ]);
-      setPrintHistory(updated);
+    // W9: Enforce 50-copy chunking for large single-paper multi-copy browser prints
+    if (safeCopyCount > 50) {
+      setSingleCopiesModalOpen(true);
       setPrintNotice(
-        `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`
+        `নিরাপদ প্রিন্টের জন্য ${toBanglaDigits(safeCopyCount)} কপি ৫০/১০০টি চাঙ্কে বিভক্ত করা হয়েছে।`
       );
+      return;
+    }
+    const wrapped = attachAfterPrint(() => {
+      setPendingPrintConfirm({
+        entries: [
+          {
+            paperId: paper.id,
+            zone: resolvedPrintPaper.markaz,
+            markazCode: resolvedPrintPaper.madrasa,
+            markazName: resolvedPrintPaper.madrasaName,
+            copies: safeCopyCount,
+            method: 'browser_print' as const,
+          },
+        ],
+        totalCopies: safeCopyCount,
+        successNotice: `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`,
+      });
     });
     waitForPrintAssets(document.querySelector('.print-area')).then(() => {
       if (afterPrintRef.current === wrapped) {
@@ -544,12 +571,56 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     });
   };
 
+  const confirmPrintDialog = pendingPrintConfirm ? (
+    <div
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bank-confirm-print-title"
+    >
+      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+        <h3 id="bank-confirm-print-title" className="text-base font-bold text-slate-900">
+          সব কপি কি সঠিকভাবে ছাপা হয়েছে?
+        </h3>
+        <p className="text-sm text-slate-600">
+          মোট {toBanglaDigits(pendingPrintConfirm.totalCopies)} কপির প্রিন্ট ডায়ালগ বন্ধ হয়েছে।
+          বাতিল করে থাকলে &ldquo;না&rdquo; নির্বাচন করুন — এতে প্রিন্ট হিস্ট্রি আপডেট হবে না।
+        </p>
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setPendingPrintConfirm(null)}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            না
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const current = pendingPrintConfirm;
+              setPendingPrintConfirm(null);
+              const updated = recordPrintEntries(current.entries);
+              setPrintHistory(updated);
+              setPrintNotice(current.successNotice);
+            }}
+            className="rounded-lg bg-[#0F5C7A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0c4a63]"
+          >
+            হ্যাঁ
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   // Dedicated print-only DOM for Question Bank multi-set printing (1 pre-cut A5 landscape sheet per paper)
   if (activeMultiPrintPapers && activeMultiPrintPapers.length > 0) {
     return (
-      <div className="print-area">
-        <A5PrintBatch papers={activeMultiPrintPapers.map(toQuestionPaperProps)} />
-      </div>
+      <>
+        <div className="print-area">
+          <A5PrintBatch papers={activeMultiPrintPapers.map(toQuestionPaperProps)} />
+        </div>
+        {confirmPrintDialog}
+      </>
     );
   }
 
@@ -592,6 +663,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         )}
 
         <div className="max-w-6xl space-y-5">
+          {confirmPrintDialog}
           {/* Mode Tabs: Markaz-wise Print Center (new default) vs Saved Question Bank Sets */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
@@ -1317,6 +1389,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
           </div>
         )}
       </div>
+      {confirmPrintDialog}
     </>
   );
 };

@@ -112,6 +112,8 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     label: string;
     chunks: GeneratedExamPaper[][];
   } | null>(null);
+  // C7: Explicit confirmation modal after window.print() closes (afterprint fires on Cancel too)
+  const [confirmPrintedIds, setConfirmPrintedIds] = useState<string[] | null>(null);
   const printBatchRef = useRef<HTMLDivElement>(null);
   const afterPrintHandlerRef = useRef<(() => void) | null>(null);
 
@@ -251,12 +253,12 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     }
 
     const handleAfterPrint = () => {
-      if (onMarkAsPrinted) {
-        onMarkAsPrinted(chunkPapers.map((p) => p.id));
-      }
+      const targetIds = chunkPapers.map((p) => p.id);
       setPrintQueue([]);
       window.removeEventListener('afterprint', handleAfterPrint);
       afterPrintHandlerRef.current = null;
+      // C7: NEVER auto-mark as printed inside afterprint; ask user explicitly
+      setConfirmPrintedIds(targetIds);
     };
     afterPrintHandlerRef.current = handleAfterPrint;
     window.addEventListener('afterprint', handleAfterPrint);
@@ -636,10 +638,50 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
         )}
       </section>
 
-      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (স্ক্রিনে লুকানো থাকবে, এবং printQueue কেবল সক্রিয় চাঙ্ক ধারণ করে) */}
+      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (অফ-স্ক্রিন ২১০মিমি প্রস্থে থাকে যাতে AutoFitArabicLine সঠিক মাপ নেয়) */}
       <div ref={printBatchRef} className="print-only-batch">
         <A5PrintBatch papers={printQueue} />
       </div>
+
+      {/* C7: Explicit print completion confirmation dialog */}
+      {confirmPrintedIds && confirmPrintedIds.length > 0 && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-print-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+            <h3 id="confirm-print-title" className="text-base font-bold text-slate-900">
+              সব কপি কি সঠিকভাবে ছাপা হয়েছে?
+            </h3>
+            <p className="text-sm text-slate-600">
+              মোট {toBn(confirmPrintedIds.length)}টি প্রশ্নপত্রের প্রিন্ট ডায়ালগ বন্ধ হয়েছে।
+              প্রিন্ট বাতিল হয়ে থাকলে &ldquo;না&rdquo; নির্বাচন করুন — এতে &ldquo;প্রিন্ট সম্পন্ন&rdquo; হিসেবে চিহ্নিত হবে না।
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmPrintedIds(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                না
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ids = confirmPrintedIds;
+                  setConfirmPrintedIds(null);
+                  onMarkAsPrinted?.(ids);
+                }}
+                className="rounded-lg bg-[#0F5C7A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0c4a63]"
+              >
+                হ্যাঁ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

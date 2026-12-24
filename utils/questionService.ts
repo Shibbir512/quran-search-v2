@@ -16,7 +16,10 @@ import {
   serverTimestamp,
   writeBatch,
   Timestamp,
+  type DocumentData,
+  type Query,
   type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
@@ -300,6 +303,12 @@ export function makeDeterministicPaperId(batchId: string, index: number, centerC
  * already-existing Firestore docs from missing ones so re-running an interrupted
  * batch never hits PERMISSION_DENIED or creates duplicates.
  */
+function isPermissionDeniedError(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || '').toLowerCase();
+  const msg = String(err instanceof Error ? err.message : err || '').toLowerCase();
+  return code.includes('permission-denied') || msg.includes('permission_denied') || msg.includes('permission denied');
+}
+
 export async function skipExistingDocIds<T extends { docId: string }>(
   itemsToCheck: T[],
   existsFn: (docId: string) => Promise<boolean>
@@ -309,9 +318,15 @@ export async function skipExistingDocIds<T extends { docId: string }>(
       try {
         const exists = await existsFn(item.docId);
         return { item, exists };
-      } catch {
-        // Non-existent docs may trigger permission denial when firestore.rules evaluates ownerId on get
-        return { item, exists: false };
+      } catch (err) {
+        // Only treat PERMISSION_DENIED as non-existent (rules evaluate ownerId on missing doc get);
+        // W8: HALT on network/offline/timeout errors so we never misclassify an existing doc as missing.
+        if (isPermissionDeniedError(err)) {
+          return { item, exists: false };
+        }
+        throw new Error(
+          `নেটওয়ার্ক ত্রুটির কারণে ডকুমেন্ট (${item.docId}) যাচাই করা যায়নি — সেভ স্থগিত করা হয়েছে। পুনরায় চেষ্টা করুন।`
+        );
       }
     })
   );
@@ -483,7 +498,7 @@ export async function fetchAllActiveQuestionPapers(
 
   try {
     while (true) {
-      const qRef = cursor
+      const qRef: Query<DocumentData> = cursor
         ? query(
             collection(db, QUESTION_PAPERS_COLLECTION),
             where('ownerId', '==', ownerId),
@@ -498,7 +513,7 @@ export async function fetchAllActiveQuestionPapers(
             fbLimit(safeSize)
           );
 
-      const snap = await getDocs(qRef);
+      const snap: QuerySnapshot<DocumentData> = await getDocs(qRef);
       if (snap.empty) break;
 
       for (const d of snap.docs) {

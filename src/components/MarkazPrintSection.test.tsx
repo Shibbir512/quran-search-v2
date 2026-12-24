@@ -111,14 +111,17 @@ describe('MarkazPrintSection', () => {
     expect(ordered.map((p) => p.id)).toEqual(['a_p10_b1', 'a_p20_13', 'a_p30_2']);
   });
 
-  it('hides dashboard UI and reveals .print-only-batch inside markazPrint.css @media print', () => {
+  it('renders .print-only-batch off-screen at 210mm width for AutoFitArabicLine and reveals it inside @media print', () => {
     const cssPath = path.resolve(process.cwd(), 'src/styles/markazPrint.css');
     const css = fs.readFileSync(cssPath, 'utf8');
 
     expect(css).toContain('.print-only-batch');
-    expect(css).toContain('display: none;');
+    expect(css).toContain('left: -9999px;');
+    expect(css).toContain('width: 210mm;');
+    expect(css).toContain('visibility: hidden;');
     expect(css).toContain('@media print');
     expect(css).toContain('.no-print');
+    expect(css).toContain('visibility: visible !important;');
     expect(css).toContain('display: block !important;');
   });
 });

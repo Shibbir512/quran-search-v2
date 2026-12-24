@@ -1,8 +1,9 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { PrintablePaperLike } from '../components/PaperSheetContent';
 import { QuestionPaperPrintView } from '../src/components/QuestionPaperPrintView';
-import { waitForPrintAssets } from '../src/utils/printAssets';
+import { loadRequiredPrintFonts, waitForPrintAssets } from '../src/utils/printAssets';
 import { toQuestionPaperProps } from './paperPrintAdapter';
 import { validatePapersBeforePrint } from './printValidation';
 import type { PaperInput } from './questionService';
@@ -254,9 +255,32 @@ export async function exportPdfChunksSequentially(
         host.appendChild(mountEl);
 
         const root = createRoot(mountEl);
-        root.render(React.createElement(QuestionPaperPrintView, toQuestionPaperProps(paper)));
+        flushSync(() => {
+          root.render(React.createElement(QuestionPaperPrintView, toQuestionPaperProps(paper)));
+        });
 
+        await loadRequiredPrintFonts();
         await waitForPrintAssets(mountEl);
+
+        // W9: Detect & reject sheets overflowing A5 Landscape 147mm height (556px at 96dpi)
+        const sheetEl = mountEl.querySelector('.tanjim-a5-sheet') as HTMLElement | null;
+        const innerEl = mountEl.querySelector('.content-layer') as HTMLElement | null;
+        const frameInnerEl = mountEl.querySelector('.frame-inner') as HTMLElement | null;
+        const OVERFLOW_TOLERANCE_PX = 4;
+        const sheetOverflow =
+          sheetEl !== null && sheetEl.scrollHeight > CAPTURE_HEIGHT_PX + OVERFLOW_TOLERANCE_PX;
+        const contentOverflow =
+          innerEl !== null &&
+          frameInnerEl !== null &&
+          frameInnerEl.clientHeight > 0 &&
+          innerEl.scrollHeight > frameInnerEl.clientHeight + OVERFLOW_TOLERANCE_PX;
+        if (sheetOverflow || contentOverflow) {
+          root.unmount();
+          host.removeChild(mountEl);
+          throw new Error(
+            `প্রশ্নপত্র #${pIdx + 1} (${paper.madrasaName || paper.markaz || 'অজানা মারকায'}) A5 Landscape পৃষ্ঠার ১৪৭মিমি উচ্চতা অতিক্রম করেছে। অনুগ্রহ করে প্রশ্ন সংখ্যা বা আরবি লাইন সংক্ষিপ্ত করুন।`
+          );
+        }
 
         const canvas = await html2canvas(mountEl, {
           scale: 2,

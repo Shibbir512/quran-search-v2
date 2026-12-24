@@ -201,9 +201,18 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
     }
   };
 
+  const hasManualSeparator = (text: string): boolean =>
+    /\.\.\.|…|-----/.test(text);
+
   const handleSmartTrimQuestion = (id: number) => {
     const target = questions.find((q) => q.id === id);
     if (!target || !target.text.trim()) return;
+
+    // W5: Never overwrite a manual 2-part selection that already contains a separator (...)
+    if (hasManualSeparator(target.text)) {
+      setUnchangedTrimIds((prev) => ({ ...prev, [id]: true }));
+      return;
+    }
 
     const normalizedOriginal = target.text.trim().replace(/\s+/g, ' ');
     const trimmed = smartTrimArabicAyahs(target.text);
@@ -674,7 +683,12 @@ const AddQuestion: React.FC<AddQuestionProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSmartTrimQuestion(question.id)}
-                      disabled={!question.text.trim()}
+                      disabled={!question.text.trim() || hasManualSeparator(question.text)}
+                      title={
+                        hasManualSeparator(question.text)
+                          ? 'ইতিমধ্যে ম্যানুয়াল বিভাজক (...) আছে — অটো-ট্রিম বন্ধ রাখা হয়েছে'
+                          : 'শুরুর ৮ শব্দ ও শেষের ৬ শব্দ রেখে সংক্ষিপ্ত করুন'
+                      }
                       className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium bg-white hover:bg-teal-50 disabled:bg-slate-100 disabled:text-slate-400 text-teal-800 border border-teal-200 disabled:border-slate-200 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
                     >
                       <Scissors className="w-3.5 h-3.5" />

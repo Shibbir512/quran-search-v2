@@ -21,19 +21,12 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
+  isAuthenticated: boolean;
 }
 
+/**
+ * S4: Never include raw user email, UID, or provider PII in thrown error messages or logs.
+ */
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -41,23 +34,14 @@ export function handleFirestoreError(
 ): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
     operationType,
     path,
+    isAuthenticated: Boolean(auth.currentUser),
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error('Firestore Error:', errInfo.operationType, errInfo.path ?? '', errInfo.error);
+  throw new Error(
+    `Firestore ${errInfo.operationType} failed${errInfo.path ? ` (${errInfo.path})` : ''}: ${errInfo.error}`
+  );
 }
 
 async function testConnection() {

@@ -31,7 +31,7 @@ describe('Phase A: Surah Cache Versioning, Adapter, Validation & PDF Status Gati
     await clearSurahCache();
     expect(getCachedSurahVerses(1)).toBeNull();
 
-    // First attempt fails for surah 114, succeeds for surah 113
+    // First attempt fails for surah 114, succeeds for surah 113 (exact 5 ayahs per W7 cache integrity)
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/surah/114/')) {
@@ -40,7 +40,12 @@ describe('Phase A: Surah Cache Versioning, Adapter, Validation & PDF Status Gati
       return new Response(
         JSON.stringify({
           code: 200,
-          data: { ayahs: [{ numberInSurah: 1, text: 'قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ' }] },
+          data: {
+            ayahs: Array.from({ length: 5 }, (_, idx) => ({
+              numberInSurah: idx + 1,
+              text: idx === 0 ? 'قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ' : `آية ${idx + 1}`,
+            })),
+          },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
@@ -51,12 +56,17 @@ describe('Phase A: Surah Cache Versioning, Adapter, Validation & PDF Status Gati
     expect(getCachedSurahVerses(113)).not.toBeNull();
     expect(getCachedSurahVerses(114)).toBeNull();
 
-    // Retry ONLY failed surah 114 now that network recovered
+    // Retry ONLY failed surah 114 now that network recovered (exact 6 ayahs per W7 cache integrity)
     fetchSpy.mockImplementation(async () =>
       new Response(
         JSON.stringify({
           code: 200,
-          data: { ayahs: [{ numberInSurah: 1, text: 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ' }] },
+          data: {
+            ayahs: Array.from({ length: 6 }, (_, idx) => ({
+              numberInSurah: idx + 1,
+              text: idx === 0 ? 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ' : `آية ${idx + 1}`,
+            })),
+          },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )

@@ -1,5 +1,12 @@
+/* C8: Keep off-screen at exact A5 Landscape width (210mm) so AutoFitArabicLine measures real widths */
 .print-only-batch {
-  display: none;
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 210mm;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
 }
 
 @media print {
@@ -11,6 +18,13 @@
   }
 
   .print-only-batch {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: auto !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    z-index: auto !important;
     display: block !important;
   }
 }

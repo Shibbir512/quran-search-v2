@@ -84,6 +84,20 @@ export function applyTrimSuggestionSafely(
   return `${opening}${separator}${closing}`;
 }
 
+async function buildQaAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const { auth } = await import('../../firebase');
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Allow graceful fallback in unit tests or offline mode
+  }
+  return headers;
+}
+
 export async function reviewSuspiciousTrims(
   items: TrimQaInputItem[],
   endpoint = '/api/qa-review'
@@ -91,9 +105,10 @@ export async function reviewSuspiciousTrims(
   if (items.length === 0) return [];
 
   const capped = items.slice(0, 15);
+  const headers = await buildQaAuthHeaders();
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ mode: 'trim_qa', payload: { items: capped } }),
   });
 
@@ -137,9 +152,10 @@ export async function generateMarkazAuditReport(
   const safeMetrics = sanitizeAuditMetrics(metrics);
 
   try {
+    const headers = await buildQaAuthHeaders();
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ mode: 'markaz_audit', payload: { metrics: safeMetrics } }),
     });
     if (!res.ok) throw new Error('API fallback');

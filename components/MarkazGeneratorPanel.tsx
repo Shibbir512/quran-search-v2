@@ -207,6 +207,13 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  // W6: Track failed surahs for targeted retry without wiping manual edits
+  const [failedSurahsList, setFailedSurahsList] = useState<number[]>([]);
+  const [retryingSurahs, setRetryingSurahs] = useState(false);
+  // W8: Pending checkpoint banner for MarkazGeneratorPanel
+  const [pendingMarkazCheckpoint, setPendingMarkazCheckpoint] = useState<
+    Awaited<ReturnType<typeof loadBulkCheckpoint>>
+  >(null);
 
   // Preview Gate Approval & Save state
   const [approved, setApproved] = useState(false);
@@ -231,6 +238,22 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     () => verifyMushafDataIntegrity(getVerifiedMushafPagesFile(), mushafDataset),
     [mushafDataset]
   );
+
+  // W8: Load any interrupted checkpoint for this owner on mount
+  useEffect(() => {
+    let mounted = true;
+    loadBulkCheckpoint(ownerId)
+      .then((cp) => {
+        if (!mounted || !cp || cp.items.length === 0) return;
+        if (cp.batchId.startsWith('mkz_') && cp.committedDocIds.length < cp.items.length) {
+          setPendingMarkazCheckpoint(cp);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [ownerId]);
 
   // W1: Derive global usage stats directly from complete activePapers so deletions always decrement
   useEffect(() => {
@@ -435,9 +458,10 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         failedSurahs = retryRes.failedSurahs;
       }
 
+      setFailedSurahsList(failedSurahs);
       if (failedSurahs.length > 0) {
         setWarningMsg(
-          `${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড হয়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। সেভ বা PDF করার আগে ঠিক করুন।`
+          `${toBanglaDigits(failedSurahs.length)} টি সূরার আরবি টেক্সট লোড হয়নি (সূরা: ${failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})। সেভ বা PDF করার আগে "ব্যর্থ সূরা পুনরায় লোড করুন" বাটনে ক্লিক করুন।`
         );
       }
 
@@ -846,6 +870,48 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     const nextRows = rows.map((r, i) => (i === editingIdx ? updatedRow : r));
     setRows(nextRows);
     setScorecard(recomputeScorecard(nextRows, usageStats));
+    // W8: Save checkpoint on draft edit (keyed by batchId)
+    if (batchId) {
+      void saveBulkCheckpoint({
+        batchId,
+        ownerId,
+        createdAtIso: new Date().toISOString(),
+        updatedAtIso: new Date().toISOString(),
+        approved: false,
+        decadeMode: toBaseDecadeMode(paraGroup),
+        examTitle: examTitle.trim(),
+        items: nextRows.map((r) => ({
+          index: r.index,
+          docId: r.docId,
+          paper: r.paper,
+          meta: {
+            decadeMode: toBaseDecadeMode(paraGroup),
+            examCenterCode: r.paper.madrasa,
+            examCenterName: r.paper.madrasaName,
+            markaz: r.paper.markaz,
+            marhala: r.paper.marhala,
+            paraGroup: r.paper.paraGroup,
+            q1Summary: `${r.generated.selected.questions[0].surah_number}:${r.generated.selected.questions[0].ayat_range_label}`,
+            q2Summary: `${r.generated.selected.questions[1].surah_number}:${r.generated.selected.questions[1].ayat_range_label}`,
+            q3Summary: `${r.generated.selected.questions[2].surah_number}:${r.generated.selected.questions[2].ayat_range_label}`,
+            q1Lines: r.generated.selected.questions[0].line_count,
+            q2Lines: r.generated.selected.questions[1].line_count,
+            q3Lines: r.generated.selected.questions[2].line_count,
+            difficultyProfile: r.generated.selected.difficulty_profile.join(' → '),
+            mutashabihatCount: r.generated.audit.chosenMutashabihatIds.length,
+            verificationStatus: r.generated.selected.questions[0].verification_status,
+            seedUsed: r.generated.seedUsed,
+            historyRecords: r.generated.selected.history_records,
+          },
+        })),
+        committedDocIds: Array.from(committedIds),
+        failedChunks: [],
+      }).then((cpRes) => {
+        if (!cpRes.saved || cpRes.error) {
+          setWarningMsg(cpRes.error || 'চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে।');
+        }
+      });
+    }
     if (reAudited.status === 'red') {
       setErrorMsg(
         `সম্পাদিত সেট #${toBanglaDigits(editingIdx + 1)}-এ Policy v2.2 ত্রুটি পাওয়া গেছে: ${reAudited.hardErrors.join(' ')}`
@@ -877,8 +943,54 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     );
   };
 
-  // Suppress unused import warnings for loadBulkCheckpoint helper if future resume banner used
-  void loadBulkCheckpoint;
+  // W6: Retry ONLY failed surahs and update ONLY affected placeholder questions (preserves manual edits)
+  const handleRetryFailedSurahs = async () => {
+    if (failedSurahsList.length === 0 || retryingSurahs) return;
+    setRetryingSurahs(true);
+    try {
+      const res = await prefetchSurahs(failedSurahsList, 2);
+      const stillFailed = new Set(res.failedSurahs);
+      setFailedSurahsList(res.failedSurahs);
+
+      setRows((prevRows) =>
+        prevRows.map((row) => {
+          let changed = false;
+          const nextQs = row.paper.quranQuestions.map((q, qIdx) => {
+            const sq = row.generated.selected.questions[qIdx];
+            if (!sq) return q;
+            const isPlaceholder =
+              !q.text || q.text.includes('আরবি টেক্সট লোড হয়নি');
+            if (!isPlaceholder || stillFailed.has(sq.surah_number)) return q;
+            const rawArabic = getCachedAyahRangeText(sq.surah_number, sq.from_ayah, sq.to_ayah);
+            if (!rawArabic) return q;
+            const forbiddenPhrases =
+              qIdx === 0
+                ? []
+                : sq.mutashabihat.flatMap((m) =>
+                    (m.references || []).map((r) => r.snippet_ar || '').filter(Boolean)
+                  );
+            const trimmed = smartTrimForExamPaper(rawArabic, {
+              forbiddenMutashabihatPhrases: forbiddenPhrases,
+              maxCollisionStartWords: 10,
+            });
+            changed = true;
+            return { ...q, text: trimmed.text };
+          });
+          return changed ? { ...row, paper: { ...row.paper, quranQuestions: nextQs } } : row;
+        })
+      );
+
+      if (res.failedSurahs.length === 0) {
+        setWarningMsg(null);
+      } else {
+        setWarningMsg(
+          `এখনো ${toBanglaDigits(res.failedSurahs.length)} টি সূরা লোড হয়নি (সূরা: ${res.failedSurahs.map((s) => toBanglaDigits(s)).join(', ')})।`
+        );
+      }
+    } finally {
+      setRetryingSurahs(false);
+    }
+  };
 
   const canExportPdf =
     !exportingPdf &&
@@ -1130,12 +1242,51 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         </div>
       )}
 
-      {warningMsg && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center justify-between gap-3">
-          <span>{warningMsg}</span>
-          <button type="button" onClick={() => setWarningMsg(null)}>
-            <X className="w-4 h-4" />
+      {pendingMarkazCheckpoint && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-sky-950">
+            <p className="font-semibold">
+              একটি অসমাপ্ত মারকায চেকপয়েন্ট পাওয়া গেছে ({pendingMarkazCheckpoint.batchId}):{' '}
+              {toBanglaDigits(pendingMarkazCheckpoint.committedDocIds.length)} /{' '}
+              {toBanglaDigits(pendingMarkazCheckpoint.items.length)} সংরক্ষিত।
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              await clearBulkCheckpoint(pendingMarkazCheckpoint.batchId);
+              setPendingMarkazCheckpoint(null);
+            }}
+            className="text-xs font-semibold text-sky-800 hover:underline self-end sm:self-center"
+          >
+            চেকপয়েন্ট বাদ দিন
           </button>
+        </div>
+      )}
+
+      {warningMsg && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>{warningMsg}</span>
+          <div className="flex items-center gap-2">
+            {failedSurahsList.length > 0 && (
+              <button
+                type="button"
+                disabled={retryingSurahs}
+                onClick={handleRetryFailedSurahs}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                {retryingSurahs ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>ব্যর্থ সূরা পুনরায় লোড করুন</span>
+              </button>
+            )}
+            <button type="button" onClick={() => setWarningMsg(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

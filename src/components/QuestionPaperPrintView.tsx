@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { dedupeRepeatedArabicPrefix, normalizeArabicWordWhitespace } from '../../utils/arabicTrim';
-import { TANJIM_LOGO_DATA_URI } from '../utils/printAssets';
+import { loadRequiredPrintFonts, TANJIM_LOGO_DATA_URI } from '../utils/printAssets';
 import { CornerOrnaments } from './CornerOrnaments';
 
 export interface QuestionItem {
@@ -88,8 +88,8 @@ function AutoFitArabicLine({
       ref.current?.setAttribute('data-autofit-done', 'true');
     };
 
-    if (document.fonts?.ready) {
-      document.fonts.ready.then(done);
+    if (typeof document !== 'undefined' && document.fonts) {
+      loadRequiredPrintFonts().then(done).catch(done);
     } else {
       done();
     }

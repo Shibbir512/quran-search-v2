@@ -53,9 +53,12 @@ export interface CheckpointSaveResult {
 
 const CHECKPOINT_KEY = 'active_bulk_checkpoint_v1';
 const FALLBACK_LS_KEY = 'tanzim_bulk_checkpoint_meta_v1';
+const checkpointKeyForBatch = (batchId?: string) =>
+  batchId ? `bulk_checkpoint_${batchId}` : CHECKPOINT_KEY;
 
 /**
- * Persists a crash-safe bulk checkpoint using the shared unified IndexedDB store.
+ * Persists a crash-safe bulk checkpoint keyed by `checkpoint.batchId` (and updates
+ * the latest active pointer) using the shared unified IndexedDB store.
  * Surfaces real storage failures to callers instead of silently swallowing errors.
  */
 export async function saveBulkCheckpoint(
@@ -66,7 +69,9 @@ export async function saveBulkCheckpoint(
     const db = await openTanzimBulkStore();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(CHECKPOINTS_STORE, 'readwrite');
-      tx.objectStore(CHECKPOINTS_STORE).put(checkpoint, CHECKPOINT_KEY);
+      const store = tx.objectStore(CHECKPOINTS_STORE);
+      store.put(checkpoint, checkpointKeyForBatch(checkpoint.batchId));
+      store.put(checkpoint, CHECKPOINT_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Checkpoint write failed'));
     });
@@ -97,17 +102,22 @@ export async function saveBulkCheckpoint(
   };
 }
 
-export async function loadBulkCheckpoint(ownerId: string): Promise<BulkCheckpoint | null> {
+export async function loadBulkCheckpoint(
+  ownerId: string,
+  batchId?: string
+): Promise<BulkCheckpoint | null> {
   try {
     const db = await openTanzimBulkStore();
     const record = await new Promise<BulkCheckpoint | null>((resolve, reject) => {
       const tx = db.transaction(CHECKPOINTS_STORE, 'readonly');
-      const req = tx.objectStore(CHECKPOINTS_STORE).get(CHECKPOINT_KEY);
+      const req = tx.objectStore(CHECKPOINTS_STORE).get(checkpointKeyForBatch(batchId));
       req.onsuccess = () => resolve((req.result as BulkCheckpoint) || null);
       req.onerror = () => reject(req.error || new Error('Checkpoint read failed'));
     });
     db.close();
-    if (record && record.ownerId === ownerId) return record;
+    if (record && record.ownerId === ownerId && (!batchId || record.batchId === batchId)) {
+      return record;
+    }
   } catch {
     // Try localStorage fallback below
   }
@@ -117,7 +127,9 @@ export async function loadBulkCheckpoint(ownerId: string): Promise<BulkCheckpoin
       const raw = window.localStorage.getItem(FALLBACK_LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as BulkCheckpoint;
-        if (parsed && parsed.ownerId === ownerId) return parsed;
+        if (parsed && parsed.ownerId === ownerId && (!batchId || parsed.batchId === batchId)) {
+          return parsed;
+        }
       }
     }
   } catch {
@@ -126,12 +138,16 @@ export async function loadBulkCheckpoint(ownerId: string): Promise<BulkCheckpoin
   return null;
 }
 
-export async function clearBulkCheckpoint(): Promise<void> {
+export async function clearBulkCheckpoint(batchId?: string): Promise<void> {
   try {
     const db = await openTanzimBulkStore();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(CHECKPOINTS_STORE, 'readwrite');
-      tx.objectStore(CHECKPOINTS_STORE).delete(CHECKPOINT_KEY);
+      const store = tx.objectStore(CHECKPOINTS_STORE);
+      if (batchId) {
+        store.delete(checkpointKeyForBatch(batchId));
+      }
+      store.delete(CHECKPOINT_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Checkpoint delete failed'));
     });

@@ -13,10 +13,23 @@ export { TANJIM_LOGO_DATA_URI };
  * AND every `AutoFitArabicLine` element (`[data-autofit-pending="true"]`) to settle
  * before invoking window.print() or html2canvas().
  */
-export async function waitForPrintAssets(container: ParentNode | null): Promise<void> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
+export async function loadRequiredPrintFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  if (typeof document.fonts.load === 'function') {
+    await Promise.allSettled([
+      document.fonts.load("400 16px 'Amiri'"),
+      document.fonts.load("400 16px 'AlQuran IndoPak'"),
+      document.fonts.load("400 14px 'Noto Sans Bengali'"),
+      document.fonts.load("700 14px 'Noto Sans Bengali'"),
+    ]);
+  }
+  if (document.fonts.ready) {
     await document.fonts.ready;
   }
+}
+
+export async function waitForPrintAssets(container: ParentNode | null): Promise<void> {
+  await loadRequiredPrintFonts();
 
   if (container) {
     const imgs = Array.from(container.querySelectorAll('img'));

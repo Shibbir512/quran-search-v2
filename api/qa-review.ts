@@ -2,10 +2,74 @@ import { GoogleGenAI } from '@google/genai';
 
 declare const process: { env: Record<string, string | undefined> };
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 15;
+const userRequestTimestamps = new Map<string, number[]>();
+
+function isRateLimited(uid: string): boolean {
+  const now = Date.now();
+  const prev = (userRequestTimestamps.get(uid) || []).filter(
+    (ts) => now - ts < RATE_LIMIT_WINDOW_MS
+  );
+  if (prev.length >= RATE_LIMIT_MAX_REQUESTS) {
+    userRequestTimestamps.set(uid, prev);
+    return true;
+  }
+  prev.push(now);
+  userRequestTimestamps.set(uid, prev);
+  return false;
+}
+
+/**
+ * Verifies a Firebase ID token against Google Identity Toolkit (zero firebase-admin bundle overhead).
+ */
+async function verifyFirebaseIdToken(req: any): Promise<string | null> {
+  const authHeader = String(req.headers?.authorization || req.headers?.Authorization || '');
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) return null;
+
+  const firebaseApiKey =
+    process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY;
+  if (!firebaseApiKey) {
+    throw new Error('FIREBASE_API_KEY not configured');
+  }
+
+  const verifyRes = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!verifyRes.ok) return null;
+  const data = (await verifyRes.json()) as { users?: Array<{ localId?: string }> };
+  const uid = data.users?.[0]?.localId;
+  return typeof uid === 'string' && uid.length > 0 ? uid : null;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+
+  // W10: Require valid Firebase ID token & enforce per-user rate limit
+  let uid: string | null = null;
+  try {
+    uid = await verifyFirebaseIdToken(req);
+  } catch {
+    return res.status(503).json({ error: 'Authentication service not configured' });
+  }
+  if (!uid) {
+    return res.status(401).json({ error: 'Unauthorized: valid Firebase ID token required' });
+  }
+  if (isRateLimited(uid)) {
+    return res.status(429).json({
+      error: 'প্রতি মিনিটে সর্বোচ্চ ১৫টি অনুরোধ অনুমোদিত। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।',
+    });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return res.status(503).json({ error: 'GEMINI_API_KEY not configured' });
