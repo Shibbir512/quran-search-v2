@@ -99,8 +99,20 @@ const readLegacyPapers = (): PaperInput[] => {
 };
 
 const DashboardApp: React.FC = () => {
-  const { user, authReady } = useFirebaseAuth();
+  const {
+    user,
+    emailVerified,
+    authReady,
+    resendVerificationEmail,
+    refreshVerificationStatus,
+    authError,
+    authSuccess,
+    clearAuthMessages,
+  } = useFirebaseAuth();
   const uid = user?.uid;
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
 
   const [view, setView] = useState<AppView>('list');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -1182,6 +1194,64 @@ const DashboardApp: React.FC = () => {
           onMenuClick={() => setIsSidebarOpen(true)}
           onNewPaperClick={() => setView('add')}
         />
+
+        {!emailVerified && !verifyBannerDismissed && (
+          <div className="no-print print:hidden bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm text-amber-900">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-medium">
+                    আপনার ইমেইল এখনো ভেরিফাই হয়নি। নতুন প্রশ্ন সংরক্ষণ, সম্পাদনা বা মুছতে অনুগ্রহ করে ইমেইল ভেরিফাই করুন।
+                  </p>
+                  {authSuccess && <p className="text-xs text-teal-800 font-medium">{authSuccess}</p>}
+                  {authError && <p className="text-xs text-red-700 font-medium">{authError}</p>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  disabled={resendingEmail}
+                  onClick={async () => {
+                    setResendingEmail(true);
+                    await resendVerificationEmail();
+                    setResendingEmail(false);
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                >
+                  {resendingEmail ? 'পাঠানো হচ্ছে...' : 'আবার ইমেইল পাঠান'}
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyingEmail}
+                  onClick={async () => {
+                    setVerifyingEmail(true);
+                    const verified = await refreshVerificationStatus();
+                    setVerifyingEmail(false);
+                    if (verified) {
+                      clearAuthMessages();
+                      showToast('ইমেইল সফলভাবে ভেরিফাই হয়েছে!');
+                    } else {
+                      showToast('এখনো ভেরিফাই হয়নি। ইমেইলের লিংকে ক্লিক করে আবার চেষ্টা করুন।');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {verifyingEmail && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>ভেরিফাই হয়েছে, রিফ্রেশ করুন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVerifyBannerDismissed(true)}
+                  aria-label="বার্তা বন্ধ করুন"
+                  className="p-1 text-amber-700 hover:text-amber-900 rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 print:p-0 print:overflow-visible">
           {renderContent()}

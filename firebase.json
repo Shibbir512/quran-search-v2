@@ -1,0 +1,17 @@
+{
+  "firestore": {
+    "database": "(default)",
+    "location": "asia-south1",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "তানযীম কুরআন প্রশ্ন ব্যাংক",
+        "supportEmail": "shibbir.ahma.2025@gmail.com"
+      }
+    }
+  }
+}
