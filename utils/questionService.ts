@@ -21,7 +21,7 @@ import {
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CustomQuestion,
   CustomQuestionCategory,
@@ -130,16 +130,40 @@ const sanitizePaperPayload = (paper: PaperInput) => ({
 });
 
 export async function createQuestionPaper(ownerId: string, paper: PaperInput): Promise<string> {
+  const sanitized = sanitizePaperPayload(paper);
   try {
     const payload = {
       ownerId,
-      ...sanitizePaperPayload(paper),
+      ...sanitized,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     const docRef = await addDoc(collection(db, QUESTION_PAPERS_COLLECTION), payload);
     return docRef.id;
   } catch (error) {
+    const errorCode = String((error as { code?: string })?.code || 'unknown');
+    const errorMessage =
+      error instanceof Error ? error.message : String(error || 'Unknown create error');
+    const currentUser = auth.currentUser;
+    const authUidMatchesOwner = Boolean(currentUser && currentUser.uid === ownerId);
+    let emailVerifiedClaim: boolean | 'unknown' = 'unknown';
+    if (currentUser) {
+      try {
+        const tokenRes = await currentUser.getIdTokenResult(false);
+        emailVerifiedClaim = tokenRes?.claims?.email_verified === true;
+      } catch {
+        emailVerifiedClaim = 'unknown';
+      }
+    }
+    const diag = diagnosePaperRulePredicates('auto_id_placeholder', ownerId, sanitized);
+    console.error('Single Save Failed Diagnostic:', {
+      isValidId: 'auto',
+      authUidMatchesOwner,
+      emailVerifiedClaim,
+      failingPredicates: diag.failingPredicates,
+      errorCode,
+      errorMessage,
+    });
     handleFirestoreError(error, OperationType.CREATE, QUESTION_PAPERS_COLLECTION);
   }
 }
@@ -287,6 +311,115 @@ export interface BulkSaveProgress {
 }
 
 const VALID_DOC_ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
+
+const codePointLen = (val: unknown): number => [...String(val ?? '')].length;
+
+/**
+ * PII-free local predicate checker mirroring firestore.rules `questionPapers` `create`.
+ * Never logs raw text, Arabic/Bengali strings, emails, UIDs, or auth tokens.
+ */
+function diagnosePaperRulePredicates(
+  docId: string,
+  ownerId: string,
+  sanitized: ReturnType<typeof sanitizePaperPayload>
+): { isValidId: boolean; docIdLength: number; failingPredicates: string[] } {
+  const docIdLength = codePointLen(docId);
+  const validId =
+    typeof docId === 'string' &&
+    docIdLength >= 1 &&
+    docIdLength <= 128 &&
+    VALID_DOC_ID_REGEX.test(docId);
+
+  const failing: string[] = [];
+  if (!validId) failing.push(`paperId (string, cpLen=${docIdLength}, limit=1..128 ^[a-zA-Z0-9_-]+$)`);
+
+  const checkStr = (name: string, val: unknown, min: number, max: number) => {
+    const len = codePointLen(val);
+    if (typeof val !== 'string' || len < min || len > max) {
+      failing.push(`${name} (${typeof val}, cpLen=${len}, limit=${min}..${max})`);
+    }
+  };
+
+  checkStr('ownerId', ownerId, 1, 128);
+  if (typeof ownerId === 'string' && !VALID_DOC_ID_REGEX.test(ownerId)) {
+    failing.push(`ownerId (string, regex=^[a-zA-Z0-9_-]+$)`);
+  }
+  checkStr('marhala', sanitized.marhala, 1, 80);
+  checkStr('paraGroup', sanitized.paraGroup, 1, 80);
+  checkStr('markaz', sanitized.markaz, 1, 160);
+  checkStr('madrasa', sanitized.madrasa, 1, 240);
+  checkStr('madrasaName', sanitized.madrasaName, 1, 240);
+  checkStr('examTitle', sanitized.examTitle, 0, 160);
+
+  if (!Array.isArray(sanitized.quranQuestions) || sanitized.quranQuestions.length > 25) {
+    failing.push(
+      `quranQuestions (${typeof sanitized.quranQuestions}, len=${Array.isArray(sanitized.quranQuestions) ? sanitized.quranQuestions.length : -1}, limit=<=25)`
+    );
+  } else {
+    const reqQ = ['id', 'surah', 'ayat', 'page', 'text'];
+    const allowQ = [...reqQ, 'onlinePage', 'startLine', 'batchId', 'mutashabihatIds'];
+    sanitized.quranQuestions.slice(0, 3).forEach((q, idx) => {
+      const keys = Object.keys(q);
+      const missing = reqQ.filter((k) => !(k in q));
+      const extra = keys.filter((k) => !allowQ.includes(k));
+      if (missing.length) failing.push(`quranQuestions[${idx}].missingKeys (count=${missing.length})`);
+      if (extra.length) failing.push(`quranQuestions[${idx}].extraKeys (count=${extra.length})`);
+      if (typeof q.id !== 'number' || !Number.isFinite(q.id)) {
+        failing.push(`quranQuestions[${idx}].id (${typeof q.id}, limit=number)`);
+      }
+      checkStr(`quranQuestions[${idx}].surah`, q.surah, 0, 60);
+      checkStr(`quranQuestions[${idx}].ayat`, q.ayat, 0, 80);
+      checkStr(`quranQuestions[${idx}].page`, q.page, 0, 40);
+      checkStr(`quranQuestions[${idx}].text`, q.text, 0, 6000);
+      if ('onlinePage' in q && (!Number.isInteger(q.onlinePage) || (q.onlinePage as number) < 1 || (q.onlinePage as number) > 1000)) {
+        failing.push(`quranQuestions[${idx}].onlinePage (${typeof q.onlinePage}, limit=int 1..1000)`);
+      }
+      if ('startLine' in q && (!Number.isInteger(q.startLine) || (q.startLine as number) < 1 || (q.startLine as number) > 100)) {
+        failing.push(`quranQuestions[${idx}].startLine (${typeof q.startLine}, limit=int 1..100)`);
+      }
+      if ('batchId' in q) checkStr(`quranQuestions[${idx}].batchId`, q.batchId, 0, 128);
+      if ('mutashabihatIds' in q) {
+        const mids = q.mutashabihatIds;
+        if (!Array.isArray(mids) || mids.length > 20) {
+          failing.push(`quranQuestions[${idx}].mutashabihatIds (${typeof mids}, len=${Array.isArray(mids) ? mids.length : -1}, limit=<=20)`);
+        } else if (mids.length > 0) {
+          checkStr(`quranQuestions[${idx}].mutashabihatIds[0]`, mids[0], 1, 128);
+        }
+      }
+    });
+  }
+
+  if (sanitized.tajweedQuestionIds.length > 40) {
+    failing.push(`tajweedQuestionIds (array, len=${sanitized.tajweedQuestionIds.length}, limit=<=40)`);
+  }
+  sanitized.tajweedQuestionIds.slice(0, 2).forEach((s, i) => checkStr(`tajweedQuestionIds[${i}]`, s, 0, 128));
+
+  if (sanitized.duaMasalaQuestionIds.length > 40) {
+    failing.push(`duaMasalaQuestionIds (array, len=${sanitized.duaMasalaQuestionIds.length}, limit=<=40)`);
+  }
+  sanitized.duaMasalaQuestionIds.slice(0, 2).forEach((s, i) => checkStr(`duaMasalaQuestionIds[${i}]`, s, 0, 128));
+
+  if (sanitized.tajweedSnapshot.length > 40) {
+    failing.push(`tajweedSnapshot (array, len=${sanitized.tajweedSnapshot.length}, limit=<=40)`);
+  }
+  sanitized.tajweedSnapshot.slice(0, 2).forEach((it, i) => {
+    checkStr(`tajweedSnapshot[${i}].id`, it.id, 0, 128);
+    checkStr(`tajweedSnapshot[${i}].text`, it.text, 0, 500);
+  });
+
+  if (sanitized.duaMasalaSnapshot.length > 40) {
+    failing.push(`duaMasalaSnapshot (array, len=${sanitized.duaMasalaSnapshot.length}, limit=<=40)`);
+  }
+  sanitized.duaMasalaSnapshot.slice(0, 2).forEach((it, i) => {
+    checkStr(`duaMasalaSnapshot[${i}].id`, it.id, 0, 128);
+    checkStr(`duaMasalaSnapshot[${i}].text`, it.text, 0, 500);
+    if (it.type !== 'দোয়া' && it.type !== 'মাসআলা') {
+      failing.push(`duaMasalaSnapshot[${i}].type (${typeof it.type}, limit=enum দোয়া|মাসআলা)`);
+    }
+  });
+
+  return { isValidId: validId, docIdLength, failingPredicates: failing };
+}
 
 /**
  * Normalizes a deterministic Firestore document ID to satisfy firestore.rules isValidId().
@@ -464,8 +597,57 @@ export async function saveQuestionPapersBatchChunked(
       progress.committedCount = committedSet.size;
       await options.onChunkCommitted?.(ids, { ...progress });
     } else {
-      const msg =
+      const errorCode = String((lastError as { code?: string })?.code || 'unknown');
+      const rawMsg =
         lastError instanceof Error ? lastError.message : String(lastError || 'Unknown batch error');
+      const msg = errorCode !== 'unknown' && !rawMsg.includes(errorCode)
+        ? `[${errorCode}] ${rawMsg}`
+        : rawMsg;
+
+      let emailVerifiedClaim: boolean | 'unknown' = 'unknown';
+      const currentUser = auth.currentUser;
+      const authUidMatchesOwner = Boolean(currentUser && currentUser.uid === ownerId);
+      if (currentUser) {
+        try {
+          const tokenRes = await currentUser.getIdTokenResult(false);
+          emailVerifiedClaim = tokenRes?.claims?.email_verified === true;
+        } catch {
+          emailVerifiedClaim = 'unknown';
+        }
+      }
+
+      let diagIdx = 0;
+      let diag = slice[0]
+        ? diagnosePaperRulePredicates(slice[0].docId, ownerId, sanitizePaperPayload(slice[0].paper))
+        : { isValidId: false, docIdLength: 0, failingPredicates: [] as string[] };
+      if (diag.failingPredicates.length === 0) {
+        for (let i = 1; i < slice.length; i++) {
+          const candidate = diagnosePaperRulePredicates(
+            slice[i].docId,
+            ownerId,
+            sanitizePaperPayload(slice[i].paper)
+          );
+          if (candidate.failingPredicates.length > 0) {
+            diagIdx = i;
+            diag = candidate;
+            break;
+          }
+        }
+      }
+
+      console.error('Bulk Save Failed Diagnostic:', {
+        chunkIndex: chunkIdx,
+        docIndex: start + diagIdx,
+        sliceLength: slice.length,
+        isValidId: diag.isValidId,
+        docIdLength: diag.docIdLength,
+        authUidMatchesOwner,
+        emailVerifiedClaim,
+        failingPredicates: diag.failingPredicates,
+        errorCode,
+        errorMessage: rawMsg,
+      });
+
       progress.failedCount += slice.length;
       progress.errors.push({
         chunkIndex: chunkIdx,

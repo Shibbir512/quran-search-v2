@@ -1708,19 +1708,30 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           </div>
 
           {saveProgress && (
-            <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between tabular-nums">
-              <span>
-                সংরক্ষিত: {toBanglaDigits(saveProgress.committedCount)} /{' '}
-                {toBanglaDigits(saveProgress.total)} টি
-                {saveProgress.errors.length > 0 &&
-                  ` · ত্রুটিপূর্ণ চাঙ্ক: ${toBanglaDigits(saveProgress.errors.length)}`}
-              </span>
-              <span className="font-semibold text-teal-800">
-                {toBanglaDigits(
-                  Math.round((saveProgress.committedCount / Math.max(1, saveProgress.total)) * 100)
-                )}
-                %
-              </span>
+            <div className="space-y-2">
+              <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between tabular-nums">
+                <span>
+                  সংরক্ষিত: {toBanglaDigits(saveProgress.committedCount)} /{' '}
+                  {toBanglaDigits(saveProgress.total)} টি
+                  {saveProgress.errors.length > 0 &&
+                    ` · ত্রুটিপূর্ণ চাঙ্ক: ${toBanglaDigits(saveProgress.errors.length)}`}
+                </span>
+                <span className="font-semibold text-teal-800">
+                  {toBanglaDigits(
+                    Math.round((saveProgress.committedCount / Math.max(1, saveProgress.total)) * 100)
+                  )}
+                  %
+                </span>
+              </div>
+              {saveProgress.errors.length > 0 && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-1 max-h-32 overflow-y-auto">
+                  {saveProgress.errors.map((err, i) => (
+                    <p key={i}>
+                      Chunk #{toBanglaDigits(err.chunkIndex + 1)}: {err.error}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>
