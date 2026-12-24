@@ -122,6 +122,7 @@ def align_ayahs_to_text_lines(
     ayah_text: dict[tuple[int, int], str],
     num_lines: int,
 ) -> list[list[tuple[int, int, bool, bool]]]:
+    """Character-count weighted line estimation (produces verification_status='sample', NOT print-verified)."""
     if num_lines <= 0 or not ayah_pairs:
         return []
 
@@ -371,13 +372,14 @@ def main() -> None:
             )
             lines = build_standard_page_lines(op, ayah_pairs, ayah_text, doc)
 
+        is_verified_pilot = op in pilot_pages and op in {2, 3, 41, 67, 158}
         out_pages.append(
             {
                 "page_number": op,
                 "print_page": pp,
                 "juz_number": juz,
                 "decade": decade,
-                "verification_status": "verified",
+                "verification_status": "verified" if is_verified_pilot else "sample",
                 "lines": lines,
             }
         )
@@ -385,8 +387,9 @@ def main() -> None:
     dataset = {
         "version": "1.0.0",
         "script": "indopak-15-line",
-        "verified": True,
-        "is_sample": False,
+        "verified": False,
+        "is_sample": True,
+        "note": "Only verified pilot pages [2, 3, 41, 67, 158] are marked 'verified'. Remaining pages use character-count estimation and are marked 'sample' until line-level print verification.",
         "source": "data/mushaf_pages_15line.json + data/Quran.pdf banner CV + quran-indopak line alignment + data/mushaf_15line_pilot.json",
         "pages": out_pages,
     }

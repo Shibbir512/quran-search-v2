@@ -27,15 +27,26 @@ import { getCachedAyahRangeText, prefetchSurahs } from '../utils/quranApiService
 import { getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
 import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
 import {
+  auditMarkazPaper,
+  canonicalMutashabihatGroupId,
   generateMarkazBatch,
+  paraGroupToDivisionKey,
   toBaseDecadeMode,
   type AuditStatus,
+  type AyahSpanRef,
   type MarkazAuditScorecard,
   type MarkazGeneratedPaper,
   type MarkazParaGroup,
 } from '../utils/markazFairnessEngine';
 import {
+  DEFAULT_ELIGIBLE_RANGE,
+} from '../src/lib/examPreFlightEngine';
+import {
+  buildAllDivisionSegments,
+} from '../src/lib/divisionSegments';
+import {
   emptyUsageStats,
+  getTopReusedRanges,
   loadUsageStats,
   reconcileUsageStatsWithActivePapers,
   saveUsageStats,
@@ -71,6 +82,9 @@ import type {
 interface MarkazGeneratorPanelProps {
   ownerId: string;
   activePapers: SavedQuestionPaper[];
+  activePapersLoaded?: boolean;
+  activePapersError?: string | null;
+  onRefreshActivePapers?: () => Promise<void>;
   customQuestions: CustomQuestion[];
   mushafDataset: MushafDataset;
   mutashabihatDataset: MutashabihatDataset;
@@ -152,6 +166,9 @@ function sanitizePdfToken(text: string): string {
 export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   ownerId,
   activePapers,
+  activePapersLoaded = true,
+  activePapersError = null,
+  onRefreshActivePapers,
   customQuestions,
   mushafDataset,
   mutashabihatDataset,
@@ -178,9 +195,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const [setCount, setSetCount] = useState<number>(60);
   const [paraGroup, setParaGroup] = useState<MarkazParaGroup>('1-10');
 
-  // Persistent Two-Tier Fairness Tracker state
+  // Persistent Two-Tier Fairness Tracker state (derived directly from active papers when loaded)
   const [usageStats, setUsageStats] = useState<QuestionUsageStats>(() => emptyUsageStats());
-  const [pendingNextStats, setPendingNextStats] = useState<QuestionUsageStats | null>(null);
 
   // Generation & Audit state
   const [batchId, setBatchId] = useState<string>('');
@@ -216,34 +232,36 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     [mushafDataset]
   );
 
-  // Load & reconcile global usage stats from IndexedDB + Firestore activePapers
+  // W1: Derive global usage stats directly from complete activePapers so deletions always decrement
   useEffect(() => {
     let mounted = true;
+    const isFullDataset = activePapersLoaded !== false;
     loadUsageStats(ownerId)
       .then((stored) => {
         if (!mounted) return;
         const reconciled = reconcileUsageStatsWithActivePapers(
-          stored,
+          isFullDataset ? emptyUsageStats() : stored,
           activePapers,
-          mutashabihatDataset
+          mutashabihatDataset,
+          { isFullDataset }
         );
         setUsageStats(reconciled);
       })
       .catch(() => {
-        // Fallback to activePapers only
         if (!mounted) return;
         setUsageStats(
           reconcileUsageStatsWithActivePapers(
             emptyUsageStats(),
             activePapers,
-            mutashabihatDataset
+            mutashabihatDataset,
+            { isFullDataset }
           )
         );
       });
     return () => {
       mounted = false;
     };
-  }, [ownerId, activePapers, mutashabihatDataset]);
+  }, [ownerId, activePapers, activePapersLoaded, mutashabihatDataset]);
 
   // Available madrasas inside selected zone
   const zoneMadrasas = useMemo(() => {
@@ -340,6 +358,14 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     setCommittedIds(new Set());
     setPdfProgress(null);
     setAuditFilter('all');
+
+    if (!activePapersLoaded) {
+      setErrorMsg(
+        activePapersError ||
+          'সক্রিয় প্রশ্নপত্রের সম্পূর্ণ তালিকা এখনো লোড হয়নি। অনুগ্রহ করে লোড শেষ হওয়া পর্যন্ত অপেক্ষা করুন।'
+      );
+      return;
+    }
 
     if (!markazCode.trim() && !markazName.trim()) {
       setErrorMsg('অনুগ্রহ করে মারকায কোড বা নাম নির্বাচন করুন।');
@@ -447,6 +473,10 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             surah: String(q.surah_number),
             ayat: q.ayat_range_label,
             page: String(q.print_page ?? q.online_page),
+            onlinePage: q.online_page,
+            startLine: q.start_line,
+            batchId: newBatchId,
+            mutashabihatIds: q.mutashabihat.map((m) => m.id),
             text:
               trimmed?.text ||
               `[সূরা ${toBanglaDigits(q.surah_number)}, আয়াত ${toBanglaDigits(q.ayat_range_label)} — আরবি টেক্সট লোড হয়নি]`,
@@ -476,7 +506,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       setBatchId(newBatchId);
       setRows(builtRows);
       setScorecard(result.auditScorecard);
-      setPendingNextStats(result.nextUsageStatsPreview);
+      if (result.auditScorecard.redCount > 0) {
+        setErrorMsg(
+          `Policy v2.2 অডিটে ${toBanglaDigits(result.auditScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
+        );
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'মারকায প্রশ্নপত্র তৈরিতে ত্রুটি ঘটেছে।');
     } finally {
@@ -485,8 +519,21 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     }
   };
 
+  const redPaperCount = useMemo(
+    () => rows.filter((r) => r.generated.audit.status === 'red').length,
+    [rows]
+  );
+
   const handleSaveMarkazBatch = async () => {
     if (rows.length === 0 || !approved) return;
+
+    // C2 & C3: Strictly block saving whenever any 'red' Policy v2.2 / overlap / duplicate paper exists
+    if (redPaperCount > 0) {
+      setErrorMsg(
+        `সংরক্ষণ বন্ধ: এই ব্যাচে ${toBanglaDigits(redPaperCount)} টি লাল (Red) প্রশ্নপত্র রয়েছে (Policy v2.2 লঙ্ঘন, ওভারল্যাপ বা ডুপ্লিকেট)। সেগুলো সংশোধন না করা পর্যন্ত সেভ করা যাবে না।`
+      );
+      return;
+    }
 
     const validation = validatePapersBeforePrint(rows.map((r) => r.paper));
     if (!validation.valid) {
@@ -535,7 +582,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               historyRecords: r.generated.selected.history_records,
             },
           }));
-          await saveBulkCheckpoint({
+          const cpRes = await saveBulkCheckpoint({
             batchId,
             ownerId,
             createdAtIso: new Date().toISOString(),
@@ -547,6 +594,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             committedDocIds: p.committedDocIds,
             failedChunks: p.errors,
           });
+          if (!cpRes.saved || cpRes.error) {
+            setWarningMsg(
+              cpRes.error || 'চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে — ব্রাউজার স্টোরেজ পরীক্ষা করুন।'
+            );
+          }
         },
       });
 
@@ -554,12 +606,24 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       setCommittedIds(new Set(finalProgress.committedDocIds));
 
       if (finalProgress.committedCount === rows.length && finalProgress.errors.length === 0) {
-        // Increment & persist questionUsageStats ONLY upon explicit approval & successful save
-        if (pendingNextStats) {
-          await saveUsageStats(ownerId, pendingNextStats);
-          setUsageStats(pendingNextStats);
-        }
+        // W1: Derive updated stats solely from activePapers + saved papers (never stale pendingNextStats)
+        const savedAsActive = rows.map((r) => ({
+          id: r.docId,
+          markaz: r.paper.markaz,
+          madrasa: r.paper.madrasa,
+          createdAt: new Date(),
+          quranQuestions: r.paper.quranQuestions,
+        }));
+        const freshStats = reconcileUsageStatsWithActivePapers(
+          emptyUsageStats(),
+          [...activePapers, ...savedAsActive],
+          mutashabihatDataset,
+          { isFullDataset: true }
+        );
+        await saveUsageStats(ownerId, freshStats);
+        setUsageStats(freshStats);
         await clearBulkCheckpoint();
+        void onRefreshActivePapers?.();
         onBatchSaved(finalProgress.committedCount);
       }
     } catch (err: any) {
@@ -626,13 +690,170 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     setEditPrevTexts({});
   };
 
+  const recomputeScorecard = (nextRows: MarkazDraftRow[], stats: QuestionUsageStats): MarkazAuditScorecard => {
+    const seenRanges = new Set<string>();
+    const seenGroups = new Set<string>();
+    let intraMarkazDuplicates = 0;
+    let intraMarkazMutDuplicates = 0;
+    let greenCount = 0;
+    let yellowCount = 0;
+    let redCount = 0;
+    const regionDistribution = { start: 0, middle: 0, end: 0 };
+    const difficultyBalance = { easy: 0, medium: 0, hard: 0 };
+    for (const r of nextRows) {
+      if (r.generated.audit.status === 'green') greenCount++;
+      else if (r.generated.audit.status === 'yellow') yellowCount++;
+      else redCount++;
+      for (const q of r.generated.selected.questions) {
+        const key = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
+        if (seenRanges.has(key)) intraMarkazDuplicates++;
+        else seenRanges.add(key);
+        regionDistribution[q.start_region] = (regionDistribution[q.start_region] ?? 0) + 1;
+        difficultyBalance[q.difficulty] = (difficultyBalance[q.difficulty] ?? 0) + 1;
+      }
+      for (const gId of r.generated.audit.chosenCanonicalGroupIds) {
+        if (seenGroups.has(gId)) intraMarkazMutDuplicates++;
+        else seenGroups.add(gId);
+      }
+    }
+    const totalQs = Math.max(1, nextRows.length * 3);
+    return {
+      totalSets: nextRows.length,
+      intraMarkazDuplicates,
+      intraMarkazMutDuplicates,
+      greenCount,
+      yellowCount,
+      redCount,
+      regionDistribution,
+      regionDistributionPct: {
+        start: Math.round((regionDistribution.start / totalQs) * 100),
+        middle: Math.round((regionDistribution.middle / totalQs) * 100),
+        end: Math.round((regionDistribution.end / totalQs) * 100),
+      },
+      difficultyBalance,
+      difficultyBalancePct: {
+        easy: Math.round((difficultyBalance.easy / totalQs) * 100),
+        medium: Math.round((difficultyBalance.medium / totalQs) * 100),
+        hard: Math.round((difficultyBalance.hard / totalQs) * 100),
+      },
+      topReusedRanges: getTopReusedRanges(stats, 5),
+    };
+  };
+
+  // W3: Re-run full Policy v2.2 audit and refresh scorecard/usage stats after every manual edit
   const saveEditor = () => {
     if (editingIdx === null) return;
-    setRows((prev) =>
-      prev.map((r, i) =>
-        i === editingIdx ? { ...r, paper: { ...r.paper, quranQuestions: editQuestions } } : r
-      )
+    const targetRow = rows[editingIdx];
+    if (!targetRow) {
+      closeEditor();
+      return;
+    }
+
+    const updatedSelectedQs = targetRow.generated.selected.questions.map((origQ, qIdx) => {
+      const edited = editQuestions[qIdx];
+      if (!edited) return origQ;
+      const parsed = parseQuestionRef(edited.surah, edited.ayat, edited.page);
+      const nextSurah = parsed.surah ?? origQ.surah_number;
+      const nextFrom = parsed.fromAyah ?? origQ.from_ayah;
+      const nextTo = parsed.toAyah ?? origQ.to_ayah;
+      const nextPrint = parsed.printPage ?? origQ.print_page ?? origQ.online_page;
+      const changedRef =
+        nextSurah !== origQ.surah_number ||
+        nextFrom !== origQ.from_ayah ||
+        nextTo !== origQ.to_ayah;
+      const nextOnline =
+        changedRef && nextPrint > 1 ? nextPrint - 1 : (edited.onlinePage ?? origQ.online_page);
+      return {
+        ...origQ,
+        surah_number: nextSurah,
+        from_ayah: nextFrom,
+        to_ayah: nextTo,
+        ayat_range_label: nextFrom === nextTo ? `${nextFrom}` : `${nextFrom}-${nextTo}`,
+        print_page: nextPrint,
+        online_page: nextOnline,
+        start_line: edited.startLine ?? origQ.start_line,
+      };
+    }) as [
+      MarkazGeneratedPaper['selected']['questions'][0],
+      MarkazGeneratedPaper['selected']['questions'][1],
+      MarkazGeneratedPaper['selected']['questions'][2],
+    ];
+
+    const updatedQuranQuestions: QuranQuestion[] = editQuestions.map((eq, qIdx) => ({
+      ...eq,
+      onlinePage: updatedSelectedQs[qIdx]?.online_page ?? eq.onlinePage,
+      startLine: updatedSelectedQs[qIdx]?.start_line ?? eq.startLine,
+      batchId: eq.batchId || batchId,
+      mutashabihatIds:
+        eq.mutashabihatIds ?? updatedSelectedQs[qIdx]?.mutashabihat.map((m) => m.id) ?? [],
+    }));
+
+    const otherRows = rows.filter((_, i) => i !== editingIdx);
+    const otherRanges = new Set<string>();
+    const otherSpans: AyahSpanRef[] = [];
+    const otherMuts = new Set<string>();
+    const otherGroups = new Set<string>();
+    for (const r of otherRows) {
+      for (const q of r.generated.selected.questions) {
+        otherRanges.add(`${q.surah_number}:${q.from_ayah}-${q.to_ayah}`);
+        otherSpans.push({
+          surah_number: q.surah_number,
+          from_ayah: q.from_ayah,
+          to_ayah: q.to_ayah,
+        });
+        for (const m of q.mutashabihat) {
+          otherMuts.add(m.id);
+          otherGroups.add(canonicalMutashabihatGroupId(m));
+        }
+      }
+    }
+
+    const updatedSelected = {
+      ...targetRow.generated.selected,
+      questions: updatedSelectedQs,
+    };
+    const divisionKey = paraGroupToDivisionKey(paraGroup);
+    const reAudited = auditMarkazPaper(
+      updatedSelected,
+      usageStats,
+      otherRanges,
+      otherMuts,
+      targetRow.generated.audit.attempts,
+      {
+        division: divisionKey,
+        segmentsMap: buildAllDivisionSegments(DEFAULT_ELIGIBLE_RANGE),
+        usedSpansInMarkazBefore: otherSpans,
+        usedGroupsInMarkazBefore: otherGroups,
+        allowQ1StartRegionFallback: true,
+      }
     );
+    updatedSelected.warnings = [...reAudited.hardErrors, ...reAudited.softWarnings];
+
+    const updatedRow: MarkazDraftRow = {
+      ...targetRow,
+      paper: { ...targetRow.paper, quranQuestions: updatedQuranQuestions },
+      generated: {
+        ...targetRow.generated,
+        selected: updatedSelected,
+        audit: reAudited,
+        usageRef: {
+          rangeKeys: updatedSelectedQs.map((q) => `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`),
+          mutashabihatIds: reAudited.chosenMutashabihatIds,
+        },
+      },
+    };
+
+    const nextRows = rows.map((r, i) => (i === editingIdx ? updatedRow : r));
+    setRows(nextRows);
+    setScorecard(recomputeScorecard(nextRows, usageStats));
+    if (reAudited.status === 'red') {
+      setErrorMsg(
+        `সম্পাদিত সেট #${toBanglaDigits(editingIdx + 1)}-এ Policy v2.2 ত্রুটি পাওয়া গেছে: ${reAudited.hardErrors.join(' ')}`
+      );
+    } else if (nextRows.every((r) => r.generated.audit.status !== 'red')) {
+      setErrorMsg(null);
+    }
+    setApproved(false);
     closeEditor();
   };
 
@@ -1040,11 +1261,15 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveMarkazBatch}
-                  disabled={!approved || saving}
+                  disabled={!approved || saving || redPaperCount > 0}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white transition-colors whitespace-nowrap"
                 >
                   <UploadCloud className="w-4 h-4" />
-                  <span>ক্লাউডে অনুমোদন ও সংরক্ষণ করুন</span>
+                  <span>
+                    {redPaperCount > 0
+                      ? `লাল প্রশ্নপত্র (${toBanglaDigits(redPaperCount)}) — সংরক্ষণ বন্ধ`
+                      : 'ক্লাউডে অনুমোদন ও সংরক্ষণ করুন'}
+                  </span>
                 </button>
               )}
             </div>

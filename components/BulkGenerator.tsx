@@ -59,6 +59,7 @@ import {
   createPolicyEngineContext,
   decadeModeToDivision,
   generateLockedExamBatch,
+  isValidQ1PageStart,
   selectExamPaper,
   type BatchCenterTarget,
   type ExamDivision,
@@ -118,6 +119,9 @@ const MarkazQaPanel = lazy(() => import('../src/components/MarkazQaPanel'));
 interface BulkGeneratorProps {
   ownerId: string;
   activePapers?: SavedQuestionPaper[];
+  activePapersLoaded?: boolean;
+  activePapersError?: string | null;
+  onRefreshActivePapers?: () => Promise<void>;
   customQuestions: CustomQuestion[];
   onBatchSaved: (savedCount: number) => void;
   onOpenQuestionBank: () => void;
@@ -255,6 +259,9 @@ const QUOTA_PAGE_SIZE = 30;
 const BulkGenerator: React.FC<BulkGeneratorProps> = ({
   ownerId,
   activePapers,
+  activePapersLoaded = true,
+  activePapersError = null,
+  onRefreshActivePapers,
   customQuestions,
   onBatchSaved,
   onOpenQuestionBank,
@@ -677,6 +684,10 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         surah: String(q.surah_number),
         ayat: q.ayat_range_label,
         page: String(q.print_page ?? q.online_page),
+        onlinePage: q.online_page,
+        startLine: q.start_line,
+        batchId: selected.history_records[qIdx]?.batch_id || newBatchId,
+        mutashabihatIds: q.mutashabihat.map((m) => m.id),
         text:
           trimmed?.text ||
           `[সূরা ${toBanglaDigits(q.surah_number)}, আয়াত ${toBanglaDigits(q.ayat_range_label)} — আরবি টেক্সট লোড হয়নি]`,
@@ -750,6 +761,14 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
     setSaveProgress(null);
     setCommittedDocIds(new Set());
     setRandomSampleActive(false);
+
+    if (!activePapersLoaded) {
+      setGenError(
+        activePapersError ||
+          'সক্রিয় প্রশ্নপত্রের সম্পূর্ণ তালিকা এখনো লোড হয়নি। অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন।'
+      );
+      return;
+    }
 
     if (selectedCentersList.length === 0) {
       setGenError('অন্তত একটি মারকায নির্বাচন করুন।');
@@ -932,8 +951,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       setDraftItems(builtItems);
       setPreviewPage(1);
 
-      // Persist initial draft checkpoint
-      await saveBulkCheckpoint({
+      // Persist initial draft checkpoint (C6: surface write failures)
+      const initCpRes = await saveBulkCheckpoint({
         batchId: newBatchId,
         ownerId,
         createdAtIso: new Date().toISOString(),
@@ -945,6 +964,11 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         committedDocIds: [],
         failedChunks: [],
       });
+      if (!initCpRes.saved || initCpRes.error) {
+        setApiWarning(
+          initCpRes.error || 'ড্রাফট চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে — ব্রাউজার স্টোরেজ পরীক্ষা করুন।'
+        );
+      }
       setPendingCheckpoint(null);
     } catch (err: any) {
       setGenError(err?.message || 'বাল্ক প্রশ্নপত্র তৈরি করতে সমস্যা হয়েছে।');
@@ -983,6 +1007,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         matchedDiv?.value ?? decadeModeToDivision(existing.meta.decadeMode);
       const segmentsMap = buildAllDivisionSegments(lockedPlan?.eligibleRange);
 
+      // W3: Preserve exact batchId including _bN suffix when regenerating a single paper
+      const exactBatchId = existing.meta.historyRecords[0]?.batch_id || batchId;
       const newSeed = Math.floor(Math.random() * 9000000) + 1000;
       const selected = selectExamPaper(
         ctx,
@@ -997,7 +1023,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           paraGroup: existing.meta.paraGroup,
           verificationPolicy,
           seed: newSeed,
-          batchId,
+          batchId: exactBatchId,
           maxReuse: lockedPlan?.options.maxReuse,
         },
         history
@@ -1121,7 +1147,7 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
           setCommittedDocIds(new Set(p.committedDocIds));
         },
         onChunkCommitted: async (_chunkIds, p) => {
-          await saveBulkCheckpoint({
+          const cpRes = await saveBulkCheckpoint({
             batchId,
             ownerId,
             createdAtIso: new Date().toISOString(),
@@ -1133,6 +1159,11 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             committedDocIds: p.committedDocIds,
             failedChunks: p.errors,
           });
+          if (!cpRes.saved || cpRes.error) {
+            setApiWarning(
+              cpRes.error || 'চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে — ব্রাউজার স্টোরেজ পরীক্ষা করুন।'
+            );
+          }
         },
       });
 
@@ -1404,8 +1435,68 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
   const saveInlineEdit = () => {
     if (editingItemIndex === null || !editDraftPaper) return;
+    const existing = draftItems[editingItemIndex];
+    if (!existing) return;
+
+    // W3: Re-validate Policy v2.2 rules and print validity after manual inline edit
+    const matchedDiv = DIVISION_OPTIONS.find(
+      (d) => d.marhala === existing.meta.marhala && d.paraGroup === existing.meta.paraGroup
+    );
+    const resolvedDivision: ExamDivision =
+      matchedDiv?.value ?? decadeModeToDivision(existing.meta.decadeMode);
+    const segmentsMap = buildAllDivisionSegments(lockedPlan?.eligibleRange);
+
+    const parsedQs = editDraftPaper.quranQuestions.map((q, qIdx) => {
+      const parsed = parseQuestionRef(q.surah, q.ayat, q.page);
+      const printPage = parsed.printPage ?? Number(q.page) ?? 0;
+      const onlinePage = q.onlinePage ?? (printPage > 1 ? printPage - 1 : printPage);
+      const startLine = q.startLine ?? existing.meta.historyRecords[qIdx]?.start_line ?? 1;
+      return { q, onlinePage, printPage, startLine };
+    });
+
+    if (parsedQs.length === 3) {
+      if (!isValidQ1PageStart(parsedQs[0].startLine, 1, { allowStartRegionFallback: true })) {
+        setGenError(
+          `Policy v2.2 ত্রুটি: সেট #${toBanglaDigits(editingItemIndex + 1)}-এর ১ নং প্রশ্ন পৃষ্ঠার শুরু থেকে (লাইন ১–৫) হতে হবে।`
+        );
+        return;
+      }
+      try {
+        assertPaperFollowsThreeThirdsAndOrder(
+          resolvedDivision,
+          [parsedQs[0].onlinePage, parsedQs[1].onlinePage, parsedQs[2].onlinePage],
+          segmentsMap
+        );
+      } catch (err: any) {
+        setGenError(
+          `Policy v2.2 ত্রুটি (সেট #${toBanglaDigits(editingItemIndex + 1)}): ${err?.message || 'ধারাবাহিকতা বা ব্লক লঙ্ঘন'}`
+        );
+        return;
+      }
+    }
+
+    const printCheck = validatePapersBeforePrint([editDraftPaper]);
+    if (!printCheck.valid) {
+      setGenError(printCheck.summaryBn);
+      return;
+    }
+
+    const updatedPaper: PaperInput = {
+      ...editDraftPaper,
+      quranQuestions: parsedQs.map(({ q, onlinePage, startLine }, qIdx) => ({
+        ...q,
+        onlinePage,
+        startLine,
+        batchId: q.batchId || existing.meta.historyRecords[qIdx]?.batch_id || batchId,
+        mutashabihatIds:
+          q.mutashabihatIds ?? existing.meta.historyRecords[qIdx]?.mutashabihat_ids ?? [],
+      })),
+    };
+
+    setGenError(null);
+    setApprovedToSave(false);
     setDraftItems((prev) =>
-      prev.map((it, idx) => (idx === editingItemIndex ? { ...it, paper: editDraftPaper } : it))
+      prev.map((it, idx) => (idx === editingItemIndex ? { ...it, paper: updatedPaper } : it))
     );
     setEditingItemIndex(null);
     setEditDraftPaper(null);
@@ -1631,6 +1722,9 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
         <MarkazGeneratorPanel
           ownerId={ownerId}
           activePapers={activePapers || []}
+          activePapersLoaded={activePapersLoaded}
+          activePapersError={activePapersError}
+          onRefreshActivePapers={onRefreshActivePapers}
           customQuestions={customQuestions}
           mushafDataset={mushafDataset}
           mutashabihatDataset={mutashabihatDataset}

@@ -1,5 +1,6 @@
 import type { PaperInput } from './questionService';
 import type { DecadeMode, QuestionHistoryRecord } from './mushafTypes';
+import { CHECKPOINTS_STORE, openTanzimBulkStore } from './tanzimBulkDb';
 
 export interface BulkDraftItem {
   index: number;
@@ -44,64 +45,71 @@ export interface BulkCheckpoint {
   failedChunks: Array<{ chunkIndex: number; startIdx: number; endIdx: number; error: string }>;
 }
 
-const DB_NAME = 'tanzim_bulk_store';
-const STORE_NAME = 'checkpoints';
+export interface CheckpointSaveResult {
+  saved: boolean;
+  storage: 'indexeddb' | 'localstorage' | 'none';
+  error?: string;
+}
+
 const CHECKPOINT_KEY = 'active_bulk_checkpoint_v1';
 const FALLBACK_LS_KEY = 'tanzim_bulk_checkpoint_meta_v1';
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = window.indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
-  });
-}
-
-export async function saveBulkCheckpoint(checkpoint: BulkCheckpoint): Promise<void> {
+/**
+ * Persists a crash-safe bulk checkpoint using the shared unified IndexedDB store.
+ * Surfaces real storage failures to callers instead of silently swallowing errors.
+ */
+export async function saveBulkCheckpoint(
+  checkpoint: BulkCheckpoint
+): Promise<CheckpointSaveResult> {
+  let idbError: string | undefined;
   try {
-    const db = await openDb();
+    const db = await openTanzimBulkStore();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(checkpoint, CHECKPOINT_KEY);
+      const tx = db.transaction(CHECKPOINTS_STORE, 'readwrite');
+      tx.objectStore(CHECKPOINTS_STORE).put(checkpoint, CHECKPOINT_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Checkpoint write failed'));
     });
     db.close();
-  } catch {
-    try {
-      // Fallback for small batches if IndexedDB is blocked
-      if (checkpoint.items.length <= 250 && typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(checkpoint));
-      }
-    } catch {
-      // Ignore storage quota failure
-    }
+    return { saved: true, storage: 'indexeddb' };
+  } catch (err) {
+    idbError = err instanceof Error ? err.message : String(err || 'IndexedDB checkpoint error');
   }
+
+  try {
+    if (checkpoint.items.length <= 250 && typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(checkpoint));
+      return { saved: true, storage: 'localstorage', error: idbError };
+    }
+  } catch (lsErr) {
+    const lsMsg = lsErr instanceof Error ? lsErr.message : String(lsErr);
+    return {
+      saved: false,
+      storage: 'none',
+      error: `চেকপয়েন্ট সংরক্ষণ ব্যর্থ হয়েছে: ${idbError || ''} / ${lsMsg}`.trim(),
+    };
+  }
+
+  return {
+    saved: false,
+    storage: 'none',
+    error: `চেকপয়েন্ট সংরক্ষণ ব্যর্থ হয়েছে (IndexedDB: ${idbError || 'অনুপলব্ধ'})। বড় ব্যাচ সেভের আগে ব্রাউজার স্টোরেজ খালি করুন।`,
+  };
 }
 
 export async function loadBulkCheckpoint(ownerId: string): Promise<BulkCheckpoint | null> {
   try {
-    const db = await openDb();
+    const db = await openTanzimBulkStore();
     const record = await new Promise<BulkCheckpoint | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(CHECKPOINT_KEY);
+      const tx = db.transaction(CHECKPOINTS_STORE, 'readonly');
+      const req = tx.objectStore(CHECKPOINTS_STORE).get(CHECKPOINT_KEY);
       req.onsuccess = () => resolve((req.result as BulkCheckpoint) || null);
       req.onerror = () => reject(req.error || new Error('Checkpoint read failed'));
     });
     db.close();
     if (record && record.ownerId === ownerId) return record;
   } catch {
-    // Try localStorage fallback
+    // Try localStorage fallback below
   }
 
   try {
@@ -113,23 +121,23 @@ export async function loadBulkCheckpoint(ownerId: string): Promise<BulkCheckpoin
       }
     }
   } catch {
-    // Ignore parse failures
+    // Ignore corrupt fallback JSON
   }
   return null;
 }
 
 export async function clearBulkCheckpoint(): Promise<void> {
   try {
-    const db = await openDb();
+    const db = await openTanzimBulkStore();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(CHECKPOINT_KEY);
+      const tx = db.transaction(CHECKPOINTS_STORE, 'readwrite');
+      tx.objectStore(CHECKPOINTS_STORE).delete(CHECKPOINT_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Checkpoint delete failed'));
     });
     db.close();
-  } catch {
-    // Ignore
+  } catch (err) {
+    console.warn('clearBulkCheckpoint IndexedDB warning:', err);
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {

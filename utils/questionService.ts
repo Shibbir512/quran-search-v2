@@ -1,14 +1,22 @@
 import {
   collection,
   doc,
+  documentId,
   addDoc,
   getDoc,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  startAfter,
+  limit as fbLimit,
   setDoc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
   writeBatch,
   Timestamp,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
@@ -90,6 +98,20 @@ const sanitizePaperPayload = (paper: PaperInput) => ({
     ayat: q.ayat.trim().slice(0, 80),
     page: q.page.trim().slice(0, 40),
     text: q.text.trim().slice(0, 6000),
+    ...(typeof q.onlinePage === 'number' && Number.isFinite(q.onlinePage) && q.onlinePage > 0
+      ? { onlinePage: Math.floor(q.onlinePage) }
+      : {}),
+    ...(typeof q.startLine === 'number' && Number.isFinite(q.startLine) && q.startLine >= 1
+      ? { startLine: Math.floor(q.startLine) }
+      : {}),
+    ...(q.batchId ? { batchId: String(q.batchId).trim().slice(0, 128) } : {}),
+    ...(Array.isArray(q.mutashabihatIds) && q.mutashabihatIds.length > 0
+      ? {
+          mutashabihatIds: Array.from(
+            new Set(q.mutashabihatIds.map((m) => String(m).trim().slice(0, 128)).filter(Boolean))
+          ).slice(0, 20),
+        }
+      : {}),
   })),
   tajweedQuestionIds: paper.tajweedQuestionIds.slice(0, LIMITS.tajweedQuestionIds).map((id) => String(id).slice(0, 128)),
   duaMasalaQuestionIds: paper.duaMasalaQuestionIds.slice(0, LIMITS.duaMasalaQuestionIds).map((id) => String(id).slice(0, 128)),
@@ -445,3 +467,50 @@ export async function saveQuestionPapersBatchChunked(
 }
 
 export { setDoc };
+
+/**
+ * Loads ALL active questionPapers for an owner via deterministic cursor pagination
+ * (orderBy documentId + startAfter), eliminating the un-ordered limit(250) bottleneck.
+ */
+export async function fetchAllActiveQuestionPapers(
+  ownerId: string,
+  pageSize = 250,
+  onProgress?: (loaded: number) => void
+): Promise<SavedQuestionPaper[]> {
+  const safeSize = Math.min(500, Math.max(50, Math.floor(pageSize)));
+  const all: SavedQuestionPaper[] = [];
+  let cursor: QueryDocumentSnapshot | null = null;
+
+  try {
+    while (true) {
+      const qRef = cursor
+        ? query(
+            collection(db, QUESTION_PAPERS_COLLECTION),
+            where('ownerId', '==', ownerId),
+            orderBy(documentId()),
+            startAfter(cursor),
+            fbLimit(safeSize)
+          )
+        : query(
+            collection(db, QUESTION_PAPERS_COLLECTION),
+            where('ownerId', '==', ownerId),
+            orderBy(documentId()),
+            fbLimit(safeSize)
+          );
+
+      const snap = await getDocs(qRef);
+      if (snap.empty) break;
+
+      for (const d of snap.docs) {
+        all.push(mapDocToPaper(d.id, d.data()));
+      }
+      onProgress?.(all.length);
+
+      if (snap.docs.length < safeSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return all;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, QUESTION_PAPERS_COLLECTION);
+  }
+}

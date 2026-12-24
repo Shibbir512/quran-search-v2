@@ -115,12 +115,29 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
       expect(q2.mutashabihat[0].id).not.toBe(q3.mutashabihat[0].id);
     }
 
-    // 11-20 Para mode must NOT hit NO_VALID_COMBINATION on full dataset
-    const runDecade2 = generateMarkazBatch(
+    // 11-20 Para mode: 35 sets fit cleanly inside Segment 1's 38 unique Q1 (lines 1-5) pages with 0 duplicates
+    const runDecade2Clean = generateMarkazBatch(
       ctx,
       {
         markazCode: 'MKZ-1120',
         markazName: 'মারকায পারা ১১-২০',
+        markazZone: 'চট্টগ্রাম',
+        paraGroup: '11-20',
+        setCount: 35,
+        verificationPolicy: 'verified_only',
+      },
+      emptyUsageStats()
+    );
+    expect(runDecade2Clean.papers.length).toBe(35);
+    expect(runDecade2Clean.auditScorecard.intraMarkazDuplicates).toBe(0);
+    expect(runDecade2Clean.auditScorecard.redCount).toBe(0);
+
+    // Requesting 60 sets in 11-20 exceeds the 38-page Q1 pool -> overflow MUST be flagged red
+    const runDecade2Overflow = generateMarkazBatch(
+      ctx,
+      {
+        markazCode: 'MKZ-1120-FULL',
+        markazName: 'মারকায পারা ১১-২০ (ওভারফ্লো)',
         markazZone: 'চট্টগ্রাম',
         paraGroup: '11-20',
         setCount: 60,
@@ -128,8 +145,8 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
       },
       emptyUsageStats()
     );
-    expect(runDecade2.papers.length).toBe(60);
-    expect(runDecade2.auditScorecard.intraMarkazDuplicates).toBe(0);
+    expect(runDecade2Overflow.papers.length).toBe(60);
+    expect(runDecade2Overflow.auditScorecard.redCount).toBeGreaterThan(0);
   });
 
   it('2) two consecutive 60-set Markazs select least-used ranges from questionUsageStats instead of repeating Markaz 1', () => {

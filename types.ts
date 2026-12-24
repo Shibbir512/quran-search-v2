@@ -14,6 +14,11 @@ export interface QuranQuestion {
   ayat: string;
   page: string;
   text: string;
+  /** Policy v2.2 metadata persisted inside quranQuestions map (no firestore.rules change needed) */
+  onlinePage?: number;
+  startLine?: number;
+  batchId?: string;
+  mutashabihatIds?: string[];
 }
 
 export interface TajweedSnapshotItem {

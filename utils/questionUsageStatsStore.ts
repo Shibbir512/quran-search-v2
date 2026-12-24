@@ -11,6 +11,7 @@ import type {
   MutashabihatDataset,
   VerifiedMushafPagesFile,
 } from './mushafTypes';
+import { USAGE_STATS_STORE, openTanzimBulkStore } from './tanzimBulkDb';
 
 export interface UsageStatEntry {
   totalCount: number;
@@ -45,6 +46,10 @@ export interface ActivePaperUsageLike {
   quranQuestions?: Array<{
     surah: string | number;
     ayat: string;
+    onlinePage?: number;
+    startLine?: number;
+    batchId?: string;
+    mutashabihatIds?: string[];
   }>;
 }
 
@@ -59,8 +64,6 @@ export interface MushafIntegrityReport {
   errors: string[];
 }
 
-const DB_NAME = 'tanzim_bulk_store';
-const STORE_NAME = 'usage_stats';
 const FALLBACK_LS_PREFIX = 'tanzim_question_usage_stats_v1_';
 
 let inMemoryFallback = new Map<string, QuestionUsageStats>();
@@ -131,7 +134,15 @@ export function extractUsageItemsFromPaper(
       rangeKeys.push(rKey);
     }
 
-    if (mutashabihatDataset && toAyah > fromAyah) {
+    // Prefer explicit persisted mutashabihatIds when saved on the question (Batch 1 W1/W2 fix)
+    if (Array.isArray(q.mutashabihatIds) && q.mutashabihatIds.length > 0) {
+      for (const mId of q.mutashabihatIds) {
+        if (mId && !seenMuts.has(mId)) {
+          seenMuts.add(mId);
+          mutashabihatIds.push(mId);
+        }
+      }
+    } else if (mutashabihatDataset && toAyah > fromAyah) {
       for (const entry of mutashabihatDataset.entries) {
         if (
           entry.primary_surah === surah &&
@@ -241,18 +252,21 @@ function toIsoSafe(val: Date | string | number | undefined): string {
 }
 
 /**
- * Reconciles IndexedDB usage stats with currently active Firestore questionPapers
- * (ensuring cross-device consistency without changing firestore.rules).
- * Never lets local drift under-count active saved papers.
+ * Derives usage counts directly from active saved papers (Batch 1 W1 fix).
+ * When `options.isFullDataset` is true (default), derived active papers are treated
+ * as the SOLE ground truth so partial and bulk deletions ALWAYS decrement counts
+ * accurately down to zero and stale stored counts never resurrect deleted slots.
  */
 export function reconcileUsageStatsWithActivePapers(
   storedStats: QuestionUsageStats,
   activePapers: ActivePaperUsageLike[],
-  mutashabihatDataset?: MutashabihatDataset
+  mutashabihatDataset?: MutashabihatDataset,
+  options: { isFullDataset?: boolean } = {}
 ): QuestionUsageStats {
+  const isFullDataset = options.isFullDataset ?? true;
   const derived = emptyUsageStats();
-  let latestMarkazId = storedStats.lastMarkazId;
-  let latestIso = storedStats.updatedAt || new Date(0).toISOString();
+  let latestMarkazId: string | undefined = isFullDataset ? undefined : storedStats.lastMarkazId;
+  let latestIso = isFullDataset ? new Date(0).toISOString() : storedStats.updatedAt || new Date(0).toISOString();
 
   const sortedPapers = [...activePapers].sort((a, b) =>
     toIsoSafe(a.createdAt).localeCompare(toIsoSafe(b.createdAt))
@@ -286,42 +300,21 @@ export function reconcileUsageStatsWithActivePapers(
     }
   }
 
-  // Merge: keep derived active paper counts as ground truth for ranges seen in Firestore,
-  // and preserve non-zero stored stats for records beyond the current listener window (e.g. > 250).
+  if (isFullDataset) {
+    derived.lastMarkazId = latestMarkazId;
+    derived.updatedAt = latestIso;
+    return derived;
+  }
+
   const merged = cloneStats(storedStats);
-  const allRangeKeys = new Set([...Object.keys(merged.ranges), ...Object.keys(derived.ranges)]);
-  for (const rKey of allRangeKeys) {
-    const d = derived.ranges[rKey];
+  for (const [rKey, d] of Object.entries(derived.ranges)) {
     const s = merged.ranges[rKey];
-    if (d && (!s || d.totalCount >= s.totalCount)) {
-      merged.ranges[rKey] = d;
-    } else if (d && s) {
-      merged.ranges[rKey] = {
-        totalCount: Math.max(0, s.totalCount),
-        lastMarkazId: d.lastUsedAt >= s.lastUsedAt ? d.lastMarkazId : s.lastMarkazId,
-        lastUsedAt: d.lastUsedAt >= s.lastUsedAt ? d.lastUsedAt : s.lastUsedAt,
-      };
-    }
+    if (!s || d.totalCount >= s.totalCount) merged.ranges[rKey] = d;
   }
-
-  const allMutKeys = new Set([
-    ...Object.keys(merged.mutashabihat),
-    ...Object.keys(derived.mutashabihat),
-  ]);
-  for (const mId of allMutKeys) {
-    const d = derived.mutashabihat[mId];
+  for (const [mId, d] of Object.entries(derived.mutashabihat)) {
     const s = merged.mutashabihat[mId];
-    if (d && (!s || d.totalCount >= s.totalCount)) {
-      merged.mutashabihat[mId] = d;
-    } else if (d && s) {
-      merged.mutashabihat[mId] = {
-        totalCount: Math.max(0, s.totalCount),
-        lastMarkazId: d.lastUsedAt >= s.lastUsedAt ? d.lastMarkazId : s.lastMarkazId,
-        lastUsedAt: d.lastUsedAt >= s.lastUsedAt ? d.lastUsedAt : s.lastUsedAt,
-      };
-    }
+    if (!s || d.totalCount >= s.totalCount) merged.mutashabihat[mId] = d;
   }
-
   merged.lastMarkazId = latestMarkazId;
   merged.updatedAt = latestIso;
   return merged;
@@ -346,34 +339,13 @@ export function getTopReusedRanges(
     }));
 }
 
-function openStatsDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = window.indexedDB.open(DB_NAME, 2);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('checkpoints')) {
-        db.createObjectStore('checkpoints');
-      }
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
-  });
-}
-
 export async function loadUsageStats(ownerId: string): Promise<QuestionUsageStats> {
   const key = ownerId || 'default';
   try {
-    const db = await openStatsDb();
+    const db = await openTanzimBulkStore();
     const record = await new Promise<QuestionUsageStats | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(key);
+      const tx = db.transaction(USAGE_STATS_STORE, 'readonly');
+      const req = tx.objectStore(USAGE_STATS_STORE).get(key);
       req.onsuccess = () => resolve((req.result as QuestionUsageStats) || null);
       req.onerror = () => reject(req.error || new Error('Usage stats read failed'));
     });
@@ -412,10 +384,10 @@ export async function saveUsageStats(
   inMemoryFallback.set(key, snapshot);
 
   try {
-    const db = await openStatsDb();
+    const db = await openTanzimBulkStore();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(snapshot, key);
+      const tx = db.transaction(USAGE_STATS_STORE, 'readwrite');
+      tx.objectStore(USAGE_STATS_STORE).put(snapshot, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Usage stats write failed'));
     });

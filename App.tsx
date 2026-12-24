@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   collection,
   onSnapshot,
@@ -42,6 +42,7 @@ import {
   updateQuestionPaper,
   deleteQuestionPaper,
   deleteQuestionPapersBatch,
+  fetchAllActiveQuestionPapers,
   migrateLocalPapersToCloud,
   type PaperInput,
 } from './utils/questionService';
@@ -49,9 +50,8 @@ import type { AppView, CustomQuestion, SavedQuestionPaper } from './types';
 import { toBanglaDigits } from './utils/surahData';
 import { removePaperFromHistory } from './utils/historyService';
 import {
-  decrementUsageStats,
-  extractUsageItemsFromPaper,
-  loadUsageStats,
+  emptyUsageStats,
+  reconcileUsageStatsWithActivePapers,
   saveUsageStats,
 } from './utils/questionUsageStatsStore';
 import { loadActiveMutashabihatDataset } from './utils/mushafDataStore';
@@ -108,6 +108,10 @@ const DashboardApp: React.FC = () => {
   const [savedQuestionPapers, setSavedQuestionPapers] = useState<SavedQuestionPaper[]>([]);
   const [papersLimit, setPapersLimit] = useState<number>(250);
   const [papersLoading, setPapersLoading] = useState(true);
+  // C5: Complete paginated active dataset for fairness/usage stats & generation gating
+  const [allActivePapers, setAllActivePapers] = useState<SavedQuestionPaper[]>([]);
+  const [allActivePapersLoaded, setAllActivePapersLoaded] = useState(false);
+  const [allActivePapersError, setAllActivePapersError] = useState<string | null>(null);
   const [customQuestions, setCustomQuestions] = useState<CustomQuestion[]>([]);
   const [bankLoading, setBankLoading] = useState(true);
 
@@ -150,7 +154,38 @@ const DashboardApp: React.FC = () => {
     }, 3200);
   };
 
-  // Live Firestore subscription for user's saved question papers
+  const refreshAllActivePapers = useCallback(async () => {
+    if (!uid) {
+      setAllActivePapers([]);
+      setAllActivePapersLoaded(false);
+      setAllActivePapersError(null);
+      return;
+    }
+    setAllActivePapersError(null);
+    try {
+      const fullList = await fetchAllActiveQuestionPapers(uid, 250);
+      setAllActivePapers(fullList);
+      setAllActivePapersLoaded(true);
+    } catch (err: any) {
+      setAllActivePapersLoaded(false);
+      setAllActivePapersError(
+        err?.message || 'সক্রিয় প্রশ্নপত্রের সম্পূর্ণ তালিকা লোড করতে সমস্যা হয়েছে।'
+      );
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setAllActivePapers([]);
+      setAllActivePapersLoaded(false);
+      setAllActivePapersError(null);
+      return;
+    }
+    setAllActivePapersLoaded(false);
+    void refreshAllActivePapers();
+  }, [authReady, uid, refreshAllActivePapers]);
+
+  // Live Firestore subscription for user's saved question papers (table display)
   useEffect(() => {
     if (!authReady || !uid) {
       setSavedQuestionPapers([]);
@@ -252,11 +287,13 @@ const DashboardApp: React.FC = () => {
     if (!uid) return;
     if (existingPaperId) {
       await updateQuestionPaper(existingPaperId, paper);
+      void refreshAllActivePapers();
       showToast('প্রশ্নপত্র সফলভাবে হালনাগাদ হয়েছে।');
       setActivePaperId(existingPaperId);
       setView('print');
     } else {
       const newId = await createQuestionPaper(uid, paper);
+      void refreshAllActivePapers();
       showToast('নতুন প্রশ্নপত্র ক্লাউডে সংরক্ষিত হয়েছে।');
       setActivePaperId(newId);
       setView('print');
@@ -264,20 +301,28 @@ const DashboardApp: React.FC = () => {
   };
 
   const handleDeletePaper = async (id: string) => {
-    const deletedPaper = savedQuestionPapers.find((p) => p.id === id);
     await deleteQuestionPaper(id);
     // Policy v2.2: immediately reclaim deleted paper's Mushaf slot, batch lock, and pair-overlaps
     removePaperFromHistory(id);
-    // Decrement Two-Tier Global Fairness Tracker safely (clamped >= 0) so slots can be reused
-    if (uid && deletedPaper) {
+    const nextAllActive = allActivePapersLoaded
+      ? allActivePapers.filter((p) => p.id !== id)
+      : savedQuestionPapers.filter((p) => p.id !== id);
+    if (allActivePapersLoaded) {
+      setAllActivePapers(nextAllActive);
+    } else {
+      void refreshAllActivePapers();
+    }
+    // W1: Derive usage stats solely from remaining active papers so deletions always decrement to 0
+    if (uid) {
       try {
-        const [currentStats, mutDb] = await Promise.all([
-          loadUsageStats(uid),
-          loadActiveMutashabihatDataset().catch(() => undefined),
-        ]);
-        const items = extractUsageItemsFromPaper(deletedPaper, mutDb);
-        const updatedStats = decrementUsageStats(currentStats, [items]);
-        await saveUsageStats(uid, updatedStats);
+        const mutDb = await loadActiveMutashabihatDataset().catch(() => undefined);
+        const reconciled = reconcileUsageStatsWithActivePapers(
+          emptyUsageStats(),
+          nextAllActive,
+          mutDb,
+          { isFullDataset: allActivePapersLoaded }
+        );
+        await saveUsageStats(uid, reconciled);
       } catch {
         // Non-blocking: deletion succeeded in Firestore
       }
@@ -323,7 +368,6 @@ const DashboardApp: React.FC = () => {
     if (!bulkDeleteTarget || bulkDeleteTarget.ids.length === 0) return;
     const targetIds = bulkDeleteTarget.ids;
     const idSet = new Set(targetIds);
-    const papersToDecrement = savedQuestionPapers.filter((p) => idSet.has(p.id));
 
     setBulkDeleting(true);
     setBulkDeleteProgress(`০ / ${toBanglaDigits(targetIds.length)} টি মুছে ফেলা হচ্ছে...`);
@@ -340,16 +384,26 @@ const DashboardApp: React.FC = () => {
         }
       });
 
-      // Single batched decrement to Two-Tier Global Fairness Tracker (clamped >= 0)
-      if (uid && papersToDecrement.length > 0) {
+      const nextAllActive = allActivePapersLoaded
+        ? allActivePapers.filter((p) => !idSet.has(p.id))
+        : savedQuestionPapers.filter((p) => !idSet.has(p.id));
+      if (allActivePapersLoaded) {
+        setAllActivePapers(nextAllActive);
+      } else {
+        void refreshAllActivePapers();
+      }
+
+      // W1: Reconcile usage stats directly from remaining active papers (sole ground truth)
+      if (uid) {
         try {
-          const [currentStats, mutDb] = await Promise.all([
-            loadUsageStats(uid),
-            loadActiveMutashabihatDataset().catch(() => undefined),
-          ]);
-          const usageItems = papersToDecrement.map((p) => extractUsageItemsFromPaper(p, mutDb));
-          const updatedStats = decrementUsageStats(currentStats, usageItems);
-          await saveUsageStats(uid, updatedStats);
+          const mutDb = await loadActiveMutashabihatDataset().catch(() => undefined);
+          const reconciled = reconcileUsageStatsWithActivePapers(
+            emptyUsageStats(),
+            nextAllActive,
+            mutDb,
+            { isFullDataset: allActivePapersLoaded }
+          );
+          await saveUsageStats(uid, reconciled);
         } catch {
           // Non-blocking: deletion succeeded in Firestore
         }
@@ -510,7 +564,7 @@ const DashboardApp: React.FC = () => {
       return (
         <PrintablePaperView
           paper={activePaper}
-          allPapers={savedQuestionPapers}
+          allPapers={allActivePapersLoaded ? allActivePapers : savedQuestionPapers}
           onSelectPaper={(paper) => setActivePaperId(paper.id)}
           onOpenPrintCenter={() => setActivePaperId(null)}
           onBack={() => setView('list')}
@@ -544,9 +598,13 @@ const DashboardApp: React.FC = () => {
         >
           <BulkGenerator
             ownerId={user.uid}
-            activePapers={savedQuestionPapers}
+            activePapers={allActivePapers}
+            activePapersLoaded={allActivePapersLoaded}
+            activePapersError={allActivePapersError}
+            onRefreshActivePapers={refreshAllActivePapers}
             customQuestions={customQuestions}
             onBatchSaved={(savedCount) => {
+              void refreshAllActivePapers();
               if (savedCount > papersLimit) {
                 setPapersLimit(Math.min(3500, savedCount + 100));
               }

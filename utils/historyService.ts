@@ -37,7 +37,10 @@ export interface ActivePaperLike {
     surah: string | number;
     ayat: string;
     page?: string | number;
+    onlinePage?: number;
     startLine?: number;
+    batchId?: string;
+    mutashabihatIds?: string[];
   }>;
 }
 
@@ -90,8 +93,13 @@ export function historyRecordsFromActivePapers(
       const bounds = parseAyahBounds(q.ayat);
       if (surah <= 0 || !bounds) return;
       const [fromAyah, toAyah] = bounds;
-      const pageNo = parseAsciiNumber(q.page, 0);
-      const startLine = typeof q.startLine === 'number' && q.startLine >= 1 ? q.startLine : idx === 0 ? 1 : 0;
+      const pageNo =
+        typeof q.onlinePage === 'number' && q.onlinePage > 0
+          ? q.onlinePage
+          : parseAsciiNumber(q.page, 0);
+      const startLine =
+        typeof q.startLine === 'number' && q.startLine >= 1 ? q.startLine : idx === 0 ? 1 : 0;
+      const resolvedBatchId = q.batchId || paper.batchId;
 
       out.push({
         id: `${paper.id}_q${idx + 1}`,
@@ -114,9 +122,9 @@ export function historyRecordsFromActivePapers(
         end_line: startLine,
         line_count: 10,
         start_region: startLine <= 5 ? 'start' : startLine <= 10 ? 'middle' : 'end',
-        mutashabihat_ids: [],
+        mutashabihat_ids: Array.isArray(q.mutashabihatIds) ? [...q.mutashabihatIds] : [],
         difficulty: idx === 0 ? 'easy' : idx === 1 ? 'medium' : 'hard',
-        ...(paper.batchId ? { batch_id: paper.batchId } : {}),
+        ...(resolvedBatchId ? { batch_id: resolvedBatchId } : {}),
       });
     });
   }

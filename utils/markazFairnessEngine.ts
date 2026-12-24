@@ -1,16 +1,22 @@
 /**
  * 100% Deterministic (Zero AI / Zero LLM API) Markaz-Wise Question Generator,
- * Two-Tier Anti-Repetition Engine, and Rule-Based Audit Classifier.
+ * Two-Tier Anti-Repetition Engine, and Policy v2.2 Rule-Based Audit Classifier.
  *
- * - Tier 1: Hard Intra-Markaz uniqueness (zero duplicate rangeKey / mutashabihatId per run).
- * - Tier 2: Global fairness tracker (lowest totalCount first, exclude immediately preceding
- *   Markaz when alternatives exist, deterministic FNV-1a seeded tie-breaker per markazCode).
- * - Policy v1.0 hard checks + 3-attempt auto-regeneration for red papers.
+ * - Tier 1: Hard Intra-Markaz uniqueness (zero overlapping ayah spans and zero
+ *   duplicate canonical Mutashabihat group IDs per Markaz run).
+ * - Tier 2: Global fairness tracker (lowest totalCount first — NEVER overridden
+ *   by region diversity — exclude immediately preceding Markaz when alternatives
+ *   exist, deterministic FNV-1a seeded tie-breaker per markazCode).
+ * - Policy v2.2 hard checks: Q1 page-start rule, Three-Thirds ascending order,
+ *   minimum 2-page gap, strictly interior Mutashabihat, 10–12 line target, and
+ *   strict `'red'` classification on any violation, overlap, or pool-exhaustion duplicate.
+ *   (C4 `snippet_ar` enforcement is intentionally deferred.)
  */
 import type {
   DecadeId,
   DecadeMode,
   DifficultyLevel,
+  MushafPage,
   MutashabihatEntry,
   PageRegion,
   QuestionHistoryRecord,
@@ -19,11 +25,25 @@ import type {
 } from './mushafTypes';
 import {
   createSeededRng,
+  getFirstAyahLineOnPage,
+  isValidQ1PageStart,
   type PolicyEngineContext,
   type RangeCandidate,
   type SelectedExamPaper,
   type SelectedQuestionItem,
 } from './questionSelectionEngine';
+import {
+  DEFAULT_ELIGIBLE_RANGE,
+  type EligibleRangeConfig,
+} from '../src/lib/examPreFlightEngine';
+import {
+  assertPaperFollowsThreeThirdsAndOrder,
+  buildAllDivisionSegments,
+  isPageInRanges,
+  type DivisionKey,
+  type DivisionThirds,
+  type PageRange,
+} from '../src/lib/divisionSegments';
 import { getVerifiedPageRecord } from './mushafDataStore';
 import {
   emptyUsageStats,
@@ -36,6 +56,12 @@ import {
 
 export type AuditStatus = 'green' | 'yellow' | 'red';
 
+export interface AyahSpanRef {
+  surah_number: number;
+  from_ayah: number;
+  to_ayah: number;
+}
+
 export interface MarkazPaperAudit {
   status: AuditStatus;
   hardErrors: string[];
@@ -43,6 +69,7 @@ export interface MarkazPaperAudit {
   attempts: number;
   distinctRegions: number;
   chosenMutashabihatIds: string[];
+  chosenCanonicalGroupIds: string[];
   maxGlobalReuse: number;
 }
 
@@ -83,6 +110,7 @@ export interface MarkazGenerationOptions {
   batchId?: string;
   examDate?: string;
   maxRegenerateAttempts?: number;
+  eligibleRange?: EligibleRangeConfig;
 }
 
 export interface MarkazGenerationResult {
@@ -90,6 +118,15 @@ export interface MarkazGenerationResult {
   auditScorecard: MarkazAuditScorecard;
   nextUsageStatsPreview: QuestionUsageStats;
   markazSeed: number;
+}
+
+export interface MarkazAuditContext {
+  division?: DivisionKey;
+  segmentsMap?: Record<DivisionKey, DivisionThirds>;
+  pageFirstAyahLines?: Map<number, number>;
+  usedSpansInMarkazBefore?: AyahSpanRef[];
+  usedGroupsInMarkazBefore?: Set<string>;
+  allowQ1StartRegionFallback?: boolean;
 }
 
 /**
@@ -111,6 +148,46 @@ export function toBaseDecadeMode(mode: MarkazParaGroup): DecadeMode {
   if (mode === 'p20_23') return '11-20';
   if (mode === 'p20_13') return '1-10';
   return mode;
+}
+
+export function paraGroupToDivisionKey(mode: MarkazParaGroup): DivisionKey {
+  switch (mode) {
+    case '1-10':
+      return 'p10_b1';
+    case '11-20':
+      return 'p10_b2';
+    case '21-30':
+      return 'p10_b3';
+    case 'p20_12':
+      return 'p20_12';
+    case 'p20_23':
+      return 'p20_23';
+    case 'p20_13':
+      return 'p20_13';
+    case 'all_three':
+    default:
+      return 'p30';
+  }
+}
+
+/**
+ * Normalizes any Mutashabihat entry (primary ayah + references) into a single
+ * deterministic canonical group ID so mirrored/duplicate entries with different
+ * DB IDs cannot be reused inside the same paper or the same Markaz.
+ */
+export function canonicalMutashabihatGroupId(entry: MutashabihatEntry): string {
+  const members = new Set<string>();
+  members.add(`${entry.primary_surah}:${entry.primary_ayah}`);
+  for (const ref of entry.references || []) {
+    members.add(`${ref.surah_number}:${ref.ayah_number}`);
+  }
+  const sorted = Array.from(members).sort((a, b) => {
+    const [as, aa] = a.split(':').map(Number);
+    const [bs, ba] = b.split(':').map(Number);
+    if (as !== bs) return as - bs;
+    return aa - ba;
+  });
+  return `mgrp:${sorted.join('|')}`;
 }
 
 function getDefaultMarhalaForMode(mode: MarkazParaGroup): string {
@@ -137,29 +214,57 @@ function getDecadesForModeAndSet(
   return [mode, mode, mode];
 }
 
-function rangesOverlap(a: RangeCandidate, b: RangeCandidate): boolean {
+function spansOverlap(a: AyahSpanRef, b: AyahSpanRef): boolean {
   if (a.surah_number !== b.surah_number) return false;
   return a.from_ayah <= b.to_ayah && b.from_ayah <= a.to_ayah;
 }
 
+function rangesOverlap(a: RangeCandidate, b: RangeCandidate): boolean {
+  return spansOverlap(a, b);
+}
+
+function hasAnySpanOverlap(candidate: AyahSpanRef, usedSpans: AyahSpanRef[]): boolean {
+  for (const s of usedSpans) {
+    if (spansOverlap(candidate, s)) return true;
+  }
+  return false;
+}
+
+function buildPageFirstAyahLines(context: PolicyEngineContext): Map<number, number> {
+  const map = new Map<number, number>();
+  const maybePages: MushafPage[] | undefined =
+    (context as { mushafDataset?: { pages?: MushafPage[] } }).mushafDataset?.pages;
+  if (Array.isArray(maybePages)) {
+    for (const p of maybePages) {
+      map.set(p.page_number, getFirstAyahLineOnPage(p));
+    }
+  }
+  return map;
+}
+
 function pickBestUnusedMutashabihat(
   candidate: RangeCandidate,
-  usedInMarkaz: Set<string>,
+  usedMutsInMarkaz: Set<string>,
+  usedGroupsInMarkaz: Set<string>,
   excludeIds: Set<string>,
+  excludeGroupIds: Set<string>,
   usageStats: QuestionUsageStats,
   previousMarkazId?: string
 ): MutashabihatEntry | null {
-  const verifiedStrict = candidate.middleMutashabihat.filter(
-    (m) =>
-      m.primary_ayah > candidate.from_ayah &&
-      m.primary_ayah < candidate.to_ayah &&
-      !excludeIds.has(m.id)
-  );
+  const verifiedStrict = candidate.middleMutashabihat.filter((m) => {
+    if (!(m.primary_ayah > candidate.from_ayah && m.primary_ayah < candidate.to_ayah)) return false;
+    if (excludeIds.has(m.id)) return false;
+    const grp = canonicalMutashabihatGroupId(m);
+    if (excludeGroupIds.has(grp)) return false;
+    return true;
+  });
   if (verifiedStrict.length === 0) return null;
 
   const sorted = [...verifiedStrict].sort((a, b) => {
-    const aIntra = usedInMarkaz.has(a.id) ? 1 : 0;
-    const bIntra = usedInMarkaz.has(b.id) ? 1 : 0;
+    const aGrp = canonicalMutashabihatGroupId(a);
+    const bGrp = canonicalMutashabihatGroupId(b);
+    const aIntra = usedMutsInMarkaz.has(a.id) || usedGroupsInMarkaz.has(aGrp) ? 1 : 0;
+    const bIntra = usedMutsInMarkaz.has(b.id) || usedGroupsInMarkaz.has(bGrp) ? 1 : 0;
     if (aIntra !== bIntra) return aIntra - bIntra;
 
     const aStat = usageStats.mutashabihat[a.id];
@@ -205,40 +310,79 @@ interface RankedCandidate {
   fromPrevMarkaz: number;
   globalRangeCount: number;
   globalMutCount: number;
+  q1StrictPageStart: number; // 0 = strict first line on page, 1 = fallback Lines 1-5
 }
 
 function rankCandidatesForMarkaz(
   pool: RangeCandidate[],
   role: 'q1' | 'q2' | 'q3',
   usedRangesInMarkaz: Set<string>,
+  usedSpansInMarkaz: AyahSpanRef[],
   usedMutsInMarkaz: Set<string>,
+  usedGroupsInMarkaz: Set<string>,
   usageStats: QuestionUsageStats,
   previousMarkazId: string | undefined,
   rng: () => number,
-  preferredRegions?: Set<PageRegion>,
-  excludeMutIds?: Set<string>
+  options: {
+    allowedRanges?: PageRange[];
+    pageFirstAyahLines?: Map<number, number>;
+    preferredRegions?: Set<PageRegion>;
+    excludeMutIds?: Set<string>;
+    excludeGroupIds?: Set<string>;
+    allowQ1StartRegionFallback?: boolean;
+  } = {}
 ): RankedCandidate[] {
+  const {
+    allowedRanges,
+    pageFirstAyahLines,
+    preferredRegions,
+    excludeMutIds,
+    excludeGroupIds,
+    allowQ1StartRegionFallback = false,
+  } = options;
+
   const ranked: RankedCandidate[] = [];
 
   for (const c of pool) {
-    // Hard Policy v1.0 length check: strictly 10-12 Mushaf lines
+    // Hard Policy v2.2 length check: strictly 10-12 Mushaf lines
     if (c.metrics.line_count < 10 || c.metrics.line_count > 12) continue;
 
+    // Hard Policy v2.2 Three-Thirds page segment filter
+    if (allowedRanges && !isPageInRanges(c.metrics.start_page, allowedRanges)) continue;
+
+    let q1StrictPageStart = 0;
     if (role === 'q1') {
       if (c.hasComplexMutashabihat) continue;
+      const firstLine = pageFirstAyahLines?.get(c.metrics.start_page) ?? 1;
+      const strictOk = isValidQ1PageStart(c.metrics.start_line, firstLine, {
+        allowStartRegionFallback: false,
+      });
+      if (!strictOk) {
+        if (
+          allowQ1StartRegionFallback &&
+          isValidQ1PageStart(c.metrics.start_line, firstLine, {
+            allowStartRegionFallback: true,
+          })
+        ) {
+          q1StrictPageStart = 1;
+        } else {
+          continue;
+        }
+      }
     } else {
       // Must have verified in-decade Mutashabihat strictly inside range
-      const validMiddle = c.middleMutashabihat.filter(
-        (m) =>
-          m.primary_ayah > c.from_ayah &&
-          m.primary_ayah < c.to_ayah &&
-          !(excludeMutIds && excludeMutIds.has(m.id))
-      );
+      const validMiddle = c.middleMutashabihat.filter((m) => {
+        if (!(m.primary_ayah > c.from_ayah && m.primary_ayah < c.to_ayah)) return false;
+        if (excludeMutIds && excludeMutIds.has(m.id)) return false;
+        if (excludeGroupIds && excludeGroupIds.has(canonicalMutashabihatGroupId(m))) return false;
+        return true;
+      });
       if (validMiddle.length === 0) continue;
     }
 
     const rStat = usageStats.ranges[c.id];
-    const intraUsed = usedRangesInMarkaz.has(c.id) ? 1 : 0;
+    const hasOverlap = hasAnySpanOverlap(c, usedSpansInMarkaz);
+    const intraUsed = usedRangesInMarkaz.has(c.id) || hasOverlap ? 1 : 0;
     const fromPrevMarkaz =
       previousMarkazId && rStat && rStat.totalCount > 0 && rStat.lastMarkazId === previousMarkazId
         ? 1
@@ -248,13 +392,15 @@ function rankCandidatesForMarkaz(
     const mutAllIntraUsed =
       role === 'q1'
         ? 0
-        : c.middleMutashabihat.some(
-              (m) =>
-                m.primary_ayah > c.from_ayah &&
-                m.primary_ayah < c.to_ayah &&
-                !usedMutsInMarkaz.has(m.id) &&
-                !(excludeMutIds && excludeMutIds.has(m.id))
-            )
+        : c.middleMutashabihat.some((m) => {
+              if (!(m.primary_ayah > c.from_ayah && m.primary_ayah < c.to_ayah)) return false;
+              if (usedMutsInMarkaz.has(m.id)) return false;
+              if (excludeMutIds && excludeMutIds.has(m.id)) return false;
+              const grp = canonicalMutashabihatGroupId(m);
+              if (usedGroupsInMarkaz.has(grp)) return false;
+              if (excludeGroupIds && excludeGroupIds.has(grp)) return false;
+              return true;
+            })
           ? 0
           : 1;
 
@@ -266,11 +412,12 @@ function rankCandidatesForMarkaz(
       fromPrevMarkaz,
       globalRangeCount,
       globalMutCount,
+      q1StrictPageStart,
     });
   }
 
   ranked.sort((a, b) => {
-    // Tier 1: Intra-Markaz Hard Uniqueness (strictly reject duplicates when unused exist)
+    // Tier 1: Intra-Markaz Hard Uniqueness (strictly reject range/overlap/canonical group duplicates)
     if (a.intraUsed !== b.intraUsed) return a.intraUsed - b.intraUsed;
     if (role !== 'q1' && a.mutAllIntraUsed !== b.mutAllIntraUsed) {
       return a.mutAllIntraUsed - b.mutAllIntraUsed;
@@ -279,7 +426,7 @@ function rankCandidatesForMarkaz(
     // Tier 2a: Exclude immediately preceding Markaz when alternatives exist
     if (a.fromPrevMarkaz !== b.fromPrevMarkaz) return a.fromPrevMarkaz - b.fromPrevMarkaz;
 
-    // Tier 2b: Lowest global totalCount first (fairness across all Markazs)
+    // Tier 2b: Lowest global totalCount ALWAYS beats region diversity & style preferences
     if (a.globalRangeCount !== b.globalRangeCount) {
       return a.globalRangeCount - b.globalRangeCount;
     }
@@ -287,14 +434,19 @@ function rankCandidatesForMarkaz(
       return a.globalMutCount - b.globalMutCount;
     }
 
-    // Optional soft preference for Q1 having zero in-decade mutashabihat
+    // Prefer strict Q1 first-line-of-page over Lines 1-5 fallback within same fairness tier
+    if (role === 'q1' && a.q1StrictPageStart !== b.q1StrictPageStart) {
+      return a.q1StrictPageStart - b.q1StrictPageStart;
+    }
+
+    // Soft preference for Q1 having zero in-decade mutashabihat (tie-breaker only)
     if (role === 'q1') {
       const aHasInDec = a.candidate.inDecadeMutashabihat.length > 0 ? 1 : 0;
       const bHasInDec = b.candidate.inDecadeMutashabihat.length > 0 ? 1 : 0;
       if (aHasInDec !== bHasInDec) return aHasInDec - bHasInDec;
     }
 
-    // Region diversity preference when choosing Q2/Q3
+    // Region diversity preference strictly as tie-breaker within equal totalCount tier
     if (preferredRegions && preferredRegions.size > 0) {
       const aPref = preferredRegions.has(a.candidate.metrics.start_region) ? 0 : 1;
       const bPref = preferredRegions.has(b.candidate.metrics.start_region) ? 0 : 1;
@@ -306,6 +458,20 @@ function rankCandidatesForMarkaz(
   });
 
   return ranked;
+}
+
+/**
+ * Picks the best candidate respecting the optimal fairness tier (intraUsed,
+ * mutAllIntraUsed, fromPrevMarkaz, globalRangeCount) FIRST, and applying
+ * region-diversity / difficulty balance ONLY within that lowest-usage tier.
+ */
+function isSameOptimalFairnessTier(item: RankedCandidate, top: RankedCandidate): boolean {
+  return (
+    item.intraUsed === top.intraUsed &&
+    item.mutAllIntraUsed === top.mutAllIntraUsed &&
+    item.fromPrevMarkaz === top.fromPrevMarkaz &&
+    item.globalRangeCount === top.globalRangeCount
+  );
 }
 
 function toSelectedItem(
@@ -353,15 +519,18 @@ function toSelectedItem(
 }
 
 /**
- * Pure Policy v1.0 Audit Classifier (Zero AI):
- * Classifies a generated paper into 'green', 'yellow', or 'red'.
+ * Pure Policy v2.2 Audit Classifier (Zero AI):
+ * Classifies ANY Policy v2.2 violation, ayah overlap, canonical group duplicate,
+ * or pool-exhaustion duplicate strictly as 'red'.
+ * (C4 `snippet_ar` check is intentionally deferred.)
  */
 export function auditMarkazPaper(
   selected: SelectedExamPaper,
   usageStats: QuestionUsageStats,
   usedRangesInMarkazBefore: Set<string>,
   usedMutsInMarkazBefore: Set<string>,
-  attempts: number
+  attempts: number,
+  auditContext: MarkazAuditContext = {}
 ): MarkazPaperAudit {
   const hardErrors: string[] = [];
   const softWarnings: string[] = [];
@@ -376,18 +545,32 @@ export function auditMarkazPaper(
     }
   });
 
-  // Hard check 2: Q1 = easy (no Mutashabihat attached)
+  // Hard check 2: Q1 = easy (no Mutashabihat attached) & Q1 Page-Start Rule
   if (q1.difficulty !== 'easy' || q1.mutashabihat.length > 0) {
     hardErrors.push('প্রশ্ন ১ অবশ্যই সহজ (জটিল মুতাশাবিহাতমুক্ত) হতে হবে।');
   }
+  const q1FirstLine = auditContext.pageFirstAyahLines?.get(q1.online_page) ?? 1;
+  if (
+    !isValidQ1PageStart(q1.start_line, q1FirstLine, {
+      allowStartRegionFallback: auditContext.allowQ1StartRegionFallback ?? true,
+    })
+  ) {
+    hardErrors.push(
+      `প্রশ্ন ১ পৃষ্ঠার শুরু থেকে হতে হবে (বর্তমান লাইন: ${q1.start_line}; অনুমোদিত লাইন ১–৫)।`
+    );
+  }
 
-  // Hard check 3: Q2 & Q3 strictly interior Mutashabihat & distinct IDs
-  const q2MutIds = q2.mutashabihat
-    .filter((m) => m.primary_ayah > q2.from_ayah && m.primary_ayah < q2.to_ayah)
-    .map((m) => m.id);
-  const q3MutIds = q3.mutashabihat
-    .filter((m) => m.primary_ayah > q3.from_ayah && m.primary_ayah < q3.to_ayah)
-    .map((m) => m.id);
+  // Hard check 3: Q2 & Q3 strictly interior Mutashabihat & distinct canonical group IDs
+  const q2StrictMuts = q2.mutashabihat.filter(
+    (m) => m.primary_ayah > q2.from_ayah && m.primary_ayah < q2.to_ayah
+  );
+  const q3StrictMuts = q3.mutashabihat.filter(
+    (m) => m.primary_ayah > q3.from_ayah && m.primary_ayah < q3.to_ayah
+  );
+  const q2MutIds = q2StrictMuts.map((m) => m.id);
+  const q3MutIds = q3StrictMuts.map((m) => m.id);
+  const q2GroupIds = q2StrictMuts.map((m) => canonicalMutashabihatGroupId(m));
+  const q3GroupIds = q3StrictMuts.map((m) => canonicalMutashabihatGroupId(m));
 
   if (q2MutIds.length === 0) {
     hardErrors.push('প্রশ্ন ২-এ রেঞ্জের ভেতরে যাচাইকৃত মুতাশাবিহাত নেই।');
@@ -396,17 +579,86 @@ export function auditMarkazPaper(
     hardErrors.push('প্রশ্ন ৩-এ রেঞ্জের ভেতরে যাচাইকৃত মুতাশাবিহাত নেই।');
   }
 
-  const sharedMut = q2MutIds.filter((id) => q3MutIds.includes(id));
-  if (sharedMut.length > 0) {
-    hardErrors.push(`প্রশ্ন ২ ও ৩-এ একই মুতাশাবিহাত ID ব্যবহৃত হয়েছে (${sharedMut.join(', ')})।`);
+  const sharedMutIds = q2MutIds.filter((id) => q3MutIds.includes(id));
+  if (sharedMutIds.length > 0) {
+    hardErrors.push(`প্রশ্ন ২ ও ৩-এ একই মুতাশাবিহাত ID ব্যবহৃত হয়েছে (${sharedMutIds.join(', ')})।`);
+  }
+  const sharedGroupIds = q2GroupIds.filter((g) => q3GroupIds.includes(g));
+  if (sharedGroupIds.length > 0) {
+    hardErrors.push(
+      `প্রশ্ন ২ ও ৩-এ একই মুতাশাবিহাত গ্রুপ পুনরাবৃত্ত হয়েছে (${sharedGroupIds.join(', ')})।`
+    );
   }
 
-  // Hard check 4: Distinct ranges inside the paper & region diversity
+  // Hard check 4: Policy v2.2 Three-Thirds ascending order & minimum 2-page gap
+  const resolvedDivision = auditContext.division ?? selected.division;
+  if (resolvedDivision) {
+    try {
+      assertPaperFollowsThreeThirdsAndOrder(
+        resolvedDivision,
+        [q1.online_page, q2.online_page, q3.online_page],
+        auditContext.segmentsMap ?? buildAllDivisionSegments(DEFAULT_ELIGIBLE_RANGE)
+      );
+    } catch (err) {
+      hardErrors.push(err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    if (!(q1.online_page < q2.online_page && q2.online_page < q3.online_page)) {
+      hardErrors.push(
+        `ধারাবাহিকতা ভঙ্গ হয়েছে (${q1.online_page}, ${q2.online_page}, ${q3.online_page})। অবশ্যই Q1 < Q2 < Q3 হতে হবে।`
+      );
+    }
+    if (q2.online_page - q1.online_page < 2 || q3.online_page - q2.online_page < 2) {
+      hardErrors.push(
+        `দুটি প্রশ্নের মধ্যে কমপক্ষে ২ পেইজের ব্যবধান থাকতে হবে (${q1.online_page}, ${q2.online_page}, ${q3.online_page})।`
+      );
+    }
+  }
+
+  // Hard check 5: Distinct non-overlapping ranges inside the same paper
   const qRanges = allQs.map((q) => `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`);
   if (new Set(qRanges).size < 3) {
     hardErrors.push('একই প্রশ্নপত্রে একই আয়াত রেঞ্জ পুনরাবৃত্ত হয়েছে।');
   }
+  for (let i = 0; i < allQs.length; i++) {
+    for (let j = i + 1; j < allQs.length; j++) {
+      if (spansOverlap(allQs[i], allQs[j])) {
+        hardErrors.push(
+          `একই প্রশ্নপত্রে প্রশ্ন ${i + 1} ও ${j + 1} এর আয়াত ওভারল্যাপ করেছে (সূরা ${allQs[i].surah_number})।`
+        );
+      }
+    }
+  }
 
+  // Hard check 6: Intra-Markaz uniqueness (exact ranges, overlapping ayahs, canonical mut groups)
+  const dupRange = qRanges.filter((r) => usedRangesInMarkazBefore.has(r));
+  if (dupRange.length > 0) {
+    hardErrors.push(`একই মারকাযে ডুপ্লিকেট রেঞ্জ ব্যবহৃত হয়েছে: ${dupRange.join(', ')}।`);
+  }
+  if (auditContext.usedSpansInMarkazBefore && auditContext.usedSpansInMarkazBefore.length > 0) {
+    allQs.forEach((q, idx) => {
+      if (hasAnySpanOverlap(q, auditContext.usedSpansInMarkazBefore!)) {
+        const key = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
+        if (!dupRange.includes(key)) {
+          hardErrors.push(`একই মারকাযে প্রশ্ন ${idx + 1} (${key}) এর আয়াত পূর্বে ব্যবহৃত প্রশ্নের সাথে ওভারল্যাপ করেছে।`);
+        }
+      }
+    });
+  }
+
+  const chosenMutIds = Array.from(new Set([...q2MutIds, ...q3MutIds]));
+  const chosenCanonicalGroupIds = Array.from(new Set([...q2GroupIds, ...q3GroupIds]));
+
+  const dupGroupIds = chosenCanonicalGroupIds.filter((g) =>
+    auditContext.usedGroupsInMarkazBefore?.has(g)
+  );
+  const dupMuts = chosenMutIds.filter((id) => usedMutsInMarkazBefore.has(id));
+  if (dupGroupIds.length > 0 || dupMuts.length > 0) {
+    const label = dupGroupIds.length > 0 ? dupGroupIds.join(', ') : dupMuts.join(', ');
+    hardErrors.push(`একই মারকাযে একই মুতাশাবিহাত গ্রুপ পুনরায় ব্যবহৃত হয়েছে (${label})।`);
+  }
+
+  // Region diversity check
   const regions = new Set(allQs.map((q) => q.start_region));
   if (regions.size === 1) {
     hardErrors.push('একই প্রশ্নপত্রে তিনটি প্রশ্নই পৃষ্ঠার একই অংশ থেকে শুরু হয়েছে।');
@@ -419,18 +671,7 @@ export function auditMarkazPaper(
     softWarnings.push(`প্রশ্ন ২ ও ৩ একই কঠিনতার স্তরে (${q2.difficulty}) পড়েছে।`);
   }
 
-  // Soft check 2: Intra-Markaz duplicate warning (should never happen unless pool exhausted)
-  const dupRange = qRanges.filter((r) => usedRangesInMarkazBefore.has(r));
-  if (dupRange.length > 0) {
-    hardErrors.push(`একই মারকাযে ডুপ্লিকেট রেঞ্জ ব্যবহৃত হয়েছে: ${dupRange.join(', ')}।`);
-  }
-  const chosenMutIds = Array.from(new Set([...q2MutIds, ...q3MutIds]));
-  const dupMuts = chosenMutIds.filter((id) => usedMutsInMarkazBefore.has(id));
-  if (dupMuts.length > 0) {
-    softWarnings.push(`একই মারকাযে মুতাশাবিহাত পুনরায় ব্যবহৃত হয়েছে: ${dupMuts.join(', ')}।`);
-  }
-
-  // Soft check 3: Global reuse threshold
+  // Soft check 2: Global reuse threshold
   let maxGlobalReuse = 0;
   for (const rKey of qRanges) {
     const cnt = usageStats.ranges[rKey]?.totalCount ?? 0;
@@ -450,6 +691,7 @@ export function auditMarkazPaper(
     attempts,
     distinctRegions: regions.size,
     chosenMutashabihatIds: chosenMutIds,
+    chosenCanonicalGroupIds,
     maxGlobalReuse,
   };
 }
@@ -460,7 +702,8 @@ function buildScorecard(
 ): MarkazAuditScorecard {
   const totalSets = papers.length;
   const seenRanges = new Set<string>();
-  const seenMuts = new Set<string>();
+  const seenSpans: AyahSpanRef[] = [];
+  const seenGroups = new Set<string>();
   let intraMarkazDuplicates = 0;
   let intraMarkazMutDuplicates = 0;
   let greenCount = 0;
@@ -477,16 +720,24 @@ function buildScorecard(
 
     for (const q of item.selected.questions) {
       const rKey = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
-      if (seenRanges.has(rKey)) intraMarkazDuplicates++;
-      else seenRanges.add(rKey);
+      if (seenRanges.has(rKey) || hasAnySpanOverlap(q, seenSpans)) {
+        intraMarkazDuplicates++;
+      } else {
+        seenRanges.add(rKey);
+        seenSpans.push({
+          surah_number: q.surah_number,
+          from_ayah: q.from_ayah,
+          to_ayah: q.to_ayah,
+        });
+      }
 
       regionDistribution[q.start_region] = (regionDistribution[q.start_region] ?? 0) + 1;
       difficultyBalance[q.difficulty] = (difficultyBalance[q.difficulty] ?? 0) + 1;
     }
 
-    for (const mId of item.audit.chosenMutashabihatIds) {
-      if (seenMuts.has(mId)) intraMarkazMutDuplicates++;
-      else seenMuts.add(mId);
+    for (const gId of item.audit.chosenCanonicalGroupIds) {
+      if (seenGroups.has(gId)) intraMarkazMutDuplicates++;
+      else seenGroups.add(gId);
     }
   }
 
@@ -518,12 +769,12 @@ function buildScorecard(
 }
 
 /**
- * Generates a Markaz-focused batch (1..100 sets, default 50-60) with:
+ * Generates a Markaz-focused batch (1..100 sets) with:
  * - Zero AI / Zero Math.random()
- * - Tier 1 hard intra-Markaz uniqueness
- * - Tier 2 global fairness via questionUsageStats
- * - Automatic 3-attempt regeneration for any 'red' audit result
- * - Does NOT persist usageStats (caller persists nextUsageStatsPreview ONLY on explicit approval & save)
+ * - Tier 1 hard intra-Markaz uniqueness (overlapping ayahs & canonical mut groups)
+ * - Tier 2 global fairness via questionUsageStats (lowest totalCount ALWAYS wins)
+ * - Policy v2.2 enforcement: Q1 page-start, Three-Thirds ascending order, >= 2 page gap,
+ *   strictly interior Mutashabihat, and strict 'red' classification on any violation.
  */
 export function generateMarkazBatch(
   context: PolicyEngineContext,
@@ -537,11 +788,17 @@ export function generateMarkazBatch(
   const previousMarkazId = options.previousMarkazId ?? usageStats.lastMarkazId;
   const verificationPolicy: VerificationPolicy = options.verificationPolicy ?? 'verified_only';
   const baseDecadeMode = toBaseDecadeMode(options.paraGroup);
+  const divisionKey = paraGroupToDivisionKey(options.paraGroup);
+  const segmentsMap = buildAllDivisionSegments(options.eligibleRange ?? DEFAULT_ELIGIBLE_RANGE);
+  const divSegments = segmentsMap[divisionKey];
+  const pageFirstAyahLines = buildPageFirstAyahLines(context);
   const resolvedMarhala = options.marhala || getDefaultMarhalaForMode(options.paraGroup);
   const examDate = options.examDate || new Date().toISOString().slice(0, 10);
 
   const usedRangesInMarkaz = new Set<string>();
+  const usedSpansInMarkaz: AyahSpanRef[] = [];
   const usedMutsInMarkaz = new Set<string>();
+  const usedGroupsInMarkaz = new Set<string>();
   const generatedPapers: MarkazGeneratedPaper[] = [];
 
   for (let setIdx = 0; setIdx < safeSetCount; setIdx++) {
@@ -558,71 +815,122 @@ export function generateMarkazBatch(
       const attemptSeed = (markazSeed + setIdx * 131 + (attempt - 1) * 997) >>> 0;
       const rng = createSeededRng(attemptSeed);
 
-      // Rotate desired starting region for Q1 deterministically across the batch
-      const targetRegionOrder: PageRegion[] = ['start', 'middle', 'end'];
-      const preferredQ1Region = targetRegionOrder[(setIdx + attempt - 1) % 3];
-
-      const rankedQ1 = rankCandidatesForMarkaz(
+      // Q1 Policy v2.2: strict first-line-of-page first; fall back to Lines 1–5 only when exhausted
+      let rankedQ1 = rankCandidatesForMarkaz(
         pool1,
         'q1',
         usedRangesInMarkaz,
+        usedSpansInMarkaz,
         usedMutsInMarkaz,
+        usedGroupsInMarkaz,
         usageStats,
         previousMarkazId,
         rng,
-        new Set<PageRegion>([preferredQ1Region])
+        {
+          allowedRanges: divSegments.q1Ranges,
+          pageFirstAyahLines,
+          preferredRegions: new Set<PageRegion>(['start']),
+          allowQ1StartRegionFallback: false,
+        }
       );
+
+      // If no unused strict first-line Q1 exists, allow Lines 1-5 fallback (NEVER 6-15)
+      if (rankedQ1.length === 0 || rankedQ1[0].intraUsed > 0) {
+        const fallbackRankedQ1 = rankCandidatesForMarkaz(
+          pool1,
+          'q1',
+          usedRangesInMarkaz,
+          usedSpansInMarkaz,
+          usedMutsInMarkaz,
+          usedGroupsInMarkaz,
+          usageStats,
+          previousMarkazId,
+          rng,
+          {
+            allowedRanges: divSegments.q1Ranges,
+            pageFirstAyahLines,
+            preferredRegions: new Set<PageRegion>(['start']),
+            allowQ1StartRegionFallback: true,
+          }
+        );
+        if (
+          fallbackRankedQ1.length > 0 &&
+          (rankedQ1.length === 0 || fallbackRankedQ1[0].intraUsed === 0)
+        ) {
+          rankedQ1 = fallbackRankedQ1;
+        }
+      }
 
       if (rankedQ1.length === 0) {
         throw new Error(
-          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য কোনো বৈধ ১ম প্রশ্ন (১০–১২ লাইন, জটিল মুতাশাবিহাতমুক্ত) পাওয়া যায়নি।`
+          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য কোনো বৈধ ১ম প্রশ্ন (১০–১২ লাইন, পৃষ্ঠার শুরু লাইন ১–৫, জটিল মুতাশাবিহাতমুক্ত) পাওয়া যায়নি।`
         );
       }
 
       const q1Cand = rankedQ1[0].candidate;
-      const remainingForQ2 = new Set<PageRegion>(['start', 'middle', 'end']);
+      const remainingForQ2 = new Set<PageRegion>(['middle', 'end']);
       remainingForQ2.delete(q1Cand.metrics.start_region);
 
       const rankedQ2 = rankCandidatesForMarkaz(
         pool2,
         'q2',
         usedRangesInMarkaz,
+        usedSpansInMarkaz,
         usedMutsInMarkaz,
+        usedGroupsInMarkaz,
         usageStats,
         previousMarkazId,
         rng,
-        remainingForQ2
-      ).filter((r) => !rangesOverlap(r.candidate, q1Cand) && r.candidate.id !== q1Cand.id);
+        {
+          allowedRanges: divSegments.q2Ranges,
+          preferredRegions: remainingForQ2,
+        }
+      ).filter(
+        (r) =>
+          !rangesOverlap(r.candidate, q1Cand) &&
+          r.candidate.id !== q1Cand.id &&
+          r.candidate.metrics.start_page - q1Cand.metrics.start_page >= 2
+      );
 
       if (rankedQ2.length === 0) {
         throw new Error(
-          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ২য় প্রশ্ন (ভেতরে যাচাইকৃত মুতাশাবিহাত, ১০–১২ লাইন) পাওয়া যায়নি।`
+          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ২য় প্রশ্ন (ভেতরে যাচাইকৃত মুতাশাবিহাত, ১০–১২ লাইন, Q1 থেকে >=২ পেইজ ব্যবধান) পাওয়া যায়নি।`
         );
       }
 
-      // Prefer a Q2 candidate that actually has a non-conflicting unused Mutashabihat AND distinct region
+      // Apply region diversity ONLY within the optimal fairness tier (never override totalCount!)
+      const q2Top = rankedQ2[0];
       const q2RankedMatch =
         rankedQ2.find(
           (r) =>
+            isSameOptimalFairnessTier(r, q2Top) &&
             r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
             pickBestUnusedMutashabihat(
               r.candidate,
               usedMutsInMarkaz,
+              usedGroupsInMarkaz,
+              new Set(),
               new Set(),
               usageStats,
               previousMarkazId
             ) !== null
-        ) ?? rankedQ2[0];
+        ) ?? q2Top;
       const q2Cand = q2RankedMatch.candidate;
       const q2Mut = pickBestUnusedMutashabihat(
         q2Cand,
         usedMutsInMarkaz,
+        usedGroupsInMarkaz,
+        new Set(),
         new Set(),
         usageStats,
         previousMarkazId
       );
 
       const q2ExcludeMuts = new Set<string>(q2Mut ? [q2Mut.id] : []);
+      const q2ExcludeGroups = new Set<string>(
+        q2Mut ? [canonicalMutashabihatGroupId(q2Mut)] : []
+      );
+
       const remainingForQ3 = new Set<PageRegion>(['start', 'middle', 'end']);
       remainingForQ3.delete(q1Cand.metrics.start_region);
       remainingForQ3.delete(q2Cand.metrics.start_region);
@@ -631,39 +939,49 @@ export function generateMarkazBatch(
         pool3,
         'q3',
         usedRangesInMarkaz,
+        usedSpansInMarkaz,
         usedMutsInMarkaz,
+        usedGroupsInMarkaz,
         usageStats,
         previousMarkazId,
         rng,
-        remainingForQ3.size > 0 ? remainingForQ3 : new Set<PageRegion>(['start', 'middle', 'end']),
-        q2ExcludeMuts
+        {
+          allowedRanges: divSegments.q3Ranges,
+          preferredRegions:
+            remainingForQ3.size > 0 ? remainingForQ3 : new Set<PageRegion>(['middle', 'end']),
+          excludeMutIds: q2ExcludeMuts,
+          excludeGroupIds: q2ExcludeGroups,
+        }
       ).filter(
         (r) =>
           !rangesOverlap(r.candidate, q1Cand) &&
           !rangesOverlap(r.candidate, q2Cand) &&
           r.candidate.id !== q1Cand.id &&
-          r.candidate.id !== q2Cand.id
+          r.candidate.id !== q2Cand.id &&
+          r.candidate.metrics.start_page - q2Cand.metrics.start_page >= 2
       );
 
       if (rankedQ3.length === 0) {
         if (attempt < maxAttempts) continue;
         throw new Error(
-          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ৩য় প্রশ্ন (ভিন্ন মুতাশাবিহাত, ১০–১২ লাইন) পাওয়া যায়নি।`
+          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ৩য় প্রশ্ন (ভিন্ন মুতাশাবিহাত গ্রুপ, ১০–১২ লাইন, Q2 থেকে >=২ পেইজ ব্যবধান) পাওয়া যায়নি।`
         );
       }
 
-      // Strongly prefer Q3 with a third distinct start region AND opposite difficulty tier from Q2
+      // Strongly prefer Q3 with a third distinct region & balanced difficulty ONLY inside top fairness tier
+      const q3Top = rankedQ3[0];
       const q2Diff =
         q2Mut && q2Mut.difficulty >= 4
           ? 'hard'
           : q2Cand.difficulty === 'easy'
             ? 'medium'
             : q2Cand.difficulty;
+
       const q3CandidateEntry =
         rankedQ3.find((r) => {
+          if (!isSameOptimalFairnessTier(r, q3Top)) return false;
           const rDiff = r.candidate.difficulty === 'easy' ? 'medium' : r.candidate.difficulty;
           return (
-            r.intraUsed === 0 &&
             r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
             r.candidate.metrics.start_region !== q2Cand.metrics.start_region &&
             rDiff !== q2Diff
@@ -671,23 +989,25 @@ export function generateMarkazBatch(
         }) ??
         rankedQ3.find(
           (r) =>
-            r.intraUsed === 0 &&
+            isSameOptimalFairnessTier(r, q3Top) &&
             r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
             r.candidate.metrics.start_region !== q2Cand.metrics.start_region
         ) ??
         rankedQ3.find(
           (r) =>
-            r.intraUsed === 0 &&
+            isSameOptimalFairnessTier(r, q3Top) &&
             (r.candidate.metrics.start_region !== q1Cand.metrics.start_region ||
               r.candidate.metrics.start_region !== q2Cand.metrics.start_region)
         ) ??
-        rankedQ3[0];
+        q3Top;
 
       const q3Cand = q3CandidateEntry.candidate;
       const q3Mut = pickBestUnusedMutashabihat(
         q3Cand,
         usedMutsInMarkaz,
+        usedGroupsInMarkaz,
         q2ExcludeMuts,
+        q2ExcludeGroups,
         usageStats,
         previousMarkazId
       );
@@ -730,6 +1050,7 @@ export function generateMarkazBatch(
 
       const selected: SelectedExamPaper = {
         decade_mode: baseDecadeMode,
+        division: divisionKey,
         questions: [q1Item, q2Item, q3Item],
         region_diversity_count: regionsUsed.length,
         regions_used: regionsUsed,
@@ -744,7 +1065,15 @@ export function generateMarkazBatch(
         usageStats,
         usedRangesInMarkaz,
         usedMutsInMarkaz,
-        bestAttempts
+        bestAttempts,
+        {
+          division: divisionKey,
+          segmentsMap,
+          pageFirstAyahLines,
+          usedSpansInMarkazBefore: usedSpansInMarkaz,
+          usedGroupsInMarkazBefore: usedGroupsInMarkaz,
+          allowQ1StartRegionFallback: true,
+        }
       );
       selected.warnings = [...audit.hardErrors, ...audit.softWarnings];
 
@@ -761,7 +1090,6 @@ export function generateMarkazBatch(
         usageRef,
       };
 
-      // Keep the highest-quality result if retries still yield yellow/red
       if (
         !bestResult ||
         (bestResult.audit.status === 'red' && audit.status !== 'red') ||
@@ -781,8 +1109,18 @@ export function generateMarkazBatch(
       for (const rKey of bestResult.usageRef.rangeKeys) {
         usedRangesInMarkaz.add(rKey);
       }
+      for (const q of bestResult.selected.questions) {
+        usedSpansInMarkaz.push({
+          surah_number: q.surah_number,
+          from_ayah: q.from_ayah,
+          to_ayah: q.to_ayah,
+        });
+      }
       for (const mId of bestResult.usageRef.mutashabihatIds) {
         usedMutsInMarkaz.add(mId);
+      }
+      for (const gId of bestResult.audit.chosenCanonicalGroupIds) {
+        usedGroupsInMarkaz.add(gId);
       }
     }
   }
