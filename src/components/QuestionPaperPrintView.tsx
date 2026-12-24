@@ -174,26 +174,28 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
             </header>
 
             {/* ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত (সূরার নাম ছাড়া) */}
-            <section>
+            <section className="tanjim-quran-section">
               <h2 className="sec-title sec-title-row">
                 <span className="sec-title-left">ক. পবিত্র কুরআন মাজীদ থেকে তিলাওয়াত</span>
                 <span className="sec-title-marks">মান: ১০০</span>
               </h2>
-              {questions.map((q) => (
-                <div key={q.number} className="tanjim-question-item">
-                  <div className="tanjim-q-meta">
-                    <strong>{toBnDigits(q.number)} নং প্রশ্ন:</strong>
-                    <span>সূরা নং: {toBnDigits(q.surahLabel ?? q.surahNo)}</span>
-                    <span>আয়াত নং: {toBnDigits(q.ayahRange)}</span>
-                    <span>পৃষ্ঠা নং: {toBnDigits(q.pageLabel ?? q.pageNo)}</span>
+              <div className="tanjim-questions-list">
+                {questions.map((q) => (
+                  <div key={q.number} className="tanjim-question-item">
+                    <div className="tanjim-q-meta">
+                      <strong>{toBnDigits(q.number)} নং প্রশ্ন:</strong>
+                      <span>সূরা নং: {toBnDigits(q.surahLabel ?? q.surahNo)}</span>
+                      <span>আয়াত নং: {toBnDigits(q.ayahRange)}</span>
+                      <span>পৃষ্ঠা নং: {toBnDigits(q.pageLabel ?? q.pageNo)}</span>
+                    </div>
+                    <AutoFitArabicLine
+                      startText={q.startText}
+                      endText={q.endText}
+                      isTrimmed={q.isTrimmed}
+                    />
                   </div>
-                  <AutoFitArabicLine
-                    startText={q.startText}
-                    endText={q.endText}
-                    isTrimmed={q.isTrimmed}
-                  />
-                </div>
-              ))}
+                ))}
+              </div>
             </section>
 
             {/* খ ও গ: পাশাপাশি ২ কলাম, শেষে কোনো স্বাক্ষর বা তারিখ নেই */}

@@ -119,9 +119,11 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(css).toContain('border-bottom: 1pt solid #000000;');
     expect(css).toContain('width: 58mm;');
     expect(css).toContain('height: 58mm;');
-    expect(css).toContain('opacity: 0.07;');
+    expect(css).toContain('opacity: 0.055;');
     expect(css).toContain('print-color-adjust: exact;');
     expect(css).toContain('border-right: 0.5pt solid #444444;');
+    expect(css).toContain('justify-content: space-evenly;');
+    expect(css).toContain('flex-shrink: 0;');
 
     // Uses project Indo-Pak Arabic font, balanced native window.print() padding, and scoped .is-html2canvas-export hacks
     expect(css).toContain("'AlQuran IndoPak'");

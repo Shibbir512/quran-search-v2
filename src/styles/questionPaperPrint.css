@@ -2,8 +2,11 @@
 
 .tanjim-a5-sheet {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 210mm;
-  min-height: 147mm; /* A5 (148mm) থেকে 1mm সেফটি মার্জিন যাতে ফাঁকা পেইজ না আসে */
+  height: 147mm; /* A5 (148mm) থেকে 1mm সেফটি মার্জিন যাতে ফাঁকা পেইজ না আসে */
+  min-height: 147mm;
   margin: 0 auto 12px;
   padding: 5.5mm 6.5mm;
   background: #ffffff;
@@ -16,8 +19,13 @@
   break-inside: avoid;
 }
 
+.tanjim-density-compact .tanjim-questions-list {
+  gap: 1mm;
+  padding: 0.5mm 0;
+}
+
 .tanjim-density-compact .tanjim-question-item {
-  margin-bottom: 1.8mm;
+  margin-bottom: 0;
 }
 
 .tanjim-density-compact .tanjim-q-arabic {
@@ -42,8 +50,11 @@
 /* Pure B&W double hairline border frame */
 .frame-outer {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   width: 100%;
-  height: 100%;
+  min-height: 0;
   border: 1.15pt solid #000000;
   padding: 1.25mm;
   background: #ffffff;
@@ -51,8 +62,11 @@
 
 .frame-inner {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   width: 100%;
-  height: 100%;
+  min-height: 0;
   border: 0.5pt solid #222222;
   padding: 4.5mm 8.5mm 6mm;
 }
@@ -72,7 +86,7 @@
 .c-bl { bottom: -0.6mm; left: -0.6mm; }
 .c-br { bottom: -0.6mm; right: -0.6mm; }
 
-/* Subtle monochrome logo watermark — tuned for crisp B&W laser/PDF24 printing */
+/* Subtle monochrome logo watermark — lowered to 0.055 so Arabic harakat stay crisp in B&W print */
 .watermark {
   position: absolute;
   top: 56%;
@@ -81,7 +95,7 @@
   height: 58mm;
   margin-left: -29mm;
   margin-top: -29mm;
-  opacity: 0.07;
+  opacity: 0.055;
   z-index: 0;
   pointer-events: none;
   object-fit: contain;
@@ -92,10 +106,15 @@
 .content-layer {
   position: relative;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 /* Header — strictly pure B&W ink on #ffffff */
 .tanjim-header {
+  flex-shrink: 0;
   width: 100%;
   text-align: center;
   padding-bottom: 2.2mm;
@@ -233,8 +252,30 @@
   flex-shrink: 0;
 }
 
+.tanjim-quran-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tanjim-quran-section .sec-title {
+  flex-shrink: 0;
+  margin: 0 0 1.2mm;
+}
+
+.tanjim-questions-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 1.5mm;
+  padding: 1mm 0;
+  min-height: 0;
+}
+
 .tanjim-question-item {
-  margin-bottom: 3mm;
+  margin-bottom: 0;
   page-break-inside: avoid;
   break-inside: avoid;
 }
@@ -283,12 +324,16 @@
   letter-spacing: 0;
 }
 
-/* Clean 2-column side-by-side oral sections — zero background fill */
+/* Clean 2-column side-by-side oral sections — compact content-wrapped footer, zero background fill */
 .bottom-grid {
   display: table;
+  flex-shrink: 0;
   width: 100%;
+  height: auto;
+  min-height: 0;
   border-collapse: collapse;
-  margin-top: 3.5mm;
+  margin-top: 2mm;
+  margin-bottom: 0;
   table-layout: fixed;
   border-top: 0.6pt solid #000000;
 }

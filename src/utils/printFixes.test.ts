@@ -43,7 +43,7 @@ describe('5 Print & Data Fixes Verification', () => {
       'utf8'
     );
     const wmRule = css.match(/\.watermark\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(wmRule).toContain('opacity: 0.07;');
+    expect(wmRule).toContain('opacity: 0.055;');
     expect(wmRule).toContain('print-color-adjust: exact;');
   });
 
