@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -76,6 +76,15 @@ import {
   clearBulkCheckpoint,
   type BulkDraftItem,
 } from '../utils/bulkCheckpointStore';
+import {
+  applyTrimSuggestionSafely,
+  generateMarkazAuditReport,
+  reviewSuspiciousTrims,
+  type MarkazAuditMetrics,
+  type MarkazAuditReport,
+  type TrimQaInputItem,
+  type TrimQaResult,
+} from '../src/utils/qaReviewerClient';
 import type {
   CustomQuestion,
   MushafDataset,
@@ -84,6 +93,8 @@ import type {
   SavedQuestionPaper,
   VerificationPolicy,
 } from '../types';
+
+const MarkazQaPanel = lazy(() => import('../src/components/MarkazQaPanel'));
 
 interface MarkazGeneratorPanelProps {
   ownerId: string;
@@ -227,6 +238,16 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const [saveProgress, setSaveProgress] = useState<BulkSaveProgress | null>(null);
   const [committedIds, setCommittedIds] = useState<Set<string>>(new Set());
   const stopSaveRef = useRef(false);
+
+  // AI QA Reviewer state (Free-Tier safe, optional, non-breaking)
+  const [qaLoading, setQaLoading] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [qaResults, setQaResults] = useState<Record<string, TrimQaResult>>({});
+  const [qaTokenLookup, setQaTokenLookup] = useState<
+    Record<string, { itemIndex: number; qIdx: number; tokens: string[] }>
+  >({});
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditReport, setAuditReport] = useState<MarkazAuditReport | null>(null);
 
   // 1-click PDF export state
   const [pdfProgress, setPdfProgress] = useState<BatchPdfProgress | null>(null);
@@ -551,6 +572,10 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       setBatchId(newBatchId);
       setRows(builtRows);
       setScorecard(finalScorecard);
+      setQaError(null);
+      setQaResults({});
+      setQaTokenLookup({});
+      setAuditReport(null);
       if (finalScorecard.redCount > 0) {
         setErrorMsg(
           `Policy v2.2 অডিটে ${toBanglaDigits(finalScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
@@ -568,6 +593,177 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     () => rows.filter((r) => r.generated.audit.status === 'red').length,
     [rows]
   );
+
+  // AI QA: Inspect up to 15 suspicious/edge-case trimmed questions using Token-Index Selection
+  const handleRunTrimQa = async () => {
+    if (rows.length === 0 || qaLoading) return;
+    setQaError(null);
+    setQaLoading(true);
+    try {
+      const DANGLING_CHECK = new Set([
+        'في', 'من', 'على', 'إلى', 'الى', 'عن', 'إلا', 'الا', 'حتى', 'ثم', 'لا', 'ما', 'إن', 'أن',
+      ]);
+      const stripMarks = (w: string) =>
+        w
+          .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200A\u2060]/g, '')
+          .replace(/[أإآٱ]/g, 'ا')
+          .trim();
+
+      const candidates: Array<{ input: TrimQaInputItem; itemIndex: number; qIdx: number }> = [];
+      for (const row of rows) {
+        if (candidates.length >= 15) break;
+        row.generated.selected.questions.forEach((q, qIdx) => {
+          if (candidates.length >= 15) return;
+          const qText = row.paper.quranQuestions[qIdx]?.text || '';
+          if (!qText || !qText.includes('...')) return;
+          const fullText = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
+          if (!fullText) return;
+          const tokens = fullText.split(' ').filter(Boolean);
+          if (tokens.length < 10) return;
+
+          const [opPart, clPart] = qText.split(/\s*\.\.\.\s*/);
+          const opWords = (opPart || '').trim().split(' ').filter(Boolean);
+          const clWords = (clPart || '').trim().split(' ').filter(Boolean);
+          if (opWords.length === 0 || clWords.length === 0) return;
+
+          const lastOp = stripMarks(opWords[opWords.length - 1]);
+          const firstCl = stripMarks(clWords[0]);
+          const isSuspicious =
+            opWords.length <= 5 ||
+            clWords.length <= 4 ||
+            DANGLING_CHECK.has(lastOp) ||
+            DANGLING_CHECK.has(firstCl) ||
+            qIdx > 0;
+
+          if (!isSuspicious) return;
+          const startEndIndex = Math.min(tokens.length - 4, Math.max(2, opWords.length - 1));
+          const endStartIndex = Math.max(startEndIndex + 3, tokens.length - clWords.length);
+          const rangeKey = `${row.docId}_q${qIdx}`;
+          candidates.push({
+            itemIndex: row.index,
+            qIdx,
+            input: { rangeKey, tokens, startEndIndex, endStartIndex },
+          });
+        });
+      }
+
+      if (candidates.length === 0) {
+        setQaError('বর্তমান ব্যাচে সন্দেহজনক কোনো ট্রিম পাওয়া যায়নি।');
+        return;
+      }
+
+      const tokenLookup: Record<string, { itemIndex: number; qIdx: number; tokens: string[] }> = {};
+      for (const c of candidates) {
+        tokenLookup[c.input.rangeKey] = {
+          itemIndex: c.itemIndex,
+          qIdx: c.qIdx,
+          tokens: c.input.tokens,
+        };
+      }
+      const results = await reviewSuspiciousTrims(candidates.map((c) => c.input));
+      const nextMap: Record<string, TrimQaResult> = {};
+      for (const r of results) {
+        if (r.rangeKey) nextMap[r.rangeKey] = r;
+      }
+      setQaTokenLookup((prev) => ({ ...prev, ...tokenLookup }));
+      setQaResults((prev) => ({ ...prev, ...nextMap }));
+    } catch (err: any) {
+      setQaError(err?.message || 'AI ট্রিম যাচাই করা যায়নি।');
+    } finally {
+      setQaLoading(false);
+    }
+  };
+
+  // Apply AI-suggested cut strictly by slicing the original verified Arabic token array
+  const handleApplyQaCut = (rangeKey: string) => {
+    const result = qaResults[rangeKey];
+    const meta = qaTokenLookup[rangeKey];
+    if (!result || !meta) return;
+    const sliced = applyTrimSuggestionSafely(
+      meta.tokens,
+      result.suggestedStartEndIndex,
+      result.suggestedEndStartIndex
+    );
+    if (!sliced) {
+      setQaError('প্রস্তাবিত কাট ইনডেক্স নিরাপদ সীমার বাইরে থাকায় প্রয়োগ করা হয়নি।');
+      return;
+    }
+
+    setRows((prevRows) =>
+      prevRows.map((row) => {
+        if (row.index !== meta.itemIndex) return row;
+        const nextQuestions = row.paper.quranQuestions.map((q, idx) =>
+          idx === meta.qIdx ? { ...q, text: sliced } : q
+        );
+        return {
+          ...row,
+          paper: {
+            ...row.paper,
+            quranQuestions: nextQuestions,
+          },
+        };
+      })
+    );
+    setQaResults((prev) => ({
+      ...prev,
+      [rangeKey]: {
+        ...result,
+        status: 'ok',
+        suggestedStartEndIndex: null,
+        suggestedEndStartIndex: null,
+        reasonBn: 'প্রস্তাবিত কাট সফলভাবে প্রয়োগ করা হয়েছে।',
+      },
+    }));
+  };
+
+  // Compute strictly anonymized MarkazAuditMetrics locally (zero PII or Markaz names)
+  const handleRunMarkazAudit = async () => {
+    if (rows.length === 0 || auditLoading) return;
+    setAuditLoading(true);
+    try {
+      const regionTotals = { start: 0, middle: 0, end: 0 };
+      const seenRanges = new Set<string>();
+      const rangeFreq = new Map<string, number>();
+      let duplicateCount = 0;
+      let balancedPapers = 0;
+
+      for (const row of rows) {
+        const qs = row.generated.selected.questions;
+        if (qs.length >= 3 && qs[1].difficulty !== qs[2].difficulty) {
+          balancedPapers++;
+        }
+        qs.forEach((q) => {
+          regionTotals[q.start_region] = (regionTotals[q.start_region] || 0) + 1;
+          const sig = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
+          if (seenRanges.has(sig)) duplicateCount++;
+          seenRanges.add(sig);
+          rangeFreq.set(sig, (rangeFreq.get(sig) || 0) + 1);
+        });
+      }
+
+      const totalQuestions = Math.max(1, regionTotals.start + regionTotals.middle + regionTotals.end);
+      const topReusedRangesCount = Array.from(rangeFreq.values()).filter((c) => c >= 2).length;
+      const flaggedTrimCount = Object.values(qaResults).filter((r) => r.status === 'flagged').length;
+      const metrics: MarkazAuditMetrics = {
+        totalSets: rows.length,
+        decadeMode: paraGroup,
+        policyViolations: scorecard?.redCount ?? redPaperCount,
+        intraMarkazDuplicates: duplicateCount,
+        regionPercentages: {
+          start: Math.round((regionTotals.start / totalQuestions) * 100),
+          middle: Math.round((regionTotals.middle / totalQuestions) * 100),
+          end: Math.round((regionTotals.end / totalQuestions) * 100),
+        },
+        difficultyBalanceRatio: Number((balancedPapers / Math.max(1, rows.length)).toFixed(2)),
+        topReusedRangesCount,
+        flaggedTrimCount,
+      };
+      const report = await generateMarkazAuditReport(metrics);
+      setAuditReport(report);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
 
   const handleSaveMarkazBatch = async () => {
     if (rows.length === 0 || !approved) return;
@@ -1476,6 +1672,41 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             </div>
           </div>
 
+          {/* AI QA Reviewer Actions */}
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-500">
+              AI গুণগত মান যাচাই (ঐচ্ছিক, বেনামি মেট্রিক্স)
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRunTrimQa}
+                disabled={qaLoading || rows.length === 0}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-900 disabled:opacity-40 transition-colors whitespace-nowrap"
+              >
+                {qaLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>{qaLoading ? 'যাচাই হচ্ছে...' : 'সন্দেহজনক ট্রিম যাচাই করুন (AI QA)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRunMarkazAudit}
+                disabled={auditLoading || rows.length === 0}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-40 transition-colors whitespace-nowrap"
+              >
+                {auditLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                <span>{auditLoading ? 'রিপোর্ট তৈরি...' : 'মারকায অডিট রিপোর্ট (AI)'}</span>
+              </button>
+            </div>
+          </div>
+
           {saveProgress && (
             <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between tabular-nums">
               <span>
@@ -1493,6 +1724,21 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             </div>
           )}
         </section>
+      )}
+
+      {qaError && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
+          <span>{qaError}</span>
+          <button type="button" onClick={() => setQaError(null)}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {auditReport && (
+        <Suspense fallback={null}>
+          <MarkazQaPanel report={auditReport} onClose={() => setAuditReport(null)} />
+        </Suspense>
       )}
 
       {/* Generated Sets Table */}
@@ -1577,9 +1823,46 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                           <p
                             dir="rtl"
                             className="font-arabic text-base leading-[1.9] text-slate-900 bg-slate-50/70 p-2 rounded-lg border border-slate-100"
+                            style={{ letterSpacing: 0 }}
                           >
                             {qText}
                           </p>
+                          {(() => {
+                            const rKey = `${row.docId}_q${qIdx}`;
+                            const qaRes = qaResults[rKey];
+                            if (!qaRes) return null;
+                            const hasSuggestion =
+                              qaRes.suggestedStartEndIndex !== null &&
+                              qaRes.suggestedEndStartIndex !== null;
+                            return (
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] bg-white border-slate-200">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`font-semibold px-1.5 py-0.5 rounded-full ${
+                                      qaRes.status === 'flagged'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-emerald-100 text-emerald-800'
+                                    }`}
+                                  >
+                                    {qaRes.status === 'flagged' ? 'সংশোধন প্রস্তাবিত' : 'ঠিক আছে'}
+                                  </span>
+                                  {qaRes.reasonBn && (
+                                    <span className="text-slate-600">{qaRes.reasonBn}</span>
+                                  )}
+                                </div>
+                                {qaRes.status === 'flagged' && hasSuggestion && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyQaCut(rKey)}
+                                    disabled={isSaved}
+                                    className="font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 border border-teal-200 px-2 py-0.5 rounded-md whitespace-nowrap"
+                                  >
+                                    প্রস্তাবিত কাট প্রয়োগ করুন
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                       );
                     })}
