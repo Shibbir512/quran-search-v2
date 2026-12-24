@@ -55,6 +55,15 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
    - **Exhaustion Fallback Only:** ONLY if all `startLine === 1` (or first-ayah-after-header) slots in the segment are exhausted by `maxReuse` limits may Q1 fall back to Lines `1–5` (top `Start` region). **Q1 MUST NEVER start on Lines `6–15`.**
 2. **Question 2 (Segment 2 — Mutashabihat Focus):** Must come from Segment 2 and include verified mutashabihat (same surah, different surah, or *alfaz-e-mutashabihat*).
 3. **Question 3 (Segment 3 — Overall Balance):** Must come from Segment 3, include verified mutashabihat (distinct from Q2), and balance total difficulty with Q1 & Q2 (e.g., `Easy → Medium → Hard` or `Easy → Hard → Medium`) while preserving strict chronological order (`Q1 < Q2 < Q3`).
+4. **Exact-Duplicate Start Guard & Surah-Start Rendered Prefix Rule (HARD RULE — Addendum to v2.2):**
+   - **Mid-surah exact duplicates (`from_ayah > 1`):** Strictly blocked when normalized full-ayah text repeats verbatim (`count >= 2`) anywhere in the Qur'an (e.g., `26:107`, `26:108`, `26:125`, `26:126`, `54:17`, `55:13`, `77:15`). Candidate selection shifts forward to the next allowed non-duplicate ayah while preserving `10–12` lines and Interior Mutashabihat placement.
+   - **Surah-start exception (`from_ayah === 1`):** Surah openings (including Huruf Muqatta'at like `2:1`, `3:1`, `26:1`, `45:1`, `46:1`) are **NOT** blocked solely because ayah `1` repeats. Uniqueness is enforced on the **rendered opening prefix** flowing into ayah `2`/`3`.
+   - **Auto-Extend on surah-opening collisions:** Colliding surahs sharing an `8`-word opening (`59`/`61` → `12` words; `62`/`64` → `9` words) auto-extend their rendered opening word count (capped at `16` words) in `smartTrimForExamPaper`, keeping the `6`-word ending unchanged and preserving manual trims.
+   - Precomputed in `data/duplicate_ayahs.json` (`276` duplicate ayahs / `96` groups; `2` surah-opening collision groups / `4` surahs) and enforced via `O(1)` lookup in `utils/duplicateStartGuard.ts`.
+5. **Markaz Surah-Start Soft Quota (`2–3` per Markaz Batch — Preference Rule, Subordinate to All Hard Rules):**
+   - In markaz-based generation (`generateMarkazBatch`), aim for **`2` to `3` distinct surah-start questions (`from_ayah === 1`)** per markaz batch across every marhala, distributed across **different sets** (max `1` surah-start question per paper by default; tiny batches scale via `Math.min(3, setCount)`).
+   - Prioritize **least-used** eligible `from_ayah === 1` candidates across the paginated global usage ledger so consecutive markazes rotate through available surah starts, breaking equal-fairness ties `Q1 → Q2 → Q3`.
+   - **Strictly soft / best-effort:** NEVER relax any Policy v2.2 hard rule (Three-Thirds order, `>= 2`-page gap, `10–12` lines, Q1 page-start, Q2/Q3 lines `6–15` + interior Mutashabihat, overlap block, canonical group ID block, `verified_only`, rendered-prefix guard). If boosting a surah start risks a failure or red paper, backtrack cleanly to a regular valid candidate and record `surahStartStats.shortReason`.
 
 ---
 

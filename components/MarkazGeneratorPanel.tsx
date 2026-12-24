@@ -479,6 +479,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 existingOpeningPrefixes: seenOpeningPrefixes,
                 forbiddenMutashabihatPhrases: forbiddenPhrases,
                 maxCollisionStartWords: 10,
+                surahNumber: q.surah_number,
+                fromAyah: q.from_ayah,
               })
             : null;
 
@@ -542,7 +544,10 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         builtRows.push({ index: idx, docId, paper, generated: adjustedGenPaper });
       });
 
-      const finalScorecard = recomputeScorecard(builtRows, usageStats);
+      const finalScorecard = {
+        ...recomputeScorecard(builtRows, usageStats),
+        surahStartStats: result.surahStartStats,
+      };
       setBatchId(newBatchId);
       setRows(builtRows);
       setScorecard(finalScorecard);
@@ -993,6 +998,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             const trimmed = smartTrimForExamPaper(rawArabic, {
               forbiddenMutashabihatPhrases: forbiddenPhrases,
               maxCollisionStartWords: 10,
+              surahNumber: sq.surah_number,
+              fromAyah: sq.from_ayah,
             });
             changed = true;
             return { ...q, text: trimmed.text };
@@ -1402,6 +1409,28 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               )}
             </div>
           </div>
+
+          {scorecard.surahStartStats && (
+            <p
+              className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5"
+              title={scorecard.surahStartStats.shortReason || ''}
+            >
+              <span className="font-semibold text-slate-800">
+                সূরা-শুরু প্রশ্ন (আয়াত ১):{' '}
+                {toBanglaDigits(scorecard.surahStartStats.actual)} টি
+              </span>
+              <span className="text-slate-500">
+                (লক্ষ্য: {toBanglaDigits(scorecard.surahStartStats.targetMin)}–
+                {toBanglaDigits(scorecard.surahStartStats.targetMax)} · যোগ্য পুল:{' '}
+                {toBanglaDigits(scorecard.surahStartStats.poolAvailable)})
+              </span>
+              {scorecard.surahStartStats.shortReason && (
+                <span className="text-amber-700">
+                  — {scorecard.surahStartStats.shortReason}
+                </span>
+              )}
+            </p>
+          )}
 
           {/* Preview Gate Approval & Save */}
           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

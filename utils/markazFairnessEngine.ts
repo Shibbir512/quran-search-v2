@@ -16,7 +16,6 @@ import type {
   DecadeId,
   DecadeMode,
   DifficultyLevel,
-  MushafPage,
   MutashabihatEntry,
   PageRegion,
   QuestionHistoryRecord,
@@ -45,6 +44,7 @@ import {
   type PageRange,
 } from '../src/lib/divisionSegments';
 import { getVerifiedPageRecord } from './mushafDataStore';
+import { isAllowedQuestionStart } from './duplicateStartGuard';
 import {
   emptyUsageStats,
   getTopReusedRanges,
@@ -93,9 +93,28 @@ export interface MarkazAuditScorecard {
   difficultyBalance: Record<DifficultyLevel, number>;
   difficultyBalancePct: Record<DifficultyLevel, number>;
   topReusedRanges: ReusedRangeSummary[];
+  surahStartStats?: SurahStartStats;
 }
 
 export type MarkazParaGroup = DecadeMode | 'p20_12' | 'p20_23' | 'p20_13';
+
+export interface SurahStartQuotaOptions {
+  /** Soft minimum distinct surah-start (from_ayah === 1) questions per markaz batch. Default: 2. */
+  targetMin?: number;
+  /** Soft maximum distinct surah-start (from_ayah === 1) questions per markaz batch. Default: 3. */
+  targetMax?: number;
+  /** Maximum surah-start questions inside any single exam paper. Default: 1. */
+  maxPerPaper?: number;
+}
+
+export interface SurahStartStats {
+  targetMin: number;
+  targetMax: number;
+  actual: number;
+  poolAvailable: number;
+  selectedRefs: string[];
+  shortReason?: string;
+}
 
 export interface MarkazGenerationOptions {
   markazCode: string;
@@ -111,6 +130,7 @@ export interface MarkazGenerationOptions {
   examDate?: string;
   maxRegenerateAttempts?: number;
   eligibleRange?: EligibleRangeConfig;
+  surahStartQuota?: SurahStartQuotaOptions;
 }
 
 export interface MarkazGenerationResult {
@@ -118,6 +138,7 @@ export interface MarkazGenerationResult {
   auditScorecard: MarkazAuditScorecard;
   nextUsageStatsPreview: QuestionUsageStats;
   markazSeed: number;
+  surahStartStats: SurahStartStats;
 }
 
 export interface MarkazAuditContext {
@@ -242,12 +263,40 @@ function hasAnySpanOverlap(candidate: AyahSpanRef, usedSpans: AyahSpanRef[]): bo
 
 function buildPageFirstAyahLines(context: PolicyEngineContext): Map<number, number> {
   const map = new Map<number, number>();
-  const maybePages: MushafPage[] | undefined =
-    (context as { mushafDataset?: { pages?: MushafPage[] } }).mushafDataset?.pages;
-  if (Array.isArray(maybePages)) {
-    for (const p of maybePages) {
-      map.set(p.page_number, getFirstAyahLineOnPage(p));
+  if (context.mushafIndex?.pagesByNumber) {
+    for (const [pageNum, page] of context.mushafIndex.pagesByNumber.entries()) {
+      map.set(pageNum, getFirstAyahLineOnPage(page));
     }
+  }
+  return map;
+}
+
+interface SurahStartGlobalUsage {
+  totalCount: number;
+  usedInPrevMarkaz: boolean;
+}
+
+/**
+ * Aggregates global usage at the surah level for `from_ayah === 1` ranges
+ * so consecutive markazes rotate across distinct surahs rather than merely
+ * switching range length (e.g., 15:1-10 -> 15:1-11).
+ */
+function buildSurahStartGlobalUsage(
+  usageStats: QuestionUsageStats,
+  previousMarkazId?: string
+): Map<number, SurahStartGlobalUsage> {
+  const map = new Map<number, SurahStartGlobalUsage>();
+  for (const [rangeKey, stat] of Object.entries(usageStats.ranges || {})) {
+    if (!stat || stat.totalCount <= 0) continue;
+    const match = /^(\d+):1-\d+$/.exec(rangeKey);
+    if (!match) continue;
+    const surah = Number(match[1]);
+    const prev = map.get(surah) ?? { totalCount: 0, usedInPrevMarkaz: false };
+    prev.totalCount += stat.totalCount;
+    if (previousMarkazId && stat.lastMarkazId === previousMarkazId) {
+      prev.usedInPrevMarkaz = true;
+    }
+    map.set(surah, prev);
   }
   return map;
 }
@@ -356,6 +405,10 @@ function rankCandidatesForMarkaz(
   for (const c of pool) {
     // Hard Policy v2.2 length check: strictly 10-12 Mushaf lines
     if (c.metrics.line_count < 10 || c.metrics.line_count > 12) continue;
+
+    // Exact-Duplicate Start Guard & Surah-Start Exception:
+    // allow from_ayah === 1 (validated via rendered prefix); reject mid-surah verbatim duplicates.
+    if (!isAllowedQuestionStart(c.surah_number, c.from_ayah)) continue;
 
     // Hard Policy v2.2 Three-Thirds page segment filter
     if (allowedRanges && !isPageInRanges(c.metrics.start_page, allowedRanges)) continue;
@@ -473,7 +526,8 @@ function rankCandidatesForMarkaz(
 /**
  * Picks the best candidate respecting the optimal fairness tier (intraUsed,
  * mutAllIntraUsed, fromPrevMarkaz, globalRangeCount) FIRST, and applying
- * region-diversity / difficulty balance ONLY within that lowest-usage tier.
+ * region-diversity / difficulty balance / soft surah-start deferral ONLY
+ * within that lowest-usage tier.
  */
 function isSameOptimalFairnessTier(item: RankedCandidate, top: RankedCandidate): boolean {
   return (
@@ -482,6 +536,166 @@ function isSameOptimalFairnessTier(item: RankedCandidate, top: RankedCandidate):
     item.fromPrevMarkaz === top.fromPrevMarkaz &&
     item.globalRangeCount === top.globalRangeCount
   );
+}
+
+/**
+ * Counts distinct surah numbers (`from_ayah === 1`) that have at least one
+ * strictly Policy v2.2-eligible candidate in Q1 (page-start), Q2 (L6-15 + interior mut),
+ * or Q3 (L6-15 + interior mut) across the marhala's segments and decades.
+ */
+function computeEligibleSurahStartPoolCount(
+  context: PolicyEngineContext,
+  paraGroup: MarkazParaGroup,
+  divSegments: DivisionThirds,
+  pageFirstAyahLines: Map<number, number>
+): number {
+  const slotDecades = ((): { q1: DecadeId[]; q2: DecadeId[]; q3: DecadeId[] } => {
+    switch (paraGroup) {
+      case '1-10':
+        return { q1: ['1-10'], q2: ['1-10'], q3: ['1-10'] };
+      case '11-20':
+        return { q1: ['11-20'], q2: ['11-20'], q3: ['11-20'] };
+      case '21-30':
+        return { q1: ['21-30'], q2: ['21-30'], q3: ['21-30'] };
+      case 'p20_12':
+        return { q1: ['1-10'], q2: ['1-10', '11-20'], q3: ['11-20'] };
+      case 'p20_23':
+        return { q1: ['11-20'], q2: ['11-20', '21-30'], q3: ['21-30'] };
+      case 'p20_13':
+        return { q1: ['1-10'], q2: ['1-10', '21-30'], q3: ['21-30'] };
+      case 'all_three':
+      default:
+        return { q1: ['1-10'], q2: ['11-20'], q3: ['21-30'] };
+    }
+  })();
+
+  const distinctSurahs = new Set<number>();
+
+  for (const d of slotDecades.q1) {
+    for (const c of context.candidatesByDecade.get(d) || []) {
+      if (c.from_ayah !== 1) continue;
+      if (c.metrics.line_count < 10 || c.metrics.line_count > 12) continue;
+      if (!isAllowedQuestionStart(c.surah_number, c.from_ayah)) continue;
+      if (!isPageInRanges(c.metrics.start_page, divSegments.q1Ranges)) continue;
+      if (c.hasComplexMutashabihat) continue;
+      const firstLine = pageFirstAyahLines.get(c.metrics.start_page) ?? 1;
+      if (!isValidQ1PageStart(c.metrics.start_line, firstLine, { allowStartRegionFallback: false })) {
+        continue;
+      }
+      distinctSurahs.add(c.surah_number);
+    }
+  }
+
+  const checkMidEndSlot = (decs: DecadeId[], ranges: PageRange[]) => {
+    for (const d of decs) {
+      for (const c of context.candidatesByDecade.get(d) || []) {
+        if (c.from_ayah !== 1) continue;
+        if (c.metrics.line_count < 10 || c.metrics.line_count > 12) continue;
+        if (!isAllowedQuestionStart(c.surah_number, c.from_ayah)) continue;
+        if (!isPageInRanges(c.metrics.start_page, ranges)) continue;
+        if (c.metrics.start_line < 6 || c.metrics.start_line > 15) continue;
+        if (!c.middleMutashabihat.some((m) => m.primary_ayah > c.from_ayah && m.primary_ayah < c.to_ayah)) {
+          continue;
+        }
+        distinctSurahs.add(c.surah_number);
+      }
+    }
+  };
+
+  checkMidEndSlot(slotDecades.q2, divSegments.q2Ranges);
+  checkMidEndSlot(slotDecades.q3, divSegments.q3Ranges);
+
+  return distinctSurahs.size;
+}
+
+/**
+ * Picks the highest-fairness unused surah-start (`from_ayah === 1`) candidate
+ * for a given slot, strictly respecting Policy v2.2 rules (Q1 strict page-start;
+ * Q2/Q3 strictly lines 6-15 + interior Mutashabihat), rotating by distinct
+ * surah global usage first.
+ */
+function pickBestSurahStartCandidate(
+  ranked: RankedCandidate[],
+  role: 'q1' | 'q2' | 'q3',
+  usedSurahStartsInMarkaz: Set<number>,
+  surahStartGlobalUsage: Map<number, SurahStartGlobalUsage>
+): RankedCandidate | null {
+  const eligible: RankedCandidate[] = [];
+  for (const r of ranked) {
+    if (r.candidate.from_ayah !== 1) continue;
+    if (r.intraUsed > 0) continue;
+    if (usedSurahStartsInMarkaz.has(r.candidate.surah_number)) continue;
+    if (role === 'q1') {
+      if (r.q1StrictPageStart !== 0) continue;
+    } else {
+      if (r.mutAllIntraUsed > 0) continue;
+      if (r.candidate.metrics.start_line < 6 || r.candidate.metrics.start_line > 15) continue;
+    }
+    eligible.push(r);
+  }
+  if (eligible.length === 0) return null;
+
+  eligible.sort((a, b) => {
+    const aSu = surahStartGlobalUsage.get(a.candidate.surah_number);
+    const bSu = surahStartGlobalUsage.get(b.candidate.surah_number);
+    const aPrev = aSu?.usedInPrevMarkaz ? 1 : 0;
+    const bPrev = bSu?.usedInPrevMarkaz ? 1 : 0;
+    if (aPrev !== bPrev) return aPrev - bPrev;
+    const aTotal = aSu?.totalCount ?? 0;
+    const bTotal = bSu?.totalCount ?? 0;
+    if (aTotal !== bTotal) return aTotal - bTotal;
+    if (a.fromPrevMarkaz !== b.fromPrevMarkaz) return a.fromPrevMarkaz - b.fromPrevMarkaz;
+    if (a.globalRangeCount !== b.globalRangeCount) return a.globalRangeCount - b.globalRangeCount;
+    if (a.globalMutCount !== b.globalMutCount) return a.globalMutCount - b.globalMutCount;
+    return a.tie - b.tie;
+  });
+
+  return eligible[0];
+}
+
+/**
+ * Within the same optimal fairness tier, optionally prefers non-surah-start
+ * (`from_ayah > 1`) candidates so the markaz stays cleanly inside the soft
+ * 2-3 quota and max 1 surah-start per paper without ever overriding fairness.
+ */
+function preferNonSurahStartInTier(
+  ranked: RankedCandidate[],
+  shouldDeferSurahStart: boolean
+): RankedCandidate[] {
+  if (!shouldDeferSurahStart || ranked.length <= 1) return ranked;
+  const top = ranked[0];
+  const sameTier = ranked.filter((r) => isSameOptimalFairnessTier(r, top));
+  if (sameTier.every((r) => r.candidate.from_ayah === 1)) return ranked;
+  const regular = sameTier.filter((r) => r.candidate.from_ayah > 1);
+  const starts = sameTier.filter((r) => r.candidate.from_ayah === 1);
+  const rest = ranked.slice(sameTier.length);
+  return [...regular, ...starts, ...rest];
+}
+
+function compareSurahStartFairness(
+  a: { slot: 'q1' | 'q2' | 'q3'; entry: RankedCandidate },
+  b: { slot: 'q1' | 'q2' | 'q3'; entry: RankedCandidate },
+  surahStartGlobalUsage: Map<number, SurahStartGlobalUsage>
+): number {
+  const aSu = surahStartGlobalUsage.get(a.entry.candidate.surah_number);
+  const bSu = surahStartGlobalUsage.get(b.entry.candidate.surah_number);
+  const aPrev = aSu?.usedInPrevMarkaz ? 1 : 0;
+  const bPrev = bSu?.usedInPrevMarkaz ? 1 : 0;
+  if (aPrev !== bPrev) return aPrev - bPrev;
+  const aTotal = aSu?.totalCount ?? 0;
+  const bTotal = bSu?.totalCount ?? 0;
+  if (aTotal !== bTotal) return aTotal - bTotal;
+  if (a.entry.fromPrevMarkaz !== b.entry.fromPrevMarkaz) {
+    return a.entry.fromPrevMarkaz - b.entry.fromPrevMarkaz;
+  }
+  if (a.entry.globalRangeCount !== b.entry.globalRangeCount) {
+    return a.entry.globalRangeCount - b.entry.globalRangeCount;
+  }
+  if (a.entry.globalMutCount !== b.entry.globalMutCount) {
+    return a.entry.globalMutCount - b.entry.globalMutCount;
+  }
+  const slotOrder = { q1: 0, q2: 1, q3: 2 };
+  return slotOrder[a.slot] - slotOrder[b.slot];
 }
 
 function toSelectedItem(
@@ -548,10 +762,15 @@ export function auditMarkazPaper(
   const [q1, q2, q3] = selected.questions;
   const allQs = [q1, q2, q3];
 
-  // Hard check 1: Length strictly 10-12 Mushaf lines
+  // Hard check 1: Length strictly 10-12 Mushaf lines & Exact-Duplicate Start Guard
   allQs.forEach((q, idx) => {
     if (q.line_count < 10 || q.line_count > 12) {
       hardErrors.push(`প্রশ্ন ${idx + 1}: লাইন সংখ্যা ${q.line_count} (অবশ্যই ১০–১২ লাইন হতে হবে)।`);
+    }
+    if (!isAllowedQuestionStart(q.surah_number, q.from_ayah)) {
+      hardErrors.push(
+        `প্রশ্ন ${idx + 1}: শুরুর আয়াত (${q.surah_number}:${q.from_ayah}) কুরআনে হুবহু পুনরাবৃত্ত (Exact-Duplicate Start Guard)।`
+      );
     }
   });
 
@@ -824,7 +1043,26 @@ export function generateMarkazBatch(
   const usedSpansInMarkaz: AyahSpanRef[] = [];
   const usedMutsInMarkaz = new Set<string>();
   const usedGroupsInMarkaz = new Set<string>();
+  const usedSurahStartsInMarkaz = new Set<number>();
   const generatedPapers: MarkazGeneratedPaper[] = [];
+
+  // Soft Surah-Start Quota (best-effort, subordinate to all Policy v2.2 hard rules)
+  const rawMin = Math.max(0, Math.floor(options.surahStartQuota?.targetMin ?? 2));
+  const rawMax = Math.max(rawMin, Math.floor(options.surahStartQuota?.targetMax ?? 3));
+  const effectiveTargetMax = Math.min(rawMax, safeSetCount);
+  const effectiveTargetMin = Math.min(rawMin, safeSetCount);
+  const maxSurahStartsPerPaper = Math.max(
+    1,
+    Math.floor(options.surahStartQuota?.maxPerPaper ?? 1)
+  );
+  const surahStartPoolAvailable = computeEligibleSurahStartPoolCount(
+    context,
+    options.paraGroup,
+    divSegments,
+    pageFirstAyahLines
+  );
+  const surahStartGlobalUsage = buildSurahStartGlobalUsage(usageStats, previousMarkazId);
+  let surahStartBacktrackCount = 0;
 
   for (let setIdx = 0; setIdx < safeSetCount; setIdx++) {
     const [d1, d2, d3] = getDecadesForModeAndSet(options.paraGroup, setIdx);
@@ -832,12 +1070,17 @@ export function generateMarkazBatch(
     const pool2 = context.candidatesByDecade.get(d2) || [];
     const pool3 = context.candidatesByDecade.get(d3) || [];
 
-    let bestResult: MarkazGeneratedPaper | null = null;
-    let bestAttempts = 1;
+    const wantsSurahStartOnSet =
+      rawMax > 0 &&
+      usedSurahStartsInMarkaz.size < effectiveTargetMax &&
+      surahStartPoolAvailable > usedSurahStartsInMarkaz.size;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      bestAttempts = attempt;
-      const attemptSeed = (markazSeed + setIdx * 131 + (attempt - 1) * 997) >>> 0;
+    const assemblePaper = (
+      attemptSeed: number,
+      bestAttempts: number,
+      boostSlot: 'q1' | 'q2' | 'q3' | 'none',
+      deferExtraSurahStarts: boolean
+    ): MarkazGeneratedPaper | null => {
       const rng = createSeededRng(attemptSeed);
 
       // Q1 Policy v2.2: strict first-line-of-page first; fall back to Lines 1–5 only when exhausted
@@ -892,11 +1135,27 @@ export function generateMarkazBatch(
         );
       }
 
-      const q1Cand = rankedQ1[0].candidate;
+      let paperSurahStarts = 0;
+      let q1Cand: RangeCandidate;
+      if (boostSlot === 'q1') {
+        const boostedQ1 = pickBestSurahStartCandidate(
+          rankedQ1,
+          'q1',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (!boostedQ1) return null;
+        q1Cand = boostedQ1.candidate;
+      } else {
+        const orderedQ1 = preferNonSurahStartInTier(rankedQ1, deferExtraSurahStarts);
+        q1Cand = orderedQ1[0].candidate;
+      }
+      if (q1Cand.from_ayah === 1) paperSurahStarts++;
+
       const remainingForQ2 = new Set<PageRegion>(['middle', 'end']);
       remainingForQ2.delete(q1Cand.metrics.start_region);
 
-      const rankedQ2 = rankCandidatesForMarkaz(
+      const rankedQ2Raw = rankCandidatesForMarkaz(
         pool2,
         'q2',
         usedRangesInMarkaz,
@@ -917,30 +1176,50 @@ export function generateMarkazBatch(
           r.candidate.metrics.start_page - q1Cand.metrics.start_page >= 2
       );
 
-      if (rankedQ2.length === 0) {
+      if (rankedQ2Raw.length === 0) {
+        if (boostSlot !== 'none') return null;
         throw new Error(
           `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ২য় প্রশ্ন (ভেতরে যাচাইকৃত মুতাশাবিহাত, ১০–১২ লাইন, Q1 থেকে >=২ পেইজ ব্যবধান) পাওয়া যায়নি।`
         );
       }
 
-      // Apply region diversity ONLY within the optimal fairness tier (never override totalCount!)
-      const q2Top = rankedQ2[0];
-      const q2RankedMatch =
-        rankedQ2.find(
-          (r) =>
-            isSameOptimalFairnessTier(r, q2Top) &&
-            r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-            pickBestUnusedMutashabihat(
-              r.candidate,
-              usedMutsInMarkaz,
-              usedGroupsInMarkaz,
-              new Set(),
-              new Set(),
-              usageStats,
-              previousMarkazId
-            ) !== null
-        ) ?? q2Top;
-      const q2Cand = q2RankedMatch.candidate;
+      const deferQ2Start = deferExtraSurahStarts || paperSurahStarts >= maxSurahStartsPerPaper;
+      const rankedQ2 =
+        boostSlot === 'q2' ? rankedQ2Raw : preferNonSurahStartInTier(rankedQ2Raw, deferQ2Start);
+
+      let q2Cand: RangeCandidate;
+      if (boostSlot === 'q2') {
+        const boostedQ2 = pickBestSurahStartCandidate(
+          rankedQ2Raw,
+          'q2',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (!boostedQ2) return null;
+        q2Cand = boostedQ2.candidate;
+      } else {
+        // Apply region diversity ONLY within the optimal fairness tier (never override totalCount!)
+        const q2Top = rankedQ2[0];
+        const q2RankedMatch =
+          rankedQ2.find(
+            (r) =>
+              isSameOptimalFairnessTier(r, q2Top) &&
+              !(deferQ2Start && r.candidate.from_ayah === 1) &&
+              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+              pickBestUnusedMutashabihat(
+                r.candidate,
+                usedMutsInMarkaz,
+                usedGroupsInMarkaz,
+                new Set(),
+                new Set(),
+                usageStats,
+                previousMarkazId
+              ) !== null
+          ) ?? q2Top;
+        q2Cand = q2RankedMatch.candidate;
+      }
+      if (q2Cand.from_ayah === 1) paperSurahStarts++;
+
       const q2Mut = pickBestUnusedMutashabihat(
         q2Cand,
         usedMutsInMarkaz,
@@ -960,7 +1239,7 @@ export function generateMarkazBatch(
       remainingForQ3.delete(q1Cand.metrics.start_region);
       remainingForQ3.delete(q2Cand.metrics.start_region);
 
-      const rankedQ3 = rankCandidatesForMarkaz(
+      const rankedQ3Raw = rankCandidatesForMarkaz(
         pool3,
         'q3',
         usedRangesInMarkaz,
@@ -986,47 +1265,63 @@ export function generateMarkazBatch(
           r.candidate.metrics.start_page - q2Cand.metrics.start_page >= 2
       );
 
-      if (rankedQ3.length === 0) {
-        if (attempt < maxAttempts) continue;
-        throw new Error(
-          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ৩য় প্রশ্ন (ভিন্ন মুতাশাবিহাত গ্রুপ, ১০–১২ লাইন, Q2 থেকে >=২ পেইজ ব্যবধান) পাওয়া যায়নি।`
-        );
+      if (rankedQ3Raw.length === 0) {
+        return null;
       }
 
-      // Strongly prefer Q3 with a third distinct region & balanced difficulty ONLY inside top fairness tier
-      const q3Top = rankedQ3[0];
-      const q2Diff =
-        q2Mut && q2Mut.difficulty >= 4
-          ? 'hard'
-          : q2Cand.difficulty === 'easy'
-            ? 'medium'
-            : q2Cand.difficulty;
+      const deferQ3Start = deferExtraSurahStarts || paperSurahStarts >= maxSurahStartsPerPaper;
+      const rankedQ3 =
+        boostSlot === 'q3' ? rankedQ3Raw : preferNonSurahStartInTier(rankedQ3Raw, deferQ3Start);
 
-      const q3CandidateEntry =
-        rankedQ3.find((r) => {
-          if (!isSameOptimalFairnessTier(r, q3Top)) return false;
-          const rDiff = r.candidate.difficulty === 'easy' ? 'medium' : r.candidate.difficulty;
-          return (
-            r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-            r.candidate.metrics.start_region !== q2Cand.metrics.start_region &&
-            rDiff !== q2Diff
-          );
-        }) ??
-        rankedQ3.find(
-          (r) =>
-            isSameOptimalFairnessTier(r, q3Top) &&
-            r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
-            r.candidate.metrics.start_region !== q2Cand.metrics.start_region
-        ) ??
-        rankedQ3.find(
-          (r) =>
-            isSameOptimalFairnessTier(r, q3Top) &&
-            (r.candidate.metrics.start_region !== q1Cand.metrics.start_region ||
-              r.candidate.metrics.start_region !== q2Cand.metrics.start_region)
-        ) ??
-        q3Top;
+      let q3Cand: RangeCandidate;
+      if (boostSlot === 'q3') {
+        const boostedQ3 = pickBestSurahStartCandidate(
+          rankedQ3Raw,
+          'q3',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (!boostedQ3) return null;
+        q3Cand = boostedQ3.candidate;
+      } else {
+        // Strongly prefer Q3 with a third distinct region & balanced difficulty ONLY inside top fairness tier
+        const q3Top = rankedQ3[0];
+        const q2Diff =
+          q2Mut && q2Mut.difficulty >= 4
+            ? 'hard'
+            : q2Cand.difficulty === 'easy'
+              ? 'medium'
+              : q2Cand.difficulty;
 
-      const q3Cand = q3CandidateEntry.candidate;
+        const q3CandidateEntry =
+          rankedQ3.find((r) => {
+            if (!isSameOptimalFairnessTier(r, q3Top)) return false;
+            if (deferQ3Start && r.candidate.from_ayah === 1) return false;
+            const rDiff = r.candidate.difficulty === 'easy' ? 'medium' : r.candidate.difficulty;
+            return (
+              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+              r.candidate.metrics.start_region !== q2Cand.metrics.start_region &&
+              rDiff !== q2Diff
+            );
+          }) ??
+          rankedQ3.find(
+            (r) =>
+              isSameOptimalFairnessTier(r, q3Top) &&
+              !(deferQ3Start && r.candidate.from_ayah === 1) &&
+              r.candidate.metrics.start_region !== q1Cand.metrics.start_region &&
+              r.candidate.metrics.start_region !== q2Cand.metrics.start_region
+          ) ??
+          rankedQ3.find(
+            (r) =>
+              isSameOptimalFairnessTier(r, q3Top) &&
+              !(deferQ3Start && r.candidate.from_ayah === 1) &&
+              (r.candidate.metrics.start_region !== q1Cand.metrics.start_region ||
+                r.candidate.metrics.start_region !== q2Cand.metrics.start_region)
+          ) ??
+          q3Top;
+        q3Cand = q3CandidateEntry.candidate;
+      }
+
       const q3Mut = pickBestUnusedMutashabihat(
         q3Cand,
         usedMutsInMarkaz,
@@ -1107,23 +1402,123 @@ export function generateMarkazBatch(
         mutashabihatIds: audit.chosenMutashabihatIds,
       };
 
-      const candidatePaper: MarkazGeneratedPaper = {
+      return {
         setIndex: setIdx,
         selected,
         audit,
         seedUsed: attemptSeed,
         usageRef,
       };
+    };
+
+    let bestResult: MarkazGeneratedPaper | null = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const attemptSeed = (markazSeed + setIdx * 131 + (attempt - 1) * 997) >>> 0;
+      let candidatePaper: MarkazGeneratedPaper | null = null;
+
+      // Soft Quota Step: when this markaz still wants a surah start, pick the least-used
+      // eligible slot across Q1 -> Q2 -> Q3 (never overriding hard rules; backtrack cleanly on failure).
+      if (wantsSurahStartOnSet) {
+        const probeRng = createSeededRng(attemptSeed);
+        const probeQ1 = rankCandidatesForMarkaz(
+          pool1,
+          'q1',
+          usedRangesInMarkaz,
+          usedSpansInMarkaz,
+          usedMutsInMarkaz,
+          usedGroupsInMarkaz,
+          usageStats,
+          previousMarkazId,
+          probeRng,
+          {
+            allowedRanges: divSegments.q1Ranges,
+            pageFirstAyahLines,
+            preferredRegions: new Set<PageRegion>(['start']),
+            allowQ1StartRegionFallback: false,
+          }
+        );
+        const probeQ2 = rankCandidatesForMarkaz(
+          pool2,
+          'q2',
+          usedRangesInMarkaz,
+          usedSpansInMarkaz,
+          usedMutsInMarkaz,
+          usedGroupsInMarkaz,
+          usageStats,
+          previousMarkazId,
+          probeRng,
+          { allowedRanges: divSegments.q2Ranges }
+        );
+        const probeQ3 = rankCandidatesForMarkaz(
+          pool3,
+          'q3',
+          usedRangesInMarkaz,
+          usedSpansInMarkaz,
+          usedMutsInMarkaz,
+          usedGroupsInMarkaz,
+          usageStats,
+          previousMarkazId,
+          probeRng,
+          { allowedRanges: divSegments.q3Ranges }
+        );
+
+        const slotOptions: Array<{ slot: 'q1' | 'q2' | 'q3'; entry: RankedCandidate }> = [];
+        const b1 = pickBestSurahStartCandidate(
+          probeQ1,
+          'q1',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (b1) slotOptions.push({ slot: 'q1', entry: b1 });
+        const b2 = pickBestSurahStartCandidate(
+          probeQ2,
+          'q2',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (b2) slotOptions.push({ slot: 'q2', entry: b2 });
+        const b3 = pickBestSurahStartCandidate(
+          probeQ3,
+          'q3',
+          usedSurahStartsInMarkaz,
+          surahStartGlobalUsage
+        );
+        if (b3) slotOptions.push({ slot: 'q3', entry: b3 });
+
+        slotOptions.sort((a, b) => compareSurahStartFairness(a, b, surahStartGlobalUsage));
+
+        for (const opt of slotOptions) {
+          const boosted = assemblePaper(attemptSeed, attempt, opt.slot, true);
+          if (boosted && boosted.audit.status !== 'red') {
+            candidatePaper = boosted;
+            break;
+          }
+          surahStartBacktrackCount++;
+        }
+      }
+
+      if (!candidatePaper) {
+        const deferSurahStarts = usedSurahStartsInMarkaz.size >= effectiveTargetMax;
+        candidatePaper = assemblePaper(attemptSeed, attempt, 'none', deferSurahStarts);
+      }
+
+      if (!candidatePaper) {
+        if (attempt < maxAttempts) continue;
+        throw new Error(
+          `NO_VALID_COMBINATION: পারা গ্রুপ ${options.paraGroup} এর জন্য বৈধ ৩য় প্রশ্ন (ভিন্ন মুতাশাবিহাত গ্রুপ, ১০–১২ লাইন, Q2 থেকে >=২ পেইজ ব্যবধান) পাওয়া যায়নি।`
+        );
+      }
 
       if (
         !bestResult ||
-        (bestResult.audit.status === 'red' && audit.status !== 'red') ||
-        (bestResult.audit.status === 'yellow' && audit.status === 'green')
+        (bestResult.audit.status === 'red' && candidatePaper.audit.status !== 'red') ||
+        (bestResult.audit.status === 'yellow' && candidatePaper.audit.status === 'green')
       ) {
         bestResult = candidatePaper;
       }
 
-      if (audit.status !== 'red') {
+      if (candidatePaper.audit.status !== 'red') {
         break;
       }
     }
@@ -1140,6 +1535,9 @@ export function generateMarkazBatch(
           from_ayah: q.from_ayah,
           to_ayah: q.to_ayah,
         });
+        if (q.from_ayah === 1) {
+          usedSurahStartsInMarkaz.add(q.surah_number);
+        }
       }
       for (const mId of bestResult.usageRef.mutashabihatIds) {
         usedMutsInMarkaz.add(mId);
@@ -1150,17 +1548,58 @@ export function generateMarkazBatch(
     }
   }
 
+  // Build Surah-Start telemetry directly from final generated papers
+  const selectedRefs: string[] = [];
+  const distinctSelectedSurahs = new Set<number>();
+  for (const p of generatedPapers) {
+    p.selected.questions.forEach((q, qIdx) => {
+      if (q.from_ayah === 1) {
+        distinctSelectedSurahs.add(q.surah_number);
+        selectedRefs.push(
+          `${q.surah_number}:${q.from_ayah}-${q.to_ayah} (p${q.online_page}, Q${qIdx + 1})`
+        );
+      }
+    });
+  }
+  const actualSurahStarts = distinctSelectedSurahs.size;
+  let shortReason: string | undefined;
+  if (actualSurahStarts < effectiveTargetMin) {
+    if (surahStartPoolAvailable === 0) {
+      shortReason =
+        'এই মারহালার যাচাইকৃত পুলে Policy v2.2 অনুযায়ী কোনো বৈধ সূরা-শুরুর (আয়াত ১) প্রশ্ন পাওয়া যায়নি।';
+    } else if (surahStartPoolAvailable < effectiveTargetMin) {
+      shortReason = `এই মারহালার যাচাইকৃত পুলে Policy v2.2 অনুযায়ী কেবল ${surahStartPoolAvailable}টি বৈধ সূরা-শুরুর (আয়াত ১) প্রশ্ন রয়েছে (লক্ষ্য: ${effectiveTargetMin}–${effectiveTargetMax}টি)।`;
+    } else if (surahStartBacktrackCount > 0) {
+      shortReason =
+        'কঠোর Policy v2.2 নিয়ম (ধারাবাহিকতা, ন্যূনতম ২ পেইজ ব্যবধান ও মুতাশাবিহাত গ্রুপ স্বাতন্ত্র্য) রক্ষার্থে অতিরিক্ত সূরা-শুরু বাদ দিয়ে নিরাপদ প্রশ্ন নেওয়া হয়েছে।';
+    } else {
+      shortReason = `ব্যবহৃত স্লট ও মারকাযের সেট-সংখ্যার কারণে ${actualSurahStarts}টি সূরা-শুরুর প্রশ্ন অন্তর্ভুক্ত হয়েছে (লক্ষ্য: ${effectiveTargetMin}–${effectiveTargetMax}টি)।`;
+    }
+  }
+  const surahStartStats: SurahStartStats = {
+    targetMin: effectiveTargetMin,
+    targetMax: effectiveTargetMax,
+    actual: actualSurahStarts,
+    poolAvailable: surahStartPoolAvailable,
+    selectedRefs,
+    ...(shortReason ? { shortReason } : {}),
+  };
+
   const nextUsageStatsPreview = incrementUsageStats(
     usageStats,
     markazId,
     generatedPapers.map((p) => p.usageRef)
   );
-  const auditScorecard = buildScorecard(generatedPapers, usageStats);
+  const auditScorecard: MarkazAuditScorecard = {
+    ...buildScorecard(generatedPapers, usageStats),
+    surahStartStats,
+  };
 
   return {
     papers: generatedPapers,
     auditScorecard,
     nextUsageStatsPreview,
     markazSeed,
+    surahStartStats,
   };
 }
