@@ -24,6 +24,7 @@ import {
   A5PrintBatch,
   QuestionPaperPrintView,
 } from '../src/components/QuestionPaperPrintView';
+import { PrintPortal } from '../src/components/PrintPortal';
 import {
   MarkazPrintSection,
   type DivisionKey,
@@ -376,7 +377,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     });
 
     requestAnimationFrame(() => {
-      waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+      waitForPrintAssets(document.querySelector('.tanjim-print-portal') || document.querySelector('.print-area')).then(() => {
         if (afterPrintRef.current === wrapped) {
           window.print();
         }
@@ -424,7 +425,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     });
 
     requestAnimationFrame(() => {
-      waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+      waitForPrintAssets(document.querySelector('.tanjim-print-portal') || document.querySelector('.print-area')).then(() => {
         if (afterPrintRef.current === wrapped) {
           window.print();
         }
@@ -564,7 +565,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
         successNotice: `✓ এই প্রশ্নসেটটি "${resolvedPrintPaper.madrasaName}"-এর জন্য ${toBanglaDigits(safeCopyCount)} কপি প্রিন্ট হয়েছে এবং হিস্ট্রিতে সংরক্ষিত হয়েছে।`,
       });
     });
-    waitForPrintAssets(document.querySelector('.print-area')).then(() => {
+    waitForPrintAssets(document.querySelector('.tanjim-print-portal') || document.querySelector('.print-area')).then(() => {
       if (afterPrintRef.current === wrapped) {
         window.print();
       }
@@ -612,13 +613,13 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
     </div>
   ) : null;
 
-  // Dedicated print-only DOM for Question Bank multi-set printing (1 pre-cut A5 landscape sheet per paper)
+  // Dedicated print-only portal for Question Bank multi-set printing (1 pre-cut A5 landscape sheet per paper)
   if (activeMultiPrintPapers && activeMultiPrintPapers.length > 0) {
     return (
       <>
-        <div className="print-area">
+        <PrintPortal active={true}>
           <A5PrintBatch papers={activeMultiPrintPapers.map(toQuestionPaperProps)} />
-        </div>
+        </PrintPortal>
         {confirmPrintDialog}
       </>
     );
@@ -662,7 +663,7 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
           </Suspense>
         )}
 
-        <div className="max-w-6xl space-y-5">
+        <div className="max-w-6xl space-y-5 print:space-y-0">
           {confirmPrintDialog}
           {/* Mode Tabs: Markaz-wise Print Center (new default) vs Saved Question Bank Sets */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
@@ -1375,18 +1376,19 @@ const PrintablePaperView: React.FC<PrintablePaperViewProps> = ({
 
         {/* Live Pre-Cut A5 Landscape Sheet (210mm × 147mm) */}
         {resolvedPrintPaper && (
-          <div className="print-area overflow-x-auto pb-2">
-            <QuestionPaperPrintView {...toQuestionPaperProps(resolvedPrintPaper)} />
-            {safeCopyCount > 1 && (
-              <div className="hidden print:block">
-                <A5PrintBatch
-                  papers={Array.from({ length: safeCopyCount - 1 }, () =>
-                    toQuestionPaperProps(resolvedPrintPaper)
-                  )}
-                />
-              </div>
-            )}
-          </div>
+          <>
+            <div className="no-print overflow-x-auto pb-2">
+              <QuestionPaperPrintView {...toQuestionPaperProps(resolvedPrintPaper)} />
+            </div>
+            <PrintPortal active={true}>
+              <A5PrintBatch
+                papers={Array.from({ length: Math.max(1, safeCopyCount) }, (_, idx) => ({
+                  ...toQuestionPaperProps(resolvedPrintPaper),
+                  id: `${resolvedPrintPaper.id || 'single'}_copy_${idx + 1}`,
+                }))}
+              />
+            </PrintPortal>
+          </>
         )}
       </div>
       {confirmPrintDialog}

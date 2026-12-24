@@ -61,12 +61,17 @@
         body,
         #root {
           height: auto !important;
-          min-height: auto !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
           overflow: visible !important;
           background: #ffffff !important;
         }
 
-        .no-print {
+        .no-print,
+        footer,
+        header:not(.tanjim-header) {
           display: none !important;
         }
 

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { PrintablePaperLike } from './PaperSheetContent';
 import { A5PrintBatch } from '../src/components/QuestionPaperPrintView';
+import { PrintPortal } from '../src/components/PrintPortal';
 import { waitForPrintAssets } from '../src/utils/printAssets';
 import { toQuestionPaperProps } from '../utils/paperPrintAdapter';
 import { validatePapersBeforePrint } from '../utils/printValidation';
@@ -257,9 +258,12 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
           </div>
         </div>
 
-        <div ref={printAreaRef} className="print-area overflow-x-auto p-4 sm:p-6 print:p-0">
+        <div className="no-print overflow-x-auto p-4 sm:p-6">
           <A5PrintBatch papers={chunk.papers.map(toQuestionPaperProps)} />
         </div>
+        <PrintPortal active={true} containerRef={printAreaRef}>
+          <A5PrintBatch papers={chunk.papers.map(toQuestionPaperProps)} />
+        </PrintPortal>
       </div>
     );
   }

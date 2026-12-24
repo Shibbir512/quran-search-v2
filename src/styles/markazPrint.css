@@ -1,27 +1,54 @@
 /* C8: Keep off-screen at exact A5 Landscape width (210mm) so AutoFitArabicLine measures real widths */
-.print-only-batch {
+.print-only-batch,
+.tanjim-print-portal {
   position: fixed;
   left: -9999px;
   top: 0;
   width: 210mm;
+  margin: 0;
+  padding: 0;
   visibility: hidden;
   pointer-events: none;
   z-index: -1;
 }
 
 @media print {
+  html,
+  body {
+    width: 210mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  /* Hard SPA print isolation: hide the entire #root shell (including Footer/IhsanIT, Header, Sidebar, modals, toasts) */
+  body.has-print-portal > #root,
+  body.has-print-portal > *:not(.tanjim-print-portal) {
+    display: none !important;
+  }
+
+  /* Belt-and-suspenders hiding even when no portal class is toggled (never hide .tanjim-header inside exam paper!) */
   .no-print,
   nav,
   aside,
+  header:not(.tanjim-header),
+  footer,
   header.app-header {
     display: none !important;
   }
 
-  .print-only-batch {
+  .print-only-batch,
+  .tanjim-print-portal {
     position: static !important;
     left: auto !important;
     top: auto !important;
-    width: auto !important;
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
     visibility: visible !important;
     pointer-events: auto !important;
     z-index: auto !important;

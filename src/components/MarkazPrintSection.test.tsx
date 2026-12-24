@@ -121,6 +121,9 @@ describe('MarkazPrintSection', () => {
     expect(css).toContain('visibility: hidden;');
     expect(css).toContain('@media print');
     expect(css).toContain('.no-print');
+    expect(css).toContain('header:not(.tanjim-header)');
+    expect(css).toContain('body.has-print-portal > #root');
+    expect(css).toContain('footer');
     expect(css).toContain('visibility: visible !important;');
     expect(css).toContain('display: block !important;');
   });

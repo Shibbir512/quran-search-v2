@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { A5PrintBatch, QuestionPaperProps } from './QuestionPaperPrintView';
+import { PrintPortal } from './PrintPortal';
 import { TANJIM_LOGO_DATA_URI, waitForPrintAssets } from '../utils/printAssets';
 import { validatePapersBeforePrint } from '../../utils/printValidation';
 import type { BatchPdfProgress } from '../../utils/batchPdfService';
@@ -638,10 +639,10 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
         )}
       </section>
 
-      {/* কেবল প্রিন্টের জন্য A5 সাদাকালো কন্টেইনার (অফ-স্ক্রিন ২১০মিমি প্রস্থে থাকে যাতে AutoFitArabicLine সঠিক মাপ নেয়) */}
-      <div ref={printBatchRef} className="print-only-batch">
+      {/* কেবল প্রিন্টের জন্য document.body Portal-এ A5 সাদাকালো কন্টেইনার (অফ-স্ক্রিন ২১০মিমি প্রস্থে থাকে যাতে AutoFitArabicLine সঠিক মাপ নেয়) */}
+      <PrintPortal active={printQueue.length > 0} containerRef={printBatchRef}>
         <A5PrintBatch papers={printQueue} />
-      </div>
+      </PrintPortal>
 
       {/* C7: Explicit print completion confirmation dialog */}
       {confirmPrintedIds && confirmPrintedIds.length > 0 && (
