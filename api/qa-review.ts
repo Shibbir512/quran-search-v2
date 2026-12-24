@@ -101,7 +101,7 @@ Items:
 ${JSON.stringify(items)}`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: { responseMimeType: 'application/json' },
       });
@@ -115,7 +115,7 @@ ${JSON.stringify(items)}`;
       const metrics = payload?.metrics;
       if (!metrics) return res.status(400).json({ error: 'Missing metrics' });
 
-      const prompt = `তুমি কুরআন পরীক্ষার (Policy v1.0) একজন QA অডিটর। নিচের বেনামি মারকায ব্যাচ পরিসংখ্যান বিশ্লেষণ করে সংক্ষিপ্ত, স্পষ্ট বাংলায় অডিট রিপোর্ট দাও।
+      const prompt = `তুমি কুরআন পরীক্ষার (Policy v2.2) একজন QA অডিটর। নিচের বেনামি মারকায ব্যাচ পরিসংখ্যান বিশ্লেষণ করে সংক্ষিপ্ত, স্পষ্ট বাংলায় অডিট রিপোর্ট দাও।
 আউটপুট অবশ্যই নিচের JSON ফরম্যাটে দেবে:
 {
   "verdict": "প্রিন্টের জন্য প্রস্তুত" | "সতর্কতাসহ প্রস্তুত" | "পুনর্বিবেচনা প্রয়োজন",
@@ -141,6 +141,7 @@ ${JSON.stringify(metrics)}`;
     return res.status(400).json({ error: 'Invalid mode' });
   } catch (err: any) {
     const status = err?.status === 429 ? 429 : 500;
+    console.error('QA API error:', status, err?.name || 'Error', err?.message || '');
     return res.status(status).json({
       error:
         status === 429
