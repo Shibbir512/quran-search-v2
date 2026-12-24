@@ -5,6 +5,7 @@ import {
   getVerifiedPageRecord,
   type MushafIndex,
 } from './mushafDataStore';
+import { isAllowedQuestionStart } from './duplicateStartGuard';
 import {
   appendToHistoryIndex,
   buildHistoryIndex,
@@ -418,6 +419,11 @@ export function buildDecadeCandidates(
 
     for (let i = 0; i < ayahs.length; i++) {
       const fromAyah = ayahs[i];
+      // Exact-Duplicate Start Guard & Surah-Start Exception:
+      // allow from_ayah === 1 (disambiguated via rendered opening prefix); block mid-surah verbatim duplicates.
+      if (!isAllowedQuestionStart(surahNumber, fromAyah)) {
+        continue;
+      }
 
       for (let j = i; j < ayahs.length; j++) {
         const toAyah = ayahs[j];

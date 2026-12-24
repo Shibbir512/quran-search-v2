@@ -720,6 +720,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             existingOpeningPrefixes: seenOpeningPrefixes,
             forbiddenMutashabihatPhrases: forbiddenPhrases,
             maxCollisionStartWords: 10,
+            surahNumber: q.surah_number,
+            fromAyah: q.from_ayah,
           })
         : null;
       if (qIdx > 0 && trimmed?.spoilerConflict) {
@@ -1624,6 +1626,8 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
             const trimmed = smartTrimForExamPaper(rawArabic, {
               forbiddenMutashabihatPhrases: forbiddenPhrases,
               maxCollisionStartWords: 10,
+              surahNumber: rec.surah_number,
+              fromAyah: rec.from_ayah,
             });
             changed = true;
             return { ...q, text: trimmed.text };

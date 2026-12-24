@@ -1,3 +1,5 @@
+import { getSurahOpeningPrefixMinWords } from './duplicateStartGuard';
+
 /**
  * Smart Auto-Trim Utility for Arabic Qur'anic Ayahs
  * হরকত, তাশদিদ ও ওয়াকফের চিহ্ন অক্ষুণ্ণ রেখে শুরুর ৮টি ও শেষের ৬টি শব্দ সংরক্ষণ করে।
@@ -18,6 +20,10 @@ export interface SmartTrimOptions {
   forbiddenMutashabihatPhrases?: string[];
   /** কলিশন হলে শুরুর অংশে সর্বোচ্চ কত শব্দ পর্যন্ত বাড়ানো যাবে (ডিফল্ট: 7) */
   maxCollisionStartWords?: number;
+  /** সূরা নম্বর (fromAyah === 1 হলে 8-শব্দ ওপেনিং কলিশনে স্বয়ংক্রিয়ভাবে ১৬ শব্দ পর্যন্ত বাড়াতে) */
+  surahNumber?: number;
+  /** শুরুর আয়াত নম্বর (Surah-Start Exception & Auto-Extend Guard) */
+  fromAyah?: number;
 }
 
 export interface SmartTrimResult {
@@ -449,13 +455,39 @@ export function smartTrimForExamPaper(
   rawText: string,
   options: Omit<SmartTrimOptions, 'startWords' | 'endWords' | 'maxWordsPerSide'> = {}
 ): SmartTrimResult {
-  return smartTrimArabicAyahsWithMeta(rawText, {
-    startWords: 8,
+  // Manual-trim protection: never overwrite a string that already contains a manual separator
+  if (/\.\.\.|…|-----/.test(rawText ?? '')) {
+    const preserved = normalizeArabicWordWhitespace(rawText ?? '');
+    return {
+      text: preserved,
+      openingPhrase: preserved,
+      closingPhrase: '',
+      wasTrimmed: false,
+      totalWords: preserved ? preserved.split(' ').filter(isActualWord).length : 0,
+      prefixExtended: false,
+      spoilerGuarded: false,
+      spoilerConflict: false,
+    };
+  }
+
+  // Surah-Start Exception & Auto-Extend Guard: if from_ayah === 1 collides at 8 words (e.g., 59/61 -> 12, 62/64 -> 9),
+  // automatically extend the rendered opening word count (capped at 16) while keeping the 6-word ending unchanged.
+  const requiredOpeningWords =
+    options.fromAyah === 1 && typeof options.surahNumber === 'number'
+      ? Math.min(16, Math.max(8, getSurahOpeningPrefixMinWords(options.surahNumber)))
+      : 8;
+  const surahAutoExtended = requiredOpeningWords > 8;
+  const maxPerSide = surahAutoExtended ? Math.max(10, Math.min(16, requiredOpeningWords + 2)) : 10;
+
+  const result = smartTrimArabicAyahsWithMeta(rawText, {
+    startWords: requiredOpeningWords,
     endWords: 6,
-    maxWordsPerSide: 10,
-    maxCollisionStartWords: 10,
+    maxWordsPerSide: maxPerSide,
+    maxCollisionStartWords: surahAutoExtended ? 16 : 10,
     ...options,
   });
+
+  return surahAutoExtended ? { ...result, prefixExtended: true } : result;
 }
 
 /**
