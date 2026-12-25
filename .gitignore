@@ -9,3 +9,4 @@ data/sources/
 data/sources/*.db
 data/sources/*.zip
 tmp/
+.serena/
