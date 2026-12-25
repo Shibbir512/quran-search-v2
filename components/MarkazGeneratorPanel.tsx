@@ -1968,8 +1968,17 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 )}
               </p>
               {((scorecard.shiftedVariantCount ?? 0) > 0 || (scorecard.crossMarkazExactReuseCount ?? 0) > 0) && (
-                <p className="text-[11px] text-slate-500 tabular-nums">
-                  ১–২ লাইন শিফট: {toBanglaDigits(scorecard.shiftedVariantCount ?? 0)}টি · অন্য মারকায পুনঃব্যবহার: {toBanglaDigits(scorecard.crossMarkazExactReuseCount ?? 0)}টি
+                <p className="text-[11px] text-slate-500 tabular-nums flex flex-wrap items-center gap-2">
+                  {(scorecard.shiftedVariantCount ?? 0) > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-medium">
+                      শিফটেড ভ্যারিয়েন্ট: {toBanglaDigits(scorecard.shiftedVariantCount ?? 0)} টি
+                    </span>
+                  )}
+                  {(scorecard.crossMarkazExactReuseCount ?? 0) > 0 && (
+                    <span>
+                      অন্য মারকায পুনঃব্যবহার: {toBanglaDigits(scorecard.crossMarkazExactReuseCount ?? 0)} টি
+                    </span>
+                  )}
                 </p>
               )}
             </div>
@@ -2208,12 +2217,18 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                           • {w}
                         </p>
                       ))}
+                      {(audit.infoNotes || []).map((note, i) => (
+                        <p key={`info_${i}`} className="text-[10px] text-sky-700 max-w-[180px] whitespace-normal">
+                          • {note}
+                        </p>
+                      ))}
                     </td>
 
                     {row.generated.selected.questions.map((q, qIdx) => {
                       const sInfo = getSurahByNumber(q.surah_number);
                       const sName = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(q.surah_number)}`;
                       const qText = row.paper.quranQuestions[qIdx]?.text || '';
+                      const isShiftedBadge = Boolean(audit.shiftedQuestionIndices?.includes(qIdx));
                       return (
                         <td key={qIdx} className="px-4 py-3 space-y-1.5">
                           <p className="font-semibold text-slate-800 tabular-nums">
@@ -2232,6 +2247,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                             <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
                               {DIFF_BN[q.difficulty]}
                             </span>
+                            {isShiftedBadge && (
+                              <span className="bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded font-medium">
+                                অন্য মারকায থেকে শিফটেড
+                              </span>
+                            )}
                           </div>
                           <p
                             dir="rtl"

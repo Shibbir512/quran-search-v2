@@ -245,19 +245,35 @@ function detectOffendingSlots(
   }
 
   if (mode === 'yellow') {
-    if (q2.difficulty === q3.difficulty) {
+    // Only treat hard+hard (or easy+easy) as Yellow difficulty offenders; medium+medium is a neutral info note
+    if (q2.difficulty === q3.difficulty && q2.difficulty !== 'medium') {
       offending.add(2);
       offending.add(1);
     }
     if (globalIndex) {
       qs.forEach((q, idx) => {
         const key = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
-        const surahSpans = globalIndex.spansBySurah.get(q.surah_number);
-        if (
-          globalIndex.exactRanges.has(key) ||
-          (surahSpans && surahSpans.some((s) => spansOverlap(q, s)))
-        ) {
+        if (globalIndex.exactRanges.has(key)) {
           offending.add(idx as 0 | 1 | 2);
+          return;
+        }
+        const surahSpans = globalIndex.spansBySurah.get(q.surah_number);
+        const overlapping = surahSpans ? surahSpans.filter((s) => spansOverlap(q, s)) : [];
+        if (overlapping.length > 0) {
+          const allShifted12 = overlapping.every((s) => {
+            const distinct = s.from_ayah !== q.from_ayah || s.to_ayah !== q.to_ayah;
+            if (!distinct) return false;
+            if (s.online_page > 0 && s.start_line > 0) {
+              const delta = (q.online_page - s.online_page) * 15 + (q.start_line - s.start_line);
+              return Math.abs(delta) >= 1 && Math.abs(delta) <= 2;
+            }
+            const aDelta = Math.abs(q.from_ayah - s.from_ayah);
+            return aDelta >= 1 && aDelta <= 2;
+          });
+          // Only flag overlaps >2 lines; valid 1–2 line shifted variants stay Green + info badge
+          if (!allShifted12) {
+            offending.add(idx as 0 | 1 | 2);
+          }
         }
       });
     }

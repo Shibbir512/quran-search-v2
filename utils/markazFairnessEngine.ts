@@ -105,6 +105,12 @@ export interface MarkazPaperAudit {
   crossMarkazExactReuseCount?: number;
   /** Number of slots overlapping a previously saved different-Markaz range */
   crossMarkazOverlapCount?: number;
+  /** True when at least one slot is a valid 1–2 line shifted variant from another Markaz */
+  shiftedFromOtherMarkaz?: boolean;
+  /** Exact 0-based question slot indices (0, 1, 2) that are shifted variants from another Markaz */
+  shiftedQuestionIndices?: number[];
+  /** Neutral non-warning info notes (never trigger Yellow or Red status) */
+  infoNotes?: string[];
 }
 
 export interface MarkazGeneratedPaper {
@@ -1339,15 +1345,26 @@ export function auditMarkazPaper(
     softWarnings.push('শুরুর পৃষ্ঠা-অংশ ৩টির মধ্যে ২টি ভিন্ন (আদর্শ ৩টি ভিন্ন অংশ)।');
   }
 
-  // Soft check 1: Same difficulty tier for Q2 & Q3
+  // Soft check 1: Q2 & Q3 difficulty balance
+  // - hard + hard -> Yellow warning (unfair to examinees)
+  // - medium + medium -> neutral info note (mathematically unavoidable when hard pool is limited)
+  const infoNotes: string[] = [];
   if (q2.difficulty === q3.difficulty) {
-    softWarnings.push(`প্রশ্ন ২ ও ৩ একই কঠিনতার স্তরে (${q2.difficulty}) পড়েছে।`);
+    if (q2.difficulty === 'medium') {
+      infoNotes.push('প্রশ্ন ২ ও ৩ উভয়ই মধ্যম (কঠিন পুল সীমিত)');
+    } else if (q2.difficulty === 'hard') {
+      softWarnings.push('প্রশ্ন ২ ও ৩ উভয়ই কঠিন — ভারসাম্যের জন্য একটি মধ্যম নেওয়া উত্তম।');
+    } else {
+      softWarnings.push(`প্রশ্ন ২ ও ৩ একই কঠিনতার স্তরে (${q2.difficulty}) পড়েছে।`);
+    }
   }
 
-  // Soft check 2: Cross-Markaz overlap / shifted variant / global reuse (Yellow — allowed to save)
+  // Soft check 2: Cross-Markaz exact reuse (Yellow) vs 1–2 line shifted variant (Green + Info Badge)
   let maxGlobalReuse = 0;
   let crossMarkazExactReuseCount = 0;
   let crossMarkazOverlapCount = 0;
+  let crossMarkazSevereOverlapCount = 0;
+  const shiftedQuestionIndices: number[] = [];
   const gIdx = auditContext.globalIndex;
   const curMkz = (auditContext.currentMarkazId || '').trim();
 
@@ -1364,14 +1381,32 @@ export function auditMarkazPaper(
         if (usedByOther) crossMarkazExactReuseCount++;
       } else {
         const surahSpans = gIdx.spansBySurah.get(q.surah_number);
-        if (surahSpans && surahSpans.some((s) => spansOverlap(q, s))) {
+        const overlapping = surahSpans ? surahSpans.filter((s) => spansOverlap(q, s)) : [];
+        if (overlapping.length > 0) {
           crossMarkazOverlapCount++;
+          const isAllShifted12 = overlapping.every((s) => {
+            const isDistinct = s.from_ayah !== q.from_ayah || s.to_ayah !== q.to_ayah;
+            if (!isDistinct) return false;
+            if (s.online_page > 0 && s.start_line > 0) {
+              const absLineDelta = (q.online_page - s.online_page) * 15 + (q.start_line - s.start_line);
+              return Math.abs(absLineDelta) >= 1 && Math.abs(absLineDelta) <= 2;
+            }
+            const ayahDelta = Math.abs(q.from_ayah - s.from_ayah);
+            return ayahDelta >= 1 && ayahDelta <= 2;
+          });
+          if (isAllShifted12) {
+            shiftedQuestionIndices.push(i);
+          } else {
+            crossMarkazSevereOverlapCount++;
+          }
         }
       }
     }
   }
 
-  const shiftedVariantCount = auditContext.shiftedVariantCount ?? crossMarkazOverlapCount;
+  const shiftedFromOtherMarkaz = shiftedQuestionIndices.length > 0;
+  const shiftedVariantCount = auditContext.shiftedVariantCount ?? shiftedQuestionIndices.length;
+
   if (crossMarkazExactReuseCount > 0) {
     softWarnings.push(
       `অন্য মারকাযে পূর্ব-ব্যবহৃত ${crossMarkazExactReuseCount}টি রেঞ্জ (পুল সীমার কারণে পুনঃব্যবহার)।`
@@ -1379,10 +1414,13 @@ export function auditMarkazPaper(
   } else if (maxGlobalReuse >= 2) {
     softWarnings.push(`বৈশ্বিকভাবে বেশি ব্যবহৃত রেঞ্জ (পূর্বে ${maxGlobalReuse} বার)।`);
   }
-  if (crossMarkazOverlapCount > 0) {
+  if (crossMarkazSevereOverlapCount > 0) {
     softWarnings.push(
-      `অন্য মারকাযের সাথে ${crossMarkazOverlapCount}টি আংশিক/১–২ লাইন সরানো (Shifted) ভ্যারিয়েন্ট।`
+      `অন্য মারকাযের সাথে ${crossMarkazSevereOverlapCount}টি আংশিক ওভারল্যাপ (২ লাইনের বেশি)।`
     );
+  }
+  if (shiftedFromOtherMarkaz) {
+    infoNotes.push(`অন্য মারকায থেকে শিফটেড (${shiftedQuestionIndices.length}টি প্রশ্ন)`);
   }
 
   const status: AuditStatus =
@@ -1400,6 +1438,9 @@ export function auditMarkazPaper(
     shiftedVariantCount,
     crossMarkazExactReuseCount,
     crossMarkazOverlapCount,
+    shiftedFromOtherMarkaz,
+    shiftedQuestionIndices,
+    infoNotes,
   };
 }
 
