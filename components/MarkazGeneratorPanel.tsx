@@ -13,8 +13,10 @@ import {
   Scissors,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Undo2,
   UploadCloud,
+  Wrench,
   X,
 } from 'lucide-react';
 import { markazData, type Madrasa } from '../utils/madrasaData';
@@ -34,7 +36,10 @@ import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
 import {
   SPOILER_FLOOR_WARNING_BN,
   auditMarkazPaper,
+  buildActiveGlobalIndex,
+  buildBatchTopReusedRanges,
   canonicalMutashabihatGroupId,
+  estimateZeroDuplicateCapacity,
   generateMarkazBatch,
   paraGroupToDivisionKey,
   toBaseDecadeMode,
@@ -45,6 +50,11 @@ import {
   type MarkazParaGroup,
 } from '../utils/markazFairnessEngine';
 import {
+  repairAllRedPapers,
+  repairAllYellowPapers,
+  repairSingleMarkazPaper,
+} from '../utils/markazBatchRepair';
+import {
   DEFAULT_ELIGIBLE_RANGE,
 } from '../src/lib/examPreFlightEngine';
 import {
@@ -52,11 +62,11 @@ import {
 } from '../src/lib/divisionSegments';
 import {
   emptyUsageStats,
-  getTopReusedRanges,
   loadUsageStats,
   reconcileUsageStatsWithActivePapers,
   saveUsageStats,
   verifyMushafDataIntegrity,
+  type ActivePaperUsageLike,
   type QuestionUsageStats,
 } from '../utils/questionUsageStatsStore';
 import {
@@ -248,6 +258,50 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   >({});
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditReport, setAuditReport] = useState<MarkazAuditReport | null>(null);
+
+  // Immediate post-save local active papers overlay so switching Markaz excludes just-saved sets instantly
+  const [justSavedLocalPapers, setJustSavedLocalPapers] = useState<ActivePaperUsageLike[]>([]);
+  // Repair UX state
+  const [repairing, setRepairing] = useState(false);
+  const [repairBanner, setRepairBanner] = useState<{
+    tone: 'ok' | 'warn';
+    text: string;
+    unfixableRedCount?: number;
+  } | null>(null);
+
+  const effectiveActivePapers = useMemo(() => {
+    const byId = new Set<string>();
+    const combined: ActivePaperUsageLike[] = [];
+    for (const p of activePapers) {
+      if (p.id) byId.add(p.id);
+      combined.push(p);
+    }
+    for (const lp of justSavedLocalPapers) {
+      if (lp.id && byId.has(lp.id)) continue;
+      if (lp.id) byId.add(lp.id);
+      combined.push(lp);
+    }
+    return combined;
+  }, [activePapers, justSavedLocalPapers]);
+
+  const globalIndex = useMemo(
+    () => buildActiveGlobalIndex(effectiveActivePapers),
+    [effectiveActivePapers]
+  );
+
+  // Pre-computed zero-duplicate capacity estimate for selected paraGroup
+  const capacityEstimate = useMemo(() => {
+    try {
+      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+        verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
+        targetMinLines: 10,
+        targetMaxLines: 12,
+      });
+      return estimateZeroDuplicateCapacity(ctx, paraGroup);
+    } catch {
+      return null;
+    }
+  }, [mushafDataset, mutashabihatDataset, allowSampleLines, paraGroup]);
 
   // 1-click PDF export state
   const [pdfProgress, setPdfProgress] = useState<BatchPdfProgress | null>(null);
@@ -447,6 +501,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           paraGroupLabel: paraMeta.paraLabel,
           verificationPolicy,
           batchId: newBatchId,
+          activePapers: effectiveActivePapers,
+          globalIndex,
         },
         usageStats
       );
@@ -577,6 +633,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       setQaResults({});
       setQaTokenLookup({});
       setAuditReport(null);
+      setRepairBanner(null);
       if (finalScorecard.redCount > 0) {
         setErrorMsg(
           `Policy v2.2 অডিটে ${toBanglaDigits(finalScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
@@ -594,6 +651,258 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     () => rows.filter((r) => r.generated.audit.status === 'red').length,
     [rows]
   );
+  const yellowPaperCount = useMemo(
+    () => rows.filter((r) => r.generated.audit.status === 'yellow').length,
+    [rows]
+  );
+
+  // Re-trim only modified rows using verified Arabic + prefix collision & spoiler guard
+  const rebuildRowsFromGeneratedPapers = async (
+    nextGenPapers: MarkazGeneratedPaper[],
+    changedIndices: Set<number>
+  ): Promise<MarkazDraftRow[]> => {
+    const surahsToFetch = Array.from(
+      new Set(
+        nextGenPapers
+          .filter((_, idx) => changedIndices.has(idx))
+          .flatMap((p) => p.selected.questions.map((q) => q.surah_number))
+      )
+    );
+    if (surahsToFetch.length > 0) {
+      await prefetchSurahs(surahsToFetch, 3);
+    }
+
+    const seenPrefixes: string[] = [];
+    return rows.map((row, idx) => {
+      const genPaper = nextGenPapers[idx];
+      if (!changedIndices.has(idx)) {
+        // Keep healthy rows untouched and track their opening prefix
+        for (const q of row.paper.quranQuestions) {
+          const op = (q.text || '').split(/\s*\.\.\.\s*/)[0]?.trim();
+          if (op) seenPrefixes.push(op);
+        }
+        return { ...row, generated: genPaper };
+      }
+
+      let paperHasSpoilerConflict = false;
+      const nextQuranQuestions: QuranQuestion[] = genPaper.selected.questions.map((q, qIdx) => {
+        const rawArabic = getCachedAyahRangeText(q.surah_number, q.from_ayah, q.to_ayah);
+        const forbiddenPhrases =
+          qIdx === 0
+            ? []
+            : Array.from(
+                new Set(
+                  q.mutashabihat.flatMap((m) => [
+                    ...(m.snippet_ar ? [m.snippet_ar] : []),
+                    ...(m.references || []).map((r) => r.snippet_ar || '').filter(Boolean),
+                  ])
+                )
+              );
+        const trimmed = rawArabic
+          ? smartTrimForExamPaper(rawArabic, {
+              existingOpeningPrefixes: seenPrefixes,
+              forbiddenMutashabihatPhrases: forbiddenPhrases,
+              maxCollisionStartWords: 10,
+              surahNumber: q.surah_number,
+              fromAyah: q.from_ayah,
+            })
+          : null;
+        if (qIdx > 0 && trimmed?.spoilerConflict) paperHasSpoilerConflict = true;
+        if (trimmed?.openingPhrase) seenPrefixes.push(trimmed.openingPhrase);
+        return {
+          id: qIdx + 1,
+          surah: String(q.surah_number),
+          ayat: q.ayat_range_label,
+          page: String(q.print_page ?? q.online_page),
+          onlinePage: q.online_page,
+          startLine: q.start_line,
+          batchId,
+          mutashabihatIds: q.mutashabihat.map((m) => m.id),
+          text:
+            trimmed?.text ||
+            `[সূরা ${toBanglaDigits(q.surah_number)}, আয়াত ${toBanglaDigits(q.ayat_range_label)} — আরবি টেক্সট লোড হয়নি]`,
+        };
+      });
+
+      let adjustedGen = genPaper;
+      if (paperHasSpoilerConflict && genPaper.audit.status !== 'red') {
+        const nextSoft = genPaper.audit.softWarnings.includes(SPOILER_FLOOR_WARNING_BN)
+          ? genPaper.audit.softWarnings
+          : [...genPaper.audit.softWarnings, SPOILER_FLOOR_WARNING_BN];
+        adjustedGen = {
+          ...genPaper,
+          audit: { ...genPaper.audit, status: 'yellow', softWarnings: nextSoft },
+          selected: { ...genPaper.selected, warnings: [...genPaper.audit.hardErrors, ...nextSoft] },
+        };
+      }
+
+      return {
+        ...row,
+        generated: adjustedGen,
+        paper: { ...row.paper, quranQuestions: nextQuranQuestions },
+      };
+    });
+  };
+
+  const handleRepairAllRed = async () => {
+    if (repairing || redPaperCount === 0) return;
+    setRepairing(true);
+    setErrorMsg(null);
+    setRepairBanner(null);
+    try {
+      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+        verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
+        targetMinLines: 10,
+        targetMaxLines: 12,
+      });
+      const summary = repairAllRedPapers(
+        ctx,
+        rows.map((r) => r.generated),
+        {
+          paraGroup,
+          markazId: (markazCode || markazName || 'markaz').trim(),
+          usageStats,
+          globalIndex,
+        }
+      );
+      const nextRows = await rebuildRowsFromGeneratedPapers(
+        summary.papers,
+        new Set(summary.changedIndices)
+      );
+      setRows(nextRows);
+      const nextScore = {
+        ...recomputeScorecard(nextRows, usageStats),
+        surahStartStats: scorecard?.surahStartStats,
+      };
+      setScorecard(nextScore);
+      setRepairBanner({
+        tone: summary.remainingCount === 0 ? 'ok' : 'warn',
+        text: summary.messageBn,
+        unfixableRedCount: nextScore.redCount,
+      });
+      if (nextScore.redCount === 0) setErrorMsg(null);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'লাল প্রশ্নপত্র সংশোধনে ত্রুটি হয়েছে।');
+    } finally {
+      setRepairing(false);
+    }
+  };
+
+  const handleRepairAllYellow = async () => {
+    if (repairing || yellowPaperCount === 0) return;
+    setRepairing(true);
+    setErrorMsg(null);
+    setRepairBanner(null);
+    try {
+      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+        verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
+        targetMinLines: 10,
+        targetMaxLines: 12,
+      });
+      const summary = repairAllYellowPapers(
+        ctx,
+        rows.map((r) => r.generated),
+        {
+          paraGroup,
+          markazId: (markazCode || markazName || 'markaz').trim(),
+          usageStats,
+          globalIndex,
+        }
+      );
+      const nextRows = await rebuildRowsFromGeneratedPapers(
+        summary.papers,
+        new Set(summary.changedIndices)
+      );
+      setRows(nextRows);
+      setScorecard({
+        ...recomputeScorecard(nextRows, usageStats),
+        surahStartStats: scorecard?.surahStartStats,
+      });
+      setRepairBanner({
+        tone: summary.remainingCount === 0 ? 'ok' : 'warn',
+        text: summary.messageBn,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'হলুদ প্রশ্নপত্র উন্নয়নে ত্রুটি হয়েছে।');
+    } finally {
+      setRepairing(false);
+    }
+  };
+
+  const handleRepairSingleRow = async (rowIndex: number) => {
+    const targetRow = rows[rowIndex];
+    if (!targetRow || repairing) return;
+    const status = targetRow.generated.audit.status;
+    if (status === 'green') return;
+    setRepairing(true);
+    setRepairBanner(null);
+    try {
+      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+        verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
+        targetMinLines: 10,
+        targetMaxLines: 12,
+      });
+      const repaired = repairSingleMarkazPaper(
+        ctx,
+        targetRow.generated,
+        rows.map((r) => r.generated),
+        rowIndex,
+        {
+          paraGroup,
+          markazId: (markazCode || markazName || 'markaz').trim(),
+          usageStats,
+          globalIndex,
+          mode: status === 'red' ? 'red' : 'yellow',
+        }
+      );
+      if (!repaired) {
+        setRepairBanner({
+          tone: 'warn',
+          text: `সেট #${toBanglaDigits(rowIndex + 1)}: পুল সীমার কারণে এর চেয়ে ভালো বিকল্প পাওয়া যায়নি।`,
+        });
+        return;
+      }
+      const nextGens = rows.map((r, i) => (i === rowIndex ? repaired : r.generated));
+      const nextRows = await rebuildRowsFromGeneratedPapers(nextGens, new Set([rowIndex]));
+      setRows(nextRows);
+      const nextScore = {
+        ...recomputeScorecard(nextRows, usageStats),
+        surahStartStats: scorecard?.surahStartStats,
+      };
+      setScorecard(nextScore);
+      setRepairBanner({
+        tone: repaired.audit.status === 'green' ? 'ok' : 'warn',
+        text: `সেট #${toBanglaDigits(rowIndex + 1)} হালনাগাদ হয়েছে (${
+          repaired.audit.status === 'green'
+            ? 'সবুজ'
+            : repaired.audit.status === 'yellow'
+              ? 'হলুদ'
+              : 'লাল'
+        })।`,
+        unfixableRedCount: nextScore.redCount,
+      });
+    } finally {
+      setRepairing(false);
+    }
+  };
+
+  const handleRemoveUnfixableRed = () => {
+    const kept = rows
+      .filter((r) => r.generated.audit.status !== 'red')
+      .map((r, newIdx) => ({ ...r, index: newIdx }));
+    setRows(kept);
+    const nextScore = {
+      ...recomputeScorecard(kept, usageStats),
+      surahStartStats: scorecard?.surahStartStats,
+    };
+    setScorecard(nextScore);
+    setErrorMsg(null);
+    setRepairBanner({
+      tone: 'ok',
+      text: `লাল প্রশ্নপত্র বাদ দেওয়া হয়েছে। এখন মোট ${toBanglaDigits(kept.length)}টি বৈধ প্রশ্নপত্র সংরক্ষণের জন্য প্রস্তুত।`,
+      unfixableRedCount: 0,
+    });
+  };
 
   // AI QA: Inspect up to 15 suspicious/edge-case trimmed questions using Token-Index Selection
   const handleRunTrimQa = async () => {
@@ -856,9 +1165,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           createdAt: new Date(),
           quranQuestions: r.paper.quranQuestions,
         }));
+        // Immediate local overlay so switching to the next Markaz excludes just-saved papers right away
+        setJustSavedLocalPapers((prev) => [...prev, ...savedAsActive]);
         const freshStats = reconcileUsageStatsWithActivePapers(
           emptyUsageStats(),
-          [...activePapers, ...savedAsActive],
+          [...effectiveActivePapers, ...savedAsActive],
           mutashabihatDataset,
           { isFullDataset: true }
         );
@@ -932,24 +1243,35 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     setEditPrevTexts({});
   };
 
-  const recomputeScorecard = (nextRows: MarkazDraftRow[], stats: QuestionUsageStats): MarkazAuditScorecard => {
+  const recomputeScorecard = (nextRows: MarkazDraftRow[], _stats: QuestionUsageStats): MarkazAuditScorecard => {
     const seenRanges = new Set<string>();
+    const seenSpans: AyahSpanRef[] = [];
     const seenGroups = new Set<string>();
     let intraMarkazDuplicates = 0;
     let intraMarkazMutDuplicates = 0;
     let greenCount = 0;
     let yellowCount = 0;
     let redCount = 0;
+    let shiftedVariantCount = 0;
+    let crossMarkazExactReuseCount = 0;
+    let crossMarkazOverlapCount = 0;
     const regionDistribution = { start: 0, middle: 0, end: 0 };
     const difficultyBalance = { easy: 0, medium: 0, hard: 0 };
     for (const r of nextRows) {
       if (r.generated.audit.status === 'green') greenCount++;
       else if (r.generated.audit.status === 'yellow') yellowCount++;
       else redCount++;
+      shiftedVariantCount += r.generated.audit.shiftedVariantCount ?? 0;
+      crossMarkazExactReuseCount += r.generated.audit.crossMarkazExactReuseCount ?? 0;
+      crossMarkazOverlapCount += r.generated.audit.crossMarkazOverlapCount ?? 0;
       for (const q of r.generated.selected.questions) {
         const key = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
-        if (seenRanges.has(key)) intraMarkazDuplicates++;
-        else seenRanges.add(key);
+        if (seenRanges.has(key) || seenSpans.some((s) => s.surah_number === q.surah_number && s.from_ayah <= q.to_ayah && q.from_ayah <= s.to_ayah)) {
+          intraMarkazDuplicates++;
+        } else {
+          seenRanges.add(key);
+          seenSpans.push({ surah_number: q.surah_number, from_ayah: q.from_ayah, to_ayah: q.to_ayah });
+        }
         regionDistribution[q.start_region] = (regionDistribution[q.start_region] ?? 0) + 1;
         difficultyBalance[q.difficulty] = (difficultyBalance[q.difficulty] ?? 0) + 1;
       }
@@ -978,7 +1300,14 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         medium: Math.round((difficultyBalance.medium / totalQs) * 100),
         hard: Math.round((difficultyBalance.hard / totalQs) * 100),
       },
-      topReusedRanges: getTopReusedRanges(stats, 5),
+      // Fix: compute topReusedRanges strictly from ALL generated papers in the current batch
+      topReusedRanges: buildBatchTopReusedRanges(
+        nextRows.map((r) => r.generated),
+        5
+      ),
+      shiftedVariantCount,
+      crossMarkazExactReuseCount,
+      crossMarkazOverlapCount,
     };
   };
 
@@ -1247,7 +1576,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               <span>মারকাযভিত্তিক প্রশ্নপত্র জেনারেটর (১০–১০০ সেট · ১০০% রুল-ভিত্তিক)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              কোনো AI/LLM API ছাড়াই Two-Tier Anti-Repetition ও Policy v1.0 হার্ড চেকের মাধ্যমে প্রতি মারকাযে ইউনিক প্রশ্নপত্র তৈরি হয়।
+              কোনো AI/LLM API ছাড়াই ৩-স্তর Anti-Repetition (বিশ্বব্যাপী ইউনিক → ১–২ লাইন শিফট → নিরাপদ ফলব্যাক) ও Policy v2.2 হার্ড চেকের মাধ্যমে প্রতি মারকাযে ইউনিক প্রশ্নপত্র তৈরি হয়।
             </p>
           </div>
 
@@ -1364,6 +1693,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           <div className="md:col-span-3">
             <label className="block text-xs font-medium text-slate-600 mb-1">
               সেট সংখ্যা (১–১০০)
+              {capacityEstimate && (
+                <span className="ml-1.5 text-[11px] font-semibold text-teal-700 tabular-nums">
+                  · ইউনিক সীমা: {capacityEstimate.recommendedLabel}
+                </span>
+              )}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -1377,12 +1711,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 className="w-20 px-2.5 py-2 text-sm border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
               <div className="flex items-center gap-1">
-                {[50, 60, 100].map((preset) => (
+                {[25, 50, 60, 100].map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setSetCount(preset)}
-                    className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
+                    className={`px-2 py-2 text-xs font-semibold rounded-lg border transition-colors tabular-nums ${
                       setCount === preset
                         ? 'bg-teal-700 text-white border-teal-700'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -1393,6 +1727,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 ))}
               </div>
             </div>
+            {capacityEstimate && setCount > capacityEstimate.recommendedMax && (
+              <p className="mt-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug">
+                সতর্কতা: এই পারা গ্রুপে শূন্য-ডুপ্লিকেট ধারণক্ষমতা ~{toBanglaDigits(capacityEstimate.recommendedMax)} সেট। {toBanglaDigits(setCount)} সেট চাইলে কিছু প্রশ্ন পুনঃব্যবহার/লাল (Red) হতে পারে।
+              </p>
+            )}
           </div>
 
           <div className="md:col-span-5">
@@ -1521,7 +1860,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                অডিট সামারি স্কোরকার্ড (Policy v1.0 · Zero AI)
+                অডিট সামারি স্কোরকার্ড (Policy v2.2 · Zero AI)
               </h3>
               <p className="text-xs text-slate-500">
                 লাল (Red) প্রশ্নপত্র স্বয়ংক্রিয়ভাবে সর্বোচ্চ ৩ বার পুনরায় তৈরি করে যাচাই করা হয়েছে।
@@ -1571,7 +1910,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               </p>
             </div>
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
-              <p className="text-emerald-700">আন্তঃমারকায ডুপ্লিকেট</p>
+              <p className="text-emerald-700">অন্তঃমারকায ডুপ্লিকেট</p>
               <p className="text-lg font-bold text-emerald-800">
                 {toBanglaDigits(scorecard.intraMarkazDuplicates)}
               </p>
@@ -1608,25 +1947,87 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           </div>
 
           {scorecard.surahStartStats && (
-            <p
-              className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5"
-              title={scorecard.surahStartStats.shortReason || ''}
-            >
-              <span className="font-semibold text-slate-800">
-                সূরা-শুরু প্রশ্ন (আয়াত ১):{' '}
-                {toBanglaDigits(scorecard.surahStartStats.actual)} টি
-              </span>
-              <span className="text-slate-500">
-                (লক্ষ্য: {toBanglaDigits(scorecard.surahStartStats.targetMin)}–
-                {toBanglaDigits(scorecard.surahStartStats.targetMax)} · যোগ্য পুল:{' '}
-                {toBanglaDigits(scorecard.surahStartStats.poolAvailable)})
-              </span>
-              {scorecard.surahStartStats.shortReason && (
-                <span className="text-amber-700">
-                  — {scorecard.surahStartStats.shortReason}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <p
+                className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                title={scorecard.surahStartStats.shortReason || ''}
+              >
+                <span className="font-semibold text-slate-800">
+                  সূরা-শুরু প্রশ্ন (আয়াত ১):{' '}
+                  {toBanglaDigits(scorecard.surahStartStats.actual)} টি
                 </span>
+                <span className="text-slate-500">
+                  (লক্ষ্য: {toBanglaDigits(scorecard.surahStartStats.targetMin)}–
+                  {toBanglaDigits(scorecard.surahStartStats.targetMax)} · যোগ্য পুল:{' '}
+                  {toBanglaDigits(scorecard.surahStartStats.poolAvailable)})
+                </span>
+                {scorecard.surahStartStats.shortReason && (
+                  <span className="text-amber-700">
+                    — {scorecard.surahStartStats.shortReason}
+                  </span>
+                )}
+              </p>
+              {((scorecard.shiftedVariantCount ?? 0) > 0 || (scorecard.crossMarkazExactReuseCount ?? 0) > 0) && (
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  ১–২ লাইন শিফট: {toBanglaDigits(scorecard.shiftedVariantCount ?? 0)}টি · অন্য মারকায পুনঃব্যবহার: {toBanglaDigits(scorecard.crossMarkazExactReuseCount ?? 0)}টি
+                </p>
               )}
-            </p>
+            </div>
+          )}
+
+          {/* One-Click Surgical Red & Yellow Auto-Repair Actions */}
+          {(redPaperCount > 0 || yellowPaperCount > 0 || repairBanner) && (
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {redPaperCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRepairAllRed}
+                    disabled={repairing || saving}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-40 transition-colors whitespace-nowrap"
+                  >
+                    {repairing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wrench className="w-3.5 h-3.5" />}
+                    <span>সব লাল ঠিক করুন ({toBanglaDigits(redPaperCount)})</span>
+                  </button>
+                )}
+                {yellowPaperCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRepairAllYellow}
+                    disabled={repairing || saving}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-40 transition-colors whitespace-nowrap"
+                  >
+                    {repairing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wrench className="w-3.5 h-3.5" />}
+                    <span>সব হলুদ ঠিক করুন ({toBanglaDigits(yellowPaperCount)})</span>
+                  </button>
+                )}
+                {redPaperCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveUnfixableRed}
+                    disabled={repairing || saving}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-red-700 border border-red-200 hover:bg-red-50 disabled:opacity-40 transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>বাকি লালগুলো বাদ দিন</span>
+                  </button>
+                )}
+              </div>
+              {repairBanner && (
+                <div
+                  className={`text-xs rounded-lg border px-3 py-2 flex items-center justify-between gap-2 ${
+                    repairBanner.tone === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <span>{repairBanner.text}</span>
+                  <button type="button" onClick={() => setRepairBanner(null)}>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Preview Gate Approval & Save */}
@@ -1879,16 +2280,33 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                       );
                     })}
 
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEditor(row.index)}
-                        disabled={saving || isSaved}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-300 px-2.5 py-1.5 rounded-lg"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>সম্পাদনা</span>
-                      </button>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-y-1.5">
+                      {audit.status !== 'green' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRepairSingleRow(row.index)}
+                          disabled={repairing || saving || isSaved}
+                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border disabled:opacity-40 ${
+                            audit.status === 'red'
+                              ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                          }`}
+                        >
+                          <Wrench className="w-3 h-3" />
+                          <span>ঠিক করুন</span>
+                        </button>
+                      )}
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => openEditor(row.index)}
+                          disabled={saving || isSaved}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-300 px-2.5 py-1.5 rounded-lg"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>সম্পাদনা</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
