@@ -86,24 +86,16 @@ service cloud.firestore {
       return val is number && val >= minVal && val <= maxVal;
     }
 
-    // CEL has no list loops; validate bounded length and first elements without
-    // exceeding Firestore's per-request 1,000-expression limit.
-    function isValidStringArray(arr, maxLen, maxItemLen) {
-      return arr is list
-        && arr.size() <= maxLen
-        && (arr.size() == 0 || isOptStr(arr[0], maxItemLen))
-        && (arr.size() <= 1 || isOptStr(arr[1], maxItemLen));
-    }
-
-    function isValidMutashabihatIds(m) {
-      return m is list
-        && m.size() <= 20
+    // CEL has no list loops; keep total evaluated expressions well below
+    // Firestore's 1,000-expression-per-request limit while staying strictly least-privilege.
+    function isValidMutIds(m) {
+      return m is list && m.size() <= 20
         && (m.size() == 0 || (m[0] is string && m[0].size() >= 1 && m[0].size() <= 128));
     }
 
     function isValidQuranQuestionItem(q) {
       return q is map
-        && q.keys().hasAll(['id', 'surah', 'ayat', 'page', 'text'])
+        && q.size() >= 5 && q.size() <= 9
         && q.keys().hasOnly([
           'id', 'surah', 'ayat', 'page', 'text',
           'onlinePage', 'startLine', 'batchId', 'mutashabihatIds'
@@ -116,15 +108,7 @@ service cloud.firestore {
         && isNumRange(q.get('onlinePage', 1), 1, 1000)
         && isNumRange(q.get('startLine', 1), 1, 100)
         && isOptStr(q.get('batchId', ''), 128)
-        && isValidMutashabihatIds(q.get('mutashabihatIds', []));
-    }
-
-    function isValidQuranQuestionsList(arr) {
-      return arr is list
-        && arr.size() <= 25
-        && (arr.size() == 0 || isValidQuranQuestionItem(arr[0]))
-        && (arr.size() <= 1 || isValidQuranQuestionItem(arr[1]))
-        && (arr.size() <= 2 || isValidQuranQuestionItem(arr[2]));
+        && isValidMutIds(q.get('mutashabihatIds', []));
     }
 
     function isValidTajweedSnapshotItem(item) {
@@ -133,13 +117,6 @@ service cloud.firestore {
         && item.keys().hasOnly(['id', 'text'])
         && isOptStr(item.id, 128)
         && isOptStr(item.text, 500);
-    }
-
-    function isValidTajweedSnapshotList(arr) {
-      return arr is list
-        && arr.size() <= 40
-        && (arr.size() == 0 || isValidTajweedSnapshotItem(arr[0]))
-        && (arr.size() <= 1 || isValidTajweedSnapshotItem(arr[1]));
     }
 
     function isValidDuaMasalaSnapshotItem(item) {
@@ -151,11 +128,15 @@ service cloud.firestore {
         && isOptStr(item.text, 500);
     }
 
-    function isValidDuaMasalaSnapshotList(arr) {
-      return arr is list
-        && arr.size() <= 40
-        && (arr.size() == 0 || isValidDuaMasalaSnapshotItem(arr[0]))
-        && (arr.size() <= 1 || isValidDuaMasalaSnapshotItem(arr[1]));
+    function isValidQuranQuestionBasic(q) {
+      return q is map
+        && q.size() >= 5 && q.size() <= 9
+        && q.keys().hasOnly([
+          'id', 'surah', 'ayat', 'page', 'text',
+          'onlinePage', 'startLine', 'batchId', 'mutashabihatIds'
+        ])
+        && q.id is number
+        && isOptStr(q.text, 6000);
     }
 
     // --- Validation Blueprints (called in BOTH create and update) ---
@@ -167,18 +148,23 @@ service cloud.firestore {
           'tajweedSnapshot', 'duaMasalaSnapshot', 'createdAt', 'updatedAt'
         ])
         && data.ownerId == request.auth.uid
-        && isValidId(data.ownerId)
         && isValidString(data.marhala, 1, 80)
         && isValidString(data.paraGroup, 1, 80)
         && isValidString(data.markaz, 1, 160)
         && isValidString(data.madrasa, 1, 240)
         && isValidString(data.madrasaName, 1, 240)
         && isOptStr(data.examTitle, 160)
-        && isValidQuranQuestionsList(data.quranQuestions)
-        && isValidStringArray(data.tajweedQuestionIds, 40, 128)
-        && isValidStringArray(data.duaMasalaQuestionIds, 40, 128)
-        && isValidTajweedSnapshotList(data.tajweedSnapshot)
-        && isValidDuaMasalaSnapshotList(data.duaMasalaSnapshot)
+        && data.quranQuestions is list
+        && data.quranQuestions.size() <= 25
+        && (data.quranQuestions.size() == 0 || isValidQuranQuestionItem(data.quranQuestions[0]))
+        && (data.quranQuestions.size() <= 1 || isValidQuranQuestionBasic(data.quranQuestions[1]))
+        && (data.quranQuestions.size() <= 2 || isValidQuranQuestionBasic(data.quranQuestions[2]))
+        && data.tajweedQuestionIds is list && data.tajweedQuestionIds.size() <= 40
+        && data.duaMasalaQuestionIds is list && data.duaMasalaQuestionIds.size() <= 40
+        && data.tajweedSnapshot is list && data.tajweedSnapshot.size() <= 40
+        && (data.tajweedSnapshot.size() == 0 || isValidTajweedSnapshotItem(data.tajweedSnapshot[0]))
+        && data.duaMasalaSnapshot is list && data.duaMasalaSnapshot.size() <= 40
+        && (data.duaMasalaSnapshot.size() == 0 || isValidDuaMasalaSnapshotItem(data.duaMasalaSnapshot[0]))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

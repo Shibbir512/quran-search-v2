@@ -652,48 +652,8 @@ export async function saveQuestionPapersBatchChunked(
         }
       }
 
-      const arrayLengths = sampleSanitized
-        ? {
-            quranQuestions: sampleSanitized.quranQuestions.length,
-            tajweedQuestionIds: sampleSanitized.tajweedQuestionIds.length,
-            duaMasalaQuestionIds: sampleSanitized.duaMasalaQuestionIds.length,
-            tajweedSnapshot: sampleSanitized.tajweedSnapshot.length,
-            duaMasalaSnapshot: sampleSanitized.duaMasalaSnapshot.length,
-          }
-        : null;
-
-      const allQuranKeys = sampleSanitized
-        ? sampleSanitized.quranQuestions.slice(0, 3).map((q) => Object.keys(q).sort())
-        : [];
-      const numericChecks = sampleSanitized
-        ? sampleSanitized.quranQuestions.slice(0, 3).map((q) => ({
-            id: `${typeof q.id}:${Number.isInteger(q.id)}:${q.id}`,
-            onlinePage: 'onlinePage' in q ? `${typeof q.onlinePage}:${Number.isInteger(q.onlinePage)}:${q.onlinePage}` : 'absent',
-            startLine: 'startLine' in q ? `${typeof q.startLine}:${Number.isInteger(q.startLine)}:${q.startLine}` : 'absent',
-          }))
-        : [];
-      const strLengths = sampleSanitized
-        ? {
-            marhala: codePointLen(sampleSanitized.marhala),
-            paraGroup: codePointLen(sampleSanitized.paraGroup),
-            markaz: codePointLen(sampleSanitized.markaz),
-            madrasa: codePointLen(sampleSanitized.madrasa),
-            madrasaName: codePointLen(sampleSanitized.madrasaName),
-            examTitle: codePointLen(sampleSanitized.examTitle),
-            maxQuranText: Math.max(0, ...sampleSanitized.quranQuestions.map((q) => codePointLen(q.text))),
-            maxSnapText: Math.max(
-              0,
-              ...sampleSanitized.tajweedSnapshot.map((s) => codePointLen(s.text)),
-              ...sampleSanitized.duaMasalaSnapshot.map((s) => codePointLen(s.text))
-            ),
-          }
-        : null;
-      const duaMasalaTypeHex = sampleSanitized
-        ? sampleSanitized.duaMasalaSnapshot.slice(0, 2).map((s) =>
-            [...String(s.type)].map((c) => c.codePointAt(0)?.toString(16)).join(',')
-          )
-        : [];
       let getDocProbe = 'not-run';
+      let setDocProbe = 'not-run';
       if (slice[diagIdx]) {
         try {
           const probeSnap = await getDoc(doc(db, QUESTION_PAPERS_COLLECTION, slice[diagIdx].docId));
@@ -703,37 +663,73 @@ export async function saveQuestionPapersBatchChunked(
         }
       }
 
-      const hasBulkExtraFields = sampleSanitized
-        ? {
-            onlinePage: sampleSanitized.quranQuestions.some((q) => 'onlinePage' in q),
-            startLine: sampleSanitized.quranQuestions.some((q) => 'startLine' in q),
-            batchId: sampleSanitized.quranQuestions.some((q) => 'batchId' in q),
-            mutashabihatIds: sampleSanitized.quranQuestions.some((q) => 'mutashabihatIds' in q),
+      // If batch.commit() was denied even though getDoc confirmed the target doc is missing
+      // and every local predicate passed, attempt setDoc once to isolate writeBatch vs rules.
+      if (
+        errorCode === 'permission-denied' &&
+        getDocProbe === 'missing-ok' &&
+        authUidMatchesOwner &&
+        emailVerifiedClaimFresh === true &&
+        diag.failingPredicates.length === 0
+      ) {
+        try {
+          const targetItem = slice[diagIdx];
+          await setDoc(doc(db, QUESTION_PAPERS_COLLECTION, targetItem.docId), {
+            ownerId,
+            ...sanitizePaperPayload(targetItem.paper),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          setDocProbe = 'ok';
+          // Commit any remaining items in the slice via setDoc
+          const fallbackIds = [targetItem.docId];
+          for (let i = 0; i < slice.length; i++) {
+            if (i === diagIdx) continue;
+            const other = slice[i];
+            await setDoc(doc(db, QUESTION_PAPERS_COLLECTION, other.docId), {
+              ownerId,
+              ...sanitizePaperPayload(other.paper),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            fallbackIds.push(other.docId);
           }
-        : null;
+          fallbackIds.forEach((id) => committedSet.add(id));
+          progress.committedDocIds = Array.from(committedSet);
+          progress.committedCount = committedSet.size;
+          await options.onChunkCommitted?.(fallbackIds, { ...progress });
+          console.warn('Bulk Save recovered via setDoc fallback after writeBatch permission-denied', {
+            chunkIndex: chunkIdx,
+            sliceLength: slice.length,
+            setDocProbe,
+          });
+          options.onProgress?.({ ...progress });
+          continue;
+        } catch (sdErr) {
+          setDocProbe = `err:${String((sdErr as { code?: string })?.code || 'unknown')}`;
+        }
+      }
 
       console.error('Bulk Save Failed Diagnostic:', {
-        projectId: firebaseConfig.projectId,
-        databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
-        chunkIndex: chunkIdx,
-        docIndex: start + diagIdx,
-        sliceLength: slice.length,
-        isValidId: diag.isValidId,
-        docIdLength: diag.docIdLength,
-        authUidMatchesOwner,
-        emailVerifiedClaim,
-        emailVerifiedClaimFresh,
-        signInProvider,
-        getDocProbe,
-        hasBulkExtraFields,
-        allQuranKeys,
-        numericChecks,
-        strLengths,
-        duaMasalaTypeHex,
-        arrayLengths,
-        failingPredicates: diag.failingPredicates,
-        errorCode,
-        errorMessage: rawMsg,
+        project: firebaseConfig.projectId,
+        db: firebaseConfig.firestoreDatabaseId || '(default)',
+        chunk: chunkIdx,
+        len: slice.length,
+        validId: diag.isValidId,
+        idLen: diag.docIdLength,
+        uidOk: authUidMatchesOwner,
+        ev: emailVerifiedClaim,
+        evFresh: emailVerifiedClaimFresh,
+        provider: signInProvider,
+        getDoc: getDocProbe,
+        setDoc: setDocProbe,
+        qCount: sampleSanitized?.quranQuestions.length ?? -1,
+        qKeyCounts: sampleSanitized
+          ? sampleSanitized.quranQuestions.slice(0, 3).map((q) => Object.keys(q).length)
+          : [],
+        failing: diag.failingPredicates,
+        code: errorCode,
+        msg: rawMsg,
       });
 
       const baseMsg = errorCode !== 'unknown' && !rawMsg.includes(errorCode)
@@ -744,7 +740,9 @@ export async function saveQuestionPapersBatchChunked(
         diag.failingPredicates.length === 0 &&
         authUidMatchesOwner &&
         emailVerifiedClaim === true
-          ? `${baseMsg} — সব লোকাল যাচাই পাস করেছে। Firebase Console (${firebaseConfig.projectId} → Firestore → Rules)-এ সর্বশেষ firestore.rules সঠিকভাবে Publish করা আছে কিনা নিশ্চিত করুন।`
+          ? getDocProbe === 'missing-ok'
+            ? `${baseMsg} — getDoc=missing-ok, setDoc=${setDocProbe}।`
+            : `${baseMsg} — সব লোকাল যাচাই পাস করেছে। Firebase Console (${firebaseConfig.projectId} → Firestore → Rules)-এ সর্বশেষ firestore.rules সঠিকভাবে Publish করা আছে কিনা নিশ্চিত করুন।`
           : baseMsg;
 
       progress.failedCount += slice.length;
