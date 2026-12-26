@@ -45,6 +45,8 @@ import {
 import {
   getActiveMushafDataset,
   getActiveMutashabihatDataset,
+  getHafeziParaPage,
+  getHafeziParaPageFromOnline,
   getVerifiedMushafPages,
   importMushafJson,
   importMutashabihatJson,
@@ -2593,19 +2595,34 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
 
                       {metaParts.map((part, pIdx) => {
                         const badge = DIFFICULTY_BADGE[part.diff] || DIFFICULTY_BADGE.medium;
-                        const regionKey =
-                          item.meta.historyRecords[pIdx]?.start_region || 'start';
+                        const histRec = item.meta.historyRecords[pIdx];
+                        const regionKey = histRec?.start_region || 'start';
+                        const printPageNum = Number(part.page ?? part.q?.page ?? 0);
+                        const onlinePageNum = part.q?.onlinePage ?? histRec?.start_page;
+                        const paraInfo =
+                          (Number.isInteger(printPageNum) && printPageNum > 0
+                            ? getHafeziParaPage(printPageNum)
+                            : null) ??
+                          (onlinePageNum ? getHafeziParaPageFromOnline(onlinePageNum) : null);
+                        const startLine = part.q?.startLine ?? histRec?.start_line;
                         return (
                           <td key={pIdx} className="px-4 py-3 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
                               <span className="font-semibold text-slate-800">{part.summary}</span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1 text-[11px] tabular-nums">
-                              <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                                পৃষ্ঠা {toBanglaDigits(part.page ?? part.q?.page ?? '')}
+                            <div className="flex flex-wrap items-center gap-1 text-[10px] tabular-nums">
+                              {paraInfo && (
+                                <span className="bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
+                                  পারা {toBanglaDigits(paraInfo.para)} · পৃষ্ঠা {toBanglaDigits(paraInfo.pageInPara)}
+                                </span>
+                              )}
+                              <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                                মোট {toBanglaDigits(part.page ?? part.q?.page ?? '')}
                               </span>
                               <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                                {toBanglaDigits(part.lines)} লাইন
+                                {startLine !== undefined
+                                  ? `লাইন ${toBanglaDigits(startLine)} থেকে · ${toBanglaDigits(part.lines)} লাইন`
+                                  : `${toBanglaDigits(part.lines)} লাইন`}
                               </span>
                               <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
                                 {REGION_LABEL[regionKey]}
@@ -2928,9 +2945,48 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-800">
-                            {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                            <span className="text-xs font-bold text-slate-800">
+                              {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
+                            </span>
+                            {(() => {
+                              const parsedHdr = parseQuestionRef(q.surah, q.ayat, q.page);
+                              const origHist =
+                                editingItemIndex !== null
+                                  ? draftItems[editingItemIndex]?.meta.historyRecords[qIdx]
+                                  : undefined;
+                              const hdrPrintPage =
+                                parsedHdr.printPage ??
+                                (q.onlinePage ? q.onlinePage + 1 : undefined) ??
+                                origHist?.start_print_page;
+                              const hdrPara = hdrPrintPage
+                                ? getHafeziParaPage(hdrPrintPage)
+                                : origHist?.start_page
+                                  ? getHafeziParaPageFromOnline(origHist.start_page)
+                                  : null;
+                              const hdrStartLine = q.startLine ?? origHist?.start_line;
+                              const hdrLineCount = origHist?.line_count;
+                              return (
+                                <>
+                                  {hdrPara && (
+                                    <span className="text-[10px] bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
+                                      পারা {toBanglaDigits(hdrPara.para)} · পৃষ্ঠা {toBanglaDigits(hdrPara.pageInPara)}
+                                    </span>
+                                  )}
+                                  {hdrPrintPage && (
+                                    <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                                      মোট {toBanglaDigits(hdrPrintPage)}
+                                    </span>
+                                  )}
+                                  {hdrStartLine !== undefined && hdrLineCount !== undefined && (
+                                    <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                      লাইন {toBanglaDigits(hdrStartLine)} থেকে · {toBanglaDigits(hdrLineCount)} লাইন
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"

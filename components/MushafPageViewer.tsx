@@ -18,7 +18,13 @@ import {
 } from '../utils/quranApiService';
 import { getSurahByNumber, surahList, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
 import { smartTrimArabicAyahsWithMeta } from '../utils/arabicTrim';
+import { getHafeziParaPage, getHafeziParaPageFromOnline } from '../utils/mushafDataStore';
 import type { MushafDataset, MushafPage } from '../utils/mushafTypes';
+
+const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+function toArabicIndicDigits(value: number | string): string {
+  return String(value).replace(/\d/g, (d) => ARABIC_INDIC_DIGITS[Number(d)]);
+}
 import {
   buildDistributedPageLines,
   compareAyahRefs,
@@ -151,6 +157,7 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
   });
 
   const [activeSlot, setActiveSlot] = useState<'start' | 'end'>('start');
+  const [showLineNumbers, setShowLineNumbers] = useState<boolean>(true);
   const [startSelection, setStartSelection] = useState<WordSelectionRange | null>(() =>
     derivedInitialRange ? toFullAyahWordRange(derivedInitialRange.start) : null
   );
@@ -506,6 +513,14 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
     ? (resolvedPage.print_page ?? resolvedPage.page_number)
     : targetPage;
 
+  const currentParaPageInfo = useMemo(() => {
+    if (!resolvedPage) return getHafeziParaPage(currentPrintPage);
+    return (
+      getHafeziParaPage(currentPrintPage) ??
+      getHafeziParaPageFromOnline(resolvedPage.page_number)
+    );
+  }, [resolvedPage, currentPrintPage]);
+
   useEffect(() => {
     setJumpInput(currentPrintPage > 0 ? String(currentPrintPage) : '');
   }, [currentPrintPage]);
@@ -698,8 +713,13 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
             <span className="truncate">{surahNamesLabel || '১৫-লাইন ইন্দোপাক মুসহাফ'}</span>
           </div>
           <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-            পারা {toBanglaDigits(resolvedPage.juz_number)} · মুদ্রিত পৃষ্ঠা{' '}
-            <strong className="text-slate-800">{toBanglaDigits(currentPrintPage)}</strong>
+            পৃষ্ঠা <strong className="text-slate-800">{toBanglaDigits(currentPrintPage)}</strong> · পারা{' '}
+            <strong className="text-teal-800">
+              {toBanglaDigits(currentParaPageInfo?.para ?? resolvedPage.juz_number)}
+            </strong>
+            {currentParaPageInfo && (
+              <> (পৃঃ {toBanglaDigits(currentParaPageInfo.pageInPara)})</>
+            )}
           </p>
         </div>
 
@@ -788,6 +808,22 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
             <span>আয়াত তালিকা</span>
           </button>
         </div>
+
+        {viewMode === 'mushaf' && (
+          <button
+            type="button"
+            onClick={() => setShowLineNumbers((v) => !v)}
+            aria-pressed={showLineNumbers}
+            title="বাম/ডান পাশে ১–১৫ লাইন নম্বর দেখান বা লুকান"
+            className={`px-2 py-1 text-[11px] font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              showLineNumbers
+                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            লাইন #
+          </button>
+        )}
 
         {isSelectable && (
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -879,11 +915,11 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
         </div>
       )}
 
-      {/* Main Content Area: Tab 1 (Authentic 15-Line Mushaf) or Tab 2 (Ayah List) */}
+      {/* Main Content Area: Tab 1 (Offline Quran.com-Style 15-Line Hafezi Mushaf) or Tab 2 (Ayah List) */}
       <div
         className={`flex-1 overflow-y-auto ${
-          compact ? 'p-2.5 sm:p-3' : 'p-3 sm:p-4'
-        } ${viewMode === 'mushaf' ? 'bg-[#f4f1ea]' : 'bg-white'} ${
+          compact ? 'p-2.5 sm:p-3.5' : 'p-3 sm:p-5'
+        } ${viewMode === 'mushaf' ? 'bg-slate-100/80' : 'bg-white'} ${
           canvasMaxHeightClass ?? (compact ? 'max-h-[52vh]' : 'max-h-[58vh]')
         }`}
       >
@@ -906,16 +942,24 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
             <span>১৫-লাইন ইন্দোপাক পৃষ্ঠা লোড হচ্ছে...</span>
           </div>
         ) : viewMode === 'mushaf' ? (
-          /* Authentic 15-Line Indo-Pak Mushaf Page Canvas */
-          <div className="mx-auto max-w-2xl bg-[#fffdf7] border border-amber-200/90 rounded-lg overflow-hidden">
-            {/* Subtle Mushaf Running Header */}
-            <div className="px-4 py-1.5 border-b border-amber-200/70 bg-amber-50/50 flex items-center justify-between text-[11px] text-amber-900/80 tabular-nums">
-              <span>{surahNamesLabel}</span>
-              <span>পৃষ্ঠা {toBanglaDigits(currentPrintPage)} · পারা {toBanglaDigits(resolvedPage.juz_number)}</span>
+          /* Offline Quran.com-Style Clean White 15-Line Indo-Pak Hafezi Mushaf Page */
+          <div className="mx-auto max-w-[740px] bg-white border border-slate-200/90 shadow-sm rounded-xl overflow-hidden">
+            {/* Minimal Top Metadata Header */}
+            <div className="px-4 sm:px-6 py-2 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
+              <span className="font-semibold text-teal-900">
+                পৃষ্ঠা {toBanglaDigits(currentPrintPage)} · পারা{' '}
+                {toBanglaDigits(currentParaPageInfo?.para ?? resolvedPage.juz_number)}
+                {currentParaPageInfo && (
+                  <> (পৃঃ {toBanglaDigits(currentParaPageInfo.pageInPara)})</>
+                )}
+              </span>
+              <span className="font-medium text-slate-700 truncate max-w-[60%]">
+                {surahNamesLabel}
+              </span>
             </div>
 
-            {/* Physical 15 Lines */}
-            <div className="divide-y divide-amber-100/90" dir="rtl">
+            {/* Physical 15 Justified Mushaf Lines (100% Offline Local Font 'AlQuran IndoPak') */}
+            <div className="divide-y divide-slate-100/80 px-1 sm:px-3 py-1" dir="rtl">
               {groupedMushafRows.map((row) => {
                 if (row.kind === 'surah_banner') {
                   const sInfo = row.surahNumber ? getSurahByNumber(row.surahNumber) : undefined;
@@ -926,29 +970,31 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                   return (
                     <div
                       key={`banner-${row.startLine}`}
-                      className="flex items-stretch bg-amber-50/60"
+                      className="flex items-stretch my-1.5"
                     >
-                      <div
-                        dir="ltr"
-                        className="w-9 flex-shrink-0 border-l border-amber-200/70 flex items-center justify-center text-[10px] text-amber-800/70 tabular-nums select-none"
-                      >
-                        {rowSpanLabel}
-                      </div>
-                      <div className="flex-1 py-2.5 px-3 flex flex-col items-center justify-center border-y border-amber-200/50">
+                      {showLineNumbers && (
+                        <div
+                          dir="ltr"
+                          className="w-7 sm:w-8 flex-shrink-0 flex items-center justify-center text-[10px] text-slate-400 tabular-nums select-none"
+                        >
+                          {rowSpanLabel}
+                        </div>
+                      )}
+                      <div className="flex-1 py-2 px-4 rounded-lg border border-teal-200/80 bg-gradient-to-l from-teal-50/50 via-white to-teal-50/50 flex items-center justify-center gap-2.5 flex-wrap">
                         {sInfo ? (
-                          <div className="flex items-baseline justify-center gap-2.5 flex-wrap">
+                          <>
                             <span
-                              className="font-arabic text-lg sm:text-xl text-amber-950 font-semibold leading-snug"
+                              className="font-arabic text-xl sm:text-2xl text-teal-950 font-semibold leading-snug"
                               style={{ letterSpacing: 0 }}
                             >
                               سُوْرَةُ {sInfo.nameAr}
                             </span>
-                            <span dir="ltr" className="text-[11px] font-medium text-amber-900/80">
+                            <span dir="ltr" className="text-[11px] font-medium text-teal-800/80">
                               ({sInfo.nameBn})
                             </span>
-                          </div>
+                          </>
                         ) : (
-                          <span className="text-xs font-semibold text-amber-900">সূরার শিরোনাম</span>
+                          <span className="text-xs font-semibold text-teal-900">সূরার শিরোনাম</span>
                         )}
                       </div>
                     </div>
@@ -957,16 +1003,18 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
 
                 if (row.kind === 'bismillah') {
                   return (
-                    <div key={`bism-${row.lineNumber}`} className="flex items-stretch min-h-[44px]">
-                      <div
-                        dir="ltr"
-                        className="w-9 flex-shrink-0 border-l border-amber-200/70 flex items-center justify-center text-[10px] text-amber-800/70 tabular-nums select-none"
-                      >
-                        {toBanglaDigits(row.lineNumber)}
-                      </div>
-                      <div className="flex-1 flex items-center justify-center px-3 py-1.5">
+                    <div key={`bism-${row.lineNumber}`} className="flex items-stretch min-h-[46px]">
+                      {showLineNumbers && (
+                        <div
+                          dir="ltr"
+                          className="w-7 sm:w-8 flex-shrink-0 flex items-center justify-center text-[10px] text-slate-400 tabular-nums select-none"
+                        >
+                          {toBanglaDigits(row.lineNumber)}
+                        </div>
+                      )}
+                      <div className="flex-1 flex items-center justify-center px-3 py-1">
                         <span
-                          className="font-arabic text-xl sm:text-2xl text-slate-900 text-center leading-normal"
+                          className="font-arabic text-[22px] sm:text-[26px] text-slate-900 text-center leading-normal"
                           style={{ letterSpacing: 0 }}
                         >
                           بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
@@ -977,26 +1025,44 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                 }
 
                 const { line } = row;
+                const totalWordsOnLine = line.segments.reduce(
+                  (acc, s) => acc + (s.isLoaded && s.text ? splitAyahWords(s.text).length : 0),
+                  0
+                );
+                const shouldJustify = totalWordsOnLine >= 4;
+
                 return (
                   <div
                     key={`line-${line.lineNumber}`}
-                    className="flex items-stretch min-h-[46px] hover:bg-amber-50/30 transition-colors"
+                    className="flex items-stretch min-h-[50px] hover:bg-teal-50/25 transition-colors"
                   >
-                    {/* Right margin line number (1..15) */}
-                    <div
-                      dir="ltr"
-                      className="w-9 flex-shrink-0 border-l border-amber-200/70 flex items-center justify-center text-[10px] text-amber-800/75 tabular-nums select-none bg-amber-50/25"
-                      title={`লাইন ${toBanglaDigits(line.lineNumber)}`}
-                    >
-                      {toBanglaDigits(line.lineNumber)}
-                    </div>
+                    {showLineNumbers && (
+                      <div
+                        dir="ltr"
+                        className="w-7 sm:w-8 flex-shrink-0 flex items-center justify-center text-[10px] text-slate-400 tabular-nums select-none"
+                        title={`লাইন ${toBanglaDigits(line.lineNumber)}`}
+                      >
+                        {toBanglaDigits(line.lineNumber)}
+                      </div>
+                    )}
 
-                    {/* Flowing Arabic Line */}
-                    <div className="flex-1 px-3 py-1.5 flex items-center justify-start flex-wrap gap-x-1.5 gap-y-0.5 text-right">
+                    {/* Justified IndoPak Arabic Line */}
+                    <div
+                      dir="rtl"
+                      className={`font-arabic flex-1 px-2.5 sm:px-4 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${
+                        shouldJustify
+                          ? 'justify-start sm:justify-between'
+                          : 'justify-center sm:justify-center'
+                      } ${
+                        compact ? 'text-[19px] sm:text-[21px]' : 'text-[21px] sm:text-[24px]'
+                      } leading-[2.05] text-slate-900`}
+                      style={{ letterSpacing: 0 }}
+                    >
                       {line.segments.length === 0 ? (
                         <span className="text-xs text-slate-300">—</span>
                       ) : (
-                        line.segments.map((seg) => {
+                        line.segments.flatMap((seg) => {
+                          const nodes: React.ReactNode[] = [];
                           const segWords = seg.isLoaded && seg.text ? splitAyahWords(seg.text) : [];
                           const markerEndRef: AyahWordRef = {
                             surah: seg.surah,
@@ -1011,119 +1077,134 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                               anchor.ref.ayah === seg.ayah
                           );
 
-                          return (
-                            <span
-                              key={seg.key}
-                              className={`font-arabic ${
-                                compact ? 'text-[18px] sm:text-[20px]' : 'text-[20px] sm:text-[22px]'
-                              } leading-[2.05] inline`}
-                              style={{ letterSpacing: 0 }}
-                            >
-                              {!seg.isAyahStart && seg.isFirstOnPage && (
-                                <span className="text-amber-700/80 text-sm ml-0.5 select-none">…</span>
-                              )}
-                              {isSelectable && segWords.length > 0 ? (
-                                segWords.map((word, wOffset) => {
-                                  const wIdx = seg.wordStartIndex + wOffset;
-                                  const wRef: AyahWordRef = {
-                                    surah: seg.surah,
-                                    ayah: seg.ayah,
-                                    wordIndex: wIdx,
-                                  };
-                                  const inStart = isWordInRange(wRef, startSelection);
-                                  const inEnd = isWordInRange(wRef, endSelection);
-                                  const wAnchor = Boolean(
-                                    anchor &&
-                                      (anchor.fullAyah
-                                        ? anchor.ref.surah === seg.surah &&
-                                          anchor.ref.ayah === seg.ayah
-                                        : isSameWordRef(anchor.ref, wRef))
-                                  );
-                                  const activeHover =
-                                    activeSlot === 'start'
-                                      ? 'hover:bg-teal-50 text-slate-900'
-                                      : 'hover:bg-indigo-50 text-slate-900';
+                          if (!seg.isAyahStart && seg.isFirstOnPage) {
+                            nodes.push(
+                              <span
+                                key={`${seg.key}-lead`}
+                                className="text-slate-400 text-sm select-none"
+                              >
+                                …
+                              </span>
+                            );
+                          }
 
-                                  return (
-                                    <span
-                                      key={wordRefKey(wRef)}
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={() => handleWordClick(seg.surah, seg.ayah, wIdx)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                          e.preventDefault();
-                                          handleWordClick(seg.surah, seg.ayah, wIdx);
-                                        }
-                                      }}
-                                      title={`${getSurahNameBn(seg.surah)} · আয়াত ${toBanglaDigits(seg.ayah)} · শব্দ ${toBanglaDigits(wIdx + 1)} (${activeSlot === 'start' ? 'শুরুর অংশ' : 'শেষের অংশ'})`}
-                                      className={`cursor-pointer rounded px-0.5 mx-[1px] transition-colors inline-block focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                                        wAnchor
-                                          ? 'bg-amber-300/90 text-slate-950 ring-1 ring-amber-600/70'
-                                          : inEnd && inStart
-                                            ? 'bg-purple-100/95 text-purple-950'
-                                            : inEnd
-                                              ? 'bg-indigo-100/95 text-indigo-950'
-                                              : inStart
-                                                ? 'bg-teal-100/95 text-teal-950'
-                                                : activeHover
-                                      }`}
-                                    >
-                                      {word}
-                                    </span>
-                                  );
-                                })
-                              ) : (
+                          if (isSelectable && segWords.length > 0) {
+                            segWords.forEach((word, wOffset) => {
+                              const wIdx = seg.wordStartIndex + wOffset;
+                              const wRef: AyahWordRef = {
+                                surah: seg.surah,
+                                ayah: seg.ayah,
+                                wordIndex: wIdx,
+                              };
+                              const inStart = isWordInRange(wRef, startSelection);
+                              const inEnd = isWordInRange(wRef, endSelection);
+                              const wAnchor = Boolean(
+                                anchor &&
+                                  (anchor.fullAyah
+                                    ? anchor.ref.surah === seg.surah &&
+                                      anchor.ref.ayah === seg.ayah
+                                    : isSameWordRef(anchor.ref, wRef))
+                              );
+                              const activeHover =
+                                activeSlot === 'start'
+                                  ? 'hover:bg-teal-50 text-slate-900'
+                                  : 'hover:bg-indigo-50 text-slate-900';
+
+                              nodes.push(
                                 <span
-                                  className={`rounded px-1 ${
-                                    isAyahInRange({ surah: seg.surah, ayah: seg.ayah }, selectionRange)
-                                      ? 'bg-teal-100/70 text-teal-950'
-                                      : 'text-slate-900'
-                                  }`}
-                                >
-                                  {seg.isLoaded ? seg.text || (seg.isAyahEnd ? '' : '…') : '...'}
-                                </span>
-                              )}
-                              {seg.isAyahEnd && (
-                                <span
-                                  role={isSelectable ? 'button' : undefined}
-                                  tabIndex={isSelectable ? 0 : undefined}
-                                  onClick={() => handleAyahMarkerClick(seg.surah, seg.ayah)}
+                                  key={wordRefKey(wRef)}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => handleWordClick(seg.surah, seg.ayah, wIdx)}
                                   onKeyDown={(e) => {
-                                    if (isSelectable && (e.key === 'Enter' || e.key === ' ')) {
+                                    if (e.key === 'Enter' || e.key === ' ') {
                                       e.preventDefault();
-                                      handleAyahMarkerClick(seg.surah, seg.ayah);
+                                      handleWordClick(seg.surah, seg.ayah, wIdx);
                                     }
                                   }}
-                                  title={
-                                    isSelectable
-                                      ? `${activeSlot === 'start' ? 'শুরুর অংশে' : 'শেষের অংশে'} পূর্ণ আয়াত ${toBanglaDigits(seg.ayah)} নির্বাচন করুন`
-                                      : undefined
-                                  }
-                                  className={`mx-1 px-0.5 rounded text-[0.78em] inline-block select-none transition-colors ${
-                                    isSelectable
-                                      ? activeSlot === 'start'
-                                        ? 'cursor-pointer hover:bg-teal-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
-                                        : 'cursor-pointer hover:bg-indigo-200/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600'
-                                      : ''
-                                  } ${
-                                    markerIsAnchor
-                                      ? 'bg-amber-300/90 text-slate-950 font-bold ring-1 ring-amber-600/70'
-                                      : markerInEnd
-                                        ? 'bg-indigo-100/95 text-indigo-800 font-bold'
-                                        : markerInStart
-                                          ? 'bg-teal-100/95 text-teal-800 font-bold'
-                                          : 'text-amber-800'
+                                  title={`${getSurahNameBn(seg.surah)} · আয়াত ${toBanglaDigits(seg.ayah)} · শব্দ ${toBanglaDigits(wIdx + 1)} (${activeSlot === 'start' ? 'শুরুর অংশ' : 'শেষের অংশ'})`}
+                                  className={`cursor-pointer rounded px-0.5 transition-colors inline-block focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                                    wAnchor
+                                      ? 'bg-amber-300/90 text-slate-950 ring-1 ring-amber-600/70'
+                                      : inEnd && inStart
+                                        ? 'bg-purple-100/95 text-purple-950'
+                                        : inEnd
+                                          ? 'bg-indigo-100/95 text-indigo-950'
+                                          : inStart
+                                            ? 'bg-teal-100/95 text-teal-950'
+                                            : activeHover
                                   }`}
                                 >
-                                  ۝{toBanglaDigits(seg.ayah)}
+                                  {word}
                                 </span>
-                              )}
-                              {!seg.isAyahEnd && seg.isLastOnPage && (
-                                <span className="text-amber-700/80 text-sm mr-0.5 select-none">…</span>
-                              )}
-                            </span>
-                          );
+                              );
+                            });
+                          } else {
+                            nodes.push(
+                              <span
+                                key={`${seg.key}-txt`}
+                                className={`rounded px-1 ${
+                                  isAyahInRange({ surah: seg.surah, ayah: seg.ayah }, selectionRange)
+                                    ? 'bg-teal-100/70 text-teal-950'
+                                    : 'text-slate-900'
+                                }`}
+                              >
+                                {seg.isLoaded ? seg.text || (seg.isAyahEnd ? '' : '…') : '...'}
+                              </span>
+                            );
+                          }
+
+                          if (seg.isAyahEnd) {
+                            nodes.push(
+                              <span
+                                key={`${seg.key}-end`}
+                                role={isSelectable ? 'button' : undefined}
+                                tabIndex={isSelectable ? 0 : undefined}
+                                onClick={() => handleAyahMarkerClick(seg.surah, seg.ayah)}
+                                onKeyDown={(e) => {
+                                  if (isSelectable && (e.key === 'Enter' || e.key === ' ')) {
+                                    e.preventDefault();
+                                    handleAyahMarkerClick(seg.surah, seg.ayah);
+                                  }
+                                }}
+                                title={
+                                  isSelectable
+                                    ? `${activeSlot === 'start' ? 'শুরুর অংশে' : 'শেষের অংশে'} পূর্ণ আয়াত ${toBanglaDigits(seg.ayah)} নির্বাচন করুন`
+                                    : undefined
+                                }
+                                className={`inline-flex items-center justify-center rounded-full border min-w-[1.65em] h-[1.65em] px-1 text-[0.6em] leading-none font-semibold select-none transition-colors mx-0.5 tabular-nums ${
+                                  isSelectable
+                                    ? activeSlot === 'start'
+                                      ? 'cursor-pointer hover:bg-teal-100 hover:border-teal-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+                                      : 'cursor-pointer hover:bg-indigo-100 hover:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600'
+                                    : ''
+                                } ${
+                                  markerIsAnchor
+                                    ? 'bg-amber-300/90 text-slate-950 border-amber-600 ring-1 ring-amber-600/50'
+                                    : markerInEnd
+                                      ? 'bg-indigo-100 text-indigo-800 border-indigo-400'
+                                      : markerInStart
+                                        ? 'bg-teal-100 text-teal-900 border-teal-500'
+                                        : 'bg-teal-50/40 text-teal-900 border-teal-700/35'
+                                }`}
+                              >
+                                {toArabicIndicDigits(seg.ayah)}
+                              </span>
+                            );
+                          }
+
+                          if (!seg.isAyahEnd && seg.isLastOnPage) {
+                            nodes.push(
+                              <span
+                                key={`${seg.key}-trail`}
+                                className="text-slate-400 text-sm select-none"
+                              >
+                                …
+                              </span>
+                            );
+                          }
+
+                          return nodes;
                         })
                       )}
                     </div>
@@ -1137,6 +1218,15 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
                 এই পৃষ্ঠার লাইন-লেভেল ম্যাপিং পাওয়া যায়নি।
               </p>
             )}
+
+            {/* Centered Printed-Mushaf Page Number Footer */}
+            <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/40 flex items-center justify-center">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 tabular-nums">
+                <span className="w-8 h-px bg-slate-200" aria-hidden="true" />
+                <span>{toBanglaDigits(currentPrintPage)}</span>
+                <span className="w-8 h-px bg-slate-200" aria-hidden="true" />
+              </span>
+            </div>
           </div>
         ) : (
           /* Tab 2: Structured Ayah List synced with the same range selection */

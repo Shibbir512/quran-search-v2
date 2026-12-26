@@ -31,7 +31,7 @@ import { smartTrimArabicAyahs, smartTrimForExamPaper } from '../utils/arabicTrim
 import { MushafPageViewer, type MushafApplyPayload } from './MushafPageViewer';
 import { parseQuestionRef, type AyahSelectionRange } from '../utils/mushafLayout';
 import { getCachedAyahRangeText, prefetchSurahs } from '../utils/quranApiService';
-import { getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
+import { getHafeziParaPage, getHafeziParaPageFromOnline, getVerifiedMushafPagesFile } from '../utils/mushafDataStore';
 import { createPolicyEngineContext } from '../utils/questionSelectionEngine';
 import {
   SPOILER_FLOOR_WARNING_BN,
@@ -2229,17 +2229,26 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                       const sName = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(q.surah_number)}`;
                       const qText = row.paper.quranQuestions[qIdx]?.text || '';
                       const isShiftedBadge = Boolean(audit.shiftedQuestionIndices?.includes(qIdx));
+                      const printPageNum = q.print_page ?? q.online_page + 1;
+                      const paraInfo =
+                        getHafeziParaPage(printPageNum) ??
+                        getHafeziParaPageFromOnline(q.online_page);
                       return (
                         <td key={qIdx} className="px-4 py-3 space-y-1.5">
                           <p className="font-semibold text-slate-800 tabular-nums">
                             {sName} ({toBanglaDigits(q.surah_number)}:{toBanglaDigits(q.ayat_range_label)})
                           </p>
                           <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
-                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                              পৃষ্ঠা {toBanglaDigits(q.print_page ?? q.online_page)}
+                            {paraInfo && (
+                              <span className="bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
+                                পারা {toBanglaDigits(paraInfo.para)} · পৃষ্ঠা {toBanglaDigits(paraInfo.pageInPara)}
+                              </span>
+                            )}
+                            <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                              মোট {toBanglaDigits(q.print_page ?? q.online_page)}
                             </span>
                             <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                              {toBanglaDigits(q.line_count)} লাইন
+                              লাইন {toBanglaDigits(q.start_line)} থেকে · {toBanglaDigits(q.line_count)} লাইন
                             </span>
                             <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
                               {REGION_BN[q.start_region]}
@@ -2405,9 +2414,46 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-800">
-                            {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                            <span className="text-xs font-bold text-slate-800">
+                              {toBanglaDigits(qIdx + 1)} নং প্রশ্ন
+                            </span>
+                            {(() => {
+                              const parsedHdr = parseQuestionRef(q.surah, q.ayat, q.page);
+                              const origGenQ =
+                                editingIdx !== null
+                                  ? rows[editingIdx]?.generated.selected.questions[qIdx]
+                                  : undefined;
+                              const hdrPrintPage =
+                                parsedHdr.printPage ?? origGenQ?.print_page ?? (q.onlinePage ? q.onlinePage + 1 : undefined);
+                              const hdrPara = hdrPrintPage
+                                ? getHafeziParaPage(hdrPrintPage)
+                                : origGenQ?.online_page
+                                  ? getHafeziParaPageFromOnline(origGenQ.online_page)
+                                  : null;
+                              const hdrStartLine = q.startLine ?? origGenQ?.start_line;
+                              const hdrLineCount = origGenQ?.line_count;
+                              return (
+                                <>
+                                  {hdrPara && (
+                                    <span className="text-[10px] bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
+                                      পারা {toBanglaDigits(hdrPara.para)} · পৃষ্ঠা {toBanglaDigits(hdrPara.pageInPara)}
+                                    </span>
+                                  )}
+                                  {hdrPrintPage && (
+                                    <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                                      মোট {toBanglaDigits(hdrPrintPage)}
+                                    </span>
+                                  )}
+                                  {hdrStartLine !== undefined && hdrLineCount !== undefined && (
+                                    <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                      লাইন {toBanglaDigits(hdrStartLine)} থেকে · {toBanglaDigits(hdrLineCount)} লাইন
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"

@@ -98,6 +98,98 @@ export function getDecadeForJuz(juzNumber: number): DecadeId {
   return '21-30';
 }
 
+export interface HafeziParaPageRange {
+  para: number;
+  startOnline: number;
+  endOnline: number;
+  startPrint: number;
+  endPrint: number;
+}
+
+export interface HafeziParaPageInfo {
+  para: number;
+  pageInPara: number;
+  totalPagesInPara: number;
+  printPage: number;
+  onlinePage: number;
+}
+
+/**
+ * Single source of truth for the 610-page 15-line Indo-Pak Hafezi Mushaf Para/page mapping
+ * (online 1–610, print 2–611), matching `juz_number` in `data/mushaf_15line_full.json`:
+ * - Para 1: online 1–21 (print 2–22, 21 pages)
+ * - Para 2–28: strictly 20 pages each
+ * - Para 29: online 562–585 (print 563–586, 24 pages)
+ * - Para 30: online 586–610 (print 587–611, 25 pages)
+ */
+export const HAFEZI_PARA_PAGE_RANGES: ReadonlyArray<HafeziParaPageRange> = Array.from(
+  { length: 30 },
+  (_, idx) => {
+    const para = idx + 1;
+    let startOnline: number;
+    let endOnline: number;
+    if (para === 1) {
+      startOnline = 1;
+      endOnline = 21;
+    } else if (para <= 28) {
+      startOnline = 22 + (para - 2) * 20;
+      endOnline = startOnline + 19;
+    } else if (para === 29) {
+      startOnline = 562;
+      endOnline = 585;
+    } else {
+      startOnline = 586;
+      endOnline = 610;
+    }
+    return {
+      para,
+      startOnline,
+      endOnline,
+      startPrint: startOnline + 1,
+      endPrint: endOnline + 1,
+    };
+  }
+);
+
+/**
+ * Reverse-lookup from Hafezi Mushaf `onlinePage` (1..610) to Para & page-within-Para.
+ */
+export function getHafeziParaPageFromOnline(onlinePage: number): HafeziParaPageInfo | null {
+  if (!Number.isInteger(onlinePage) || onlinePage < 1 || onlinePage > 610) return null;
+  for (const r of HAFEZI_PARA_PAGE_RANGES) {
+    if (onlinePage >= r.startOnline && onlinePage <= r.endOnline) {
+      return {
+        para: r.para,
+        pageInPara: onlinePage - r.startOnline + 1,
+        totalPagesInPara: r.endOnline - r.startOnline + 1,
+        printPage: onlinePage + 1,
+        onlinePage,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Reverse-lookup from Hafezi Mushaf `printPage` (2..611) to Para & page-within-Para.
+ */
+export function getHafeziParaPage(printPage: number): HafeziParaPageInfo | null {
+  if (!Number.isInteger(printPage) || printPage < 2 || printPage > 611) return null;
+  return getHafeziParaPageFromOnline(printPage - 1);
+}
+
+/**
+ * Forward-lookup from `(para, pageInPara)` to Hafezi Mushaf `printPage` (2..611).
+ */
+export function getHafeziPrintPageFromPara(para: number, pageInPara: number): number | null {
+  if (!Number.isInteger(para) || para < 1 || para > 30) return null;
+  if (!Number.isInteger(pageInPara) || pageInPara < 1) return null;
+  const r = HAFEZI_PARA_PAGE_RANGES[para - 1];
+  const total = r.endPrint - r.startPrint + 1;
+  if (pageInPara > total) return null;
+  return r.startPrint + pageInPara - 1;
+}
+
 export interface ValidationResult<T> {
   valid: boolean;
   errors: string[];
