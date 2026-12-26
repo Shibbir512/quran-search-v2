@@ -87,6 +87,12 @@ import {
   type BulkDraftItem,
 } from '../utils/bulkCheckpointStore';
 import {
+  deleteMarkazDraft,
+  listMarkazDrafts,
+  saveMarkazDraft,
+  type MarkazLocalDraft,
+} from '../utils/markazDraftStore';
+import {
   applyTrimSuggestionSafely,
   generateMarkazAuditReport,
   reviewSuspiciousTrims,
@@ -229,11 +235,19 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const [batchId, setBatchId] = useState<string>('');
   const [rows, setRows] = useState<MarkazDraftRow[]>([]);
   const [scorecard, setScorecard] = useState<MarkazAuditScorecard | null>(null);
-  const [auditFilter, setAuditFilter] = useState<'all' | AuditStatus>('all');
+  const [auditFilter, setAuditFilter] = useState<'all' | AuditStatus | 'unreviewed' | 'reviewed'>('all');
   const [generating, setGenerating] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  // Browser-persistent IndexedDB auto-draft & review progress state
+  const [savedDrafts, setSavedDrafts] = useState<MarkazLocalDraft[]>([]);
+  const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
+  const [lastAutoSavedIso, setLastAutoSavedIso] = useState<string | null>(null);
+  const [draftStorageError, setDraftStorageError] = useState<string | null>(null);
+  const activeDraftCreatedAtRef = useRef<string>('');
+  const draftOwnerLoadedRef = useRef<string>('');
+  const suppressAutoSaveRef = useRef<boolean>(false);
   // W6: Track failed surahs for targeted retry without wiping manual edits
   const [failedSurahsList, setFailedSurahsList] = useState<number[]>([]);
   const [retryingSurahs, setRetryingSurahs] = useState(false);
@@ -319,6 +333,184 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     () => verifyMushafDataIntegrity(getVerifiedMushafPagesFile(), mushafDataset),
     [mushafDataset]
   );
+
+  const formatTimeBn = (iso: string): string => {
+    try {
+      const d = new Date(iso);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return toBanglaDigits(`${hh}:${mm}`);
+    } catch {
+      return '';
+    }
+  };
+
+  const buildCurrentDraft = (
+    override: Partial<{
+      batchId: string;
+      rows: MarkazDraftRow[];
+      committedIds: Set<string>;
+      reviewedIds: Set<string>;
+      approved: boolean;
+      createdAtIso: string;
+    }> = {}
+  ): MarkazLocalDraft | null => {
+    const activeBatchId = override.batchId ?? batchId;
+    const activeRows = override.rows ?? rows;
+    if (!ownerId || !activeBatchId || activeRows.length === 0) return null;
+    const pgMeta = PARA_GROUP_OPTIONS.find((p) => p.value === paraGroup);
+    const nowIso = new Date().toISOString();
+    const createdAtIso =
+      override.createdAtIso || activeDraftCreatedAtRef.current || nowIso;
+    activeDraftCreatedAtRef.current = createdAtIso;
+    return {
+      batchId: activeBatchId,
+      ownerId,
+      markazCode,
+      markazName,
+      selectedZone,
+      division: paraGroupToDivisionKey(paraGroup),
+      marhala: pgMeta?.marhala || 'দশ পারা',
+      paraGroup,
+      examTitle: examTitle.trim(),
+      createdAtIso,
+      updatedAtIso: nowIso,
+      papers: activeRows.map((r) => ({
+        index: r.index,
+        docId: r.docId,
+        paper: r.paper,
+        generated: r.generated,
+      })),
+      committedDocIds: Array.from(override.committedIds ?? committedIds),
+      reviewedDocIds: Array.from(override.reviewedIds ?? reviewedIds),
+      approvedToSave: override.approved ?? approved,
+    };
+  };
+
+  const persistDraftNow = async (
+    override: Partial<{
+      batchId: string;
+      rows: MarkazDraftRow[];
+      committedIds: Set<string>;
+      reviewedIds: Set<string>;
+      approved: boolean;
+      createdAtIso: string;
+    }> = {}
+  ) => {
+    const draft = buildCurrentDraft(override);
+    if (!draft) return;
+    const res = await saveMarkazDraft(draft);
+    if (!res.saved) {
+      setDraftStorageError(
+        res.error || 'ব্রাউজার অটো-ড্রাফট সংরক্ষণ ব্যর্থ হয়েছে (IndexedDB ত্রুটি)।'
+      );
+      return;
+    }
+    setDraftStorageError(null);
+    setLastAutoSavedIso(draft.updatedAtIso);
+    const refreshed = await listMarkazDrafts(ownerId);
+    setSavedDrafts(refreshed);
+  };
+
+  const applyDraftToState = (draft: MarkazLocalDraft) => {
+    suppressAutoSaveRef.current = true;
+    const validPara = PARA_GROUP_OPTIONS.some((p) => p.value === draft.paraGroup)
+      ? (draft.paraGroup as MarkazParaGroup)
+      : paraGroup;
+    const restoredRows: MarkazDraftRow[] = draft.papers.map((item, idx) => ({
+      index: idx,
+      docId: item.docId,
+      paper: item.paper,
+      generated: item.generated,
+    }));
+    activeDraftCreatedAtRef.current = draft.createdAtIso;
+    setBatchId(draft.batchId);
+    if (draft.selectedZone) setSelectedZone(draft.selectedZone);
+    if (draft.markazCode) setMarkazCode(draft.markazCode);
+    setMarkazName(draft.markazName);
+    setParaGroup(validPara);
+    if (draft.examTitle) onExamTitleChange(draft.examTitle);
+    setRows(restoredRows);
+    setCommittedIds(new Set(draft.committedDocIds));
+    setReviewedIds(new Set(draft.reviewedDocIds));
+    setApproved(Boolean(draft.approvedToSave));
+    setScorecard(recomputeScorecard(restoredRows, usageStats));
+    setLastAutoSavedIso(draft.updatedAtIso);
+    setAuditFilter('all');
+    setErrorMsg(null);
+    setRepairBanner(null);
+    setQaError(null);
+    setQaResults({});
+    setQaTokenLookup({});
+    setAuditReport(null);
+    setTimeout(() => {
+      suppressAutoSaveRef.current = false;
+    }, 0);
+  };
+
+  const handleDiscardDraft = async (targetBatchId: string, label: string) => {
+    const ok =
+      typeof window !== 'undefined'
+        ? window.confirm(`"${label}" ব্রাউজার ড্রাফটটি স্থায়ীভাবে মুছে ফেলতে চান?`)
+        : true;
+    if (!ok) return;
+    const res = await deleteMarkazDraft(targetBatchId);
+    if (!res.deleted) {
+      setDraftStorageError(res.error || 'ড্রাফটটি মুছে ফেলা যায়নি।');
+      return;
+    }
+    const nextList = await listMarkazDrafts(ownerId);
+    setSavedDrafts(nextList);
+    if (targetBatchId === batchId) {
+      suppressAutoSaveRef.current = true;
+      setBatchId('');
+      setRows([]);
+      setScorecard(null);
+      setCommittedIds(new Set());
+      setReviewedIds(new Set());
+      setApproved(false);
+      setLastAutoSavedIso(null);
+      setRepairBanner(null);
+      activeDraftCreatedAtRef.current = '';
+      setTimeout(() => {
+        suppressAutoSaveRef.current = false;
+      }, 0);
+    }
+  };
+
+  // Auto-restore most recent browser-saved Markaz draft for this owner on mount
+  useEffect(() => {
+    if (!ownerId || draftOwnerLoadedRef.current === ownerId) return;
+    draftOwnerLoadedRef.current = ownerId;
+    let mounted = true;
+    listMarkazDrafts(ownerId)
+      .then((drafts) => {
+        if (!mounted) return;
+        setSavedDrafts(drafts);
+        if (drafts.length > 0 && rows.length === 0) {
+          applyDraftToState(drafts[0]);
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setDraftStorageError('ব্রাউজার ড্রাফট তালিকা লোড করা যায়নি।');
+      });
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerId]);
+
+  // Debounced auto-save to IndexedDB on every draft mutation, edit, repair, review tick, or chunk commit
+  useEffect(() => {
+    if (!ownerId || !batchId || rows.length === 0) return;
+    if (suppressAutoSaveRef.current) return;
+    const timer = window.setTimeout(() => {
+      void persistDraftNow();
+    }, 200);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerId, batchId, rows, committedIds, reviewedIds, approved]);
 
   // W8: Load any interrupted checkpoint for this owner on mount
   useEffect(() => {
@@ -626,14 +818,28 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         ...recomputeScorecard(builtRows, usageStats),
         surahStartStats: result.surahStartStats,
       };
+      const newCreatedAt = new Date().toISOString();
+      activeDraftCreatedAtRef.current = newCreatedAt;
+      const freshEmptySet = new Set<string>();
       setBatchId(newBatchId);
       setRows(builtRows);
       setScorecard(finalScorecard);
+      setCommittedIds(freshEmptySet);
+      setReviewedIds(freshEmptySet);
+      setAuditFilter('all');
       setQaError(null);
       setQaResults({});
       setQaTokenLookup({});
       setAuditReport(null);
       setRepairBanner(null);
+      void persistDraftNow({
+        batchId: newBatchId,
+        rows: builtRows,
+        committedIds: freshEmptySet,
+        reviewedIds: freshEmptySet,
+        approved: false,
+        createdAtIso: newCreatedAt,
+      });
       if (finalScorecard.redCount > 0) {
         setErrorMsg(
           `Policy v2.2 অডিটে ${toBanglaDigits(finalScorecard.redCount)} টি লাল (Red) প্রশ্নপত্র পাওয়া গেছে। সেগুলো সম্পাদনা বা বাদ না দেওয়া পর্যন্ত সংরক্ষণ বন্ধ থাকবে।`
@@ -1150,6 +1356,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               cpRes.error || 'চেকপয়েন্ট সংরক্ষণে সমস্যা হয়েছে — ব্রাউজার স্টোরেজ পরীক্ষা করুন।'
             );
           }
+          // Immediate IndexedDB draft snapshot for crash-safe partial cloud save recovery
+          void persistDraftNow({
+            committedIds: new Set(p.committedDocIds),
+            approved: true,
+          });
         },
       });
 
@@ -1176,6 +1387,13 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         await saveUsageStats(ownerId, freshStats);
         setUsageStats(freshStats);
         await clearBulkCheckpoint();
+        // Auto-cleanup active draft from IndexedDB after 100% cloud save (other drafts stay intact)
+        if (batchId) {
+          await deleteMarkazDraft(batchId);
+          setSavedDrafts(await listMarkazDrafts(ownerId));
+          setLastAutoSavedIso(null);
+          activeDraftCreatedAtRef.current = '';
+        }
         void onRefreshActivePapers?.();
         onBatchSaved(finalProgress.committedCount);
       }
@@ -1223,10 +1441,27 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     }
   };
 
+  const reviewedCount = useMemo(
+    () => rows.filter((r) => reviewedIds.has(r.docId)).length,
+    [rows, reviewedIds]
+  );
+  const unreviewedCount = Math.max(0, rows.length - reviewedCount);
+
+  const toggleReviewed = (docId: string) => {
+    setReviewedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  };
+
   const visibleRows = useMemo(() => {
     if (auditFilter === 'all') return rows;
+    if (auditFilter === 'reviewed') return rows.filter((r) => reviewedIds.has(r.docId));
+    if (auditFilter === 'unreviewed') return rows.filter((r) => !reviewedIds.has(r.docId));
     return rows.filter((r) => r.generated.audit.status === auditFilter);
-  }, [rows, auditFilter]);
+  }, [rows, auditFilter, reviewedIds]);
 
   const openEditor = (idx: number) => {
     const row = rows[idx];
@@ -1567,6 +1802,109 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         </div>
       )}
 
+      {/* Non-blocking IndexedDB Draft Storage Warning */}
+      {draftStorageError && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-700" />
+            <span>{draftStorageError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDraftStorageError(null)}
+            className="text-amber-700 hover:text-amber-950"
+            aria-label="বন্ধ করুন"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact Multi-Draft Switcher Bar (Browser-Only IndexedDB Auto-Drafts) */}
+      {savedDrafts.length > 0 && (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-slate-700">
+              ব্রাউজারে সংরক্ষিত ড্রাফট ({toBanglaDigits(savedDrafts.length)}/{toBanglaDigits(10)})
+            </span>
+            {lastAutoSavedIso && rows.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium tabular-nums">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>ব্রাউজারে অটো-সেভড ✓ ({formatTimeBn(lastAutoSavedIso)})</span>
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {savedDrafts.map((d) => {
+              const isActive = d.batchId === batchId;
+              const pgOpt = PARA_GROUP_OPTIONS.find((p) => p.value === d.paraGroup);
+              const total = d.papers.length;
+              const revCnt = d.reviewedDocIds.filter((id) =>
+                d.papers.some((p) => p.docId === id)
+              ).length;
+              const partialSaved = d.committedDocIds.length;
+              return (
+                <div
+                  key={d.batchId}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+                    isActive
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-white text-slate-800 border-slate-200 hover:border-teal-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyDraftToState(d)}
+                    disabled={saving || generating}
+                    className="text-left flex flex-wrap items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <span className="font-semibold truncate max-w-[160px]">{d.markazName}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] ${
+                        isActive ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {pgOpt?.paraLabel || d.paraGroup} · {toBanglaDigits(total)} সেট
+                    </span>
+                    <span
+                      className={`tabular-nums ${
+                        isActive ? 'text-teal-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {toBanglaDigits(revCnt)}/{toBanglaDigits(total)} দেখা হয়েছে
+                    </span>
+                    {partialSaved > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          isActive
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        সেভড {toBanglaDigits(partialSaved)}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDiscardDraft(d.batchId, d.markazName)}
+                    disabled={saving}
+                    title="এই ড্রাফট মুছুন"
+                    className={`ml-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                      isActive
+                        ? 'text-teal-100 hover:bg-teal-800 hover:text-white'
+                        : 'text-red-600 hover:bg-red-50'
+                    }`}
+                  >
+                    মুছুন
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Focused Markaz Control Panel */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1866,8 +2204,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 লাল (Red) প্রশ্নপত্র স্বয়ংক্রিয়ভাবে সর্বোচ্চ ৩ বার পুনরায় তৈরি করে যাচাই করা হয়েছে।
               </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs">
-              {(['all', 'green', 'yellow', 'red'] as const).map((st) => {
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(['all', 'green', 'yellow', 'red', 'unreviewed', 'reviewed'] as const).map((st) => {
                 const count =
                   st === 'all'
                     ? scorecard.totalSets
@@ -1875,7 +2213,11 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                       ? scorecard.greenCount
                       : st === 'yellow'
                         ? scorecard.yellowCount
-                        : scorecard.redCount;
+                        : st === 'red'
+                          ? scorecard.redCount
+                          : st === 'unreviewed'
+                            ? unreviewedCount
+                            : reviewedCount;
                 const label =
                   st === 'all'
                     ? 'সব'
@@ -1883,7 +2225,17 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                       ? 'সবুজ'
                       : st === 'yellow'
                         ? 'হলুদ'
-                        : 'লাল';
+                        : st === 'red'
+                          ? 'লাল'
+                          : st === 'unreviewed'
+                            ? 'বাকিগুলো'
+                            : 'দেখা হয়েছে';
+                const activeCls =
+                  st === 'reviewed'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : st === 'unreviewed'
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-slate-900 text-white border-slate-900';
                 return (
                   <button
                     key={st}
@@ -1891,7 +2243,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                     onClick={() => setAuditFilter(st)}
                     className={`px-2.5 py-1 rounded-lg border font-semibold tabular-nums transition-colors ${
                       auditFilter === st
-                        ? 'bg-slate-900 text-white border-slate-900'
+                        ? activeCls
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
@@ -1899,6 +2251,47 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Review Progress Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 tabular-nums">
+              <CheckCircle2
+                className={`w-4 h-4 ${
+                  reviewedCount === rows.length && rows.length > 0
+                    ? 'text-emerald-600'
+                    : 'text-slate-400'
+                }`}
+              />
+              <span className="font-semibold text-slate-800">
+                রিভিউ সম্পন্ন: {toBanglaDigits(reviewedCount)} / {toBanglaDigits(rows.length)}
+              </span>
+              {lastAutoSavedIso && (
+                <span className="text-[11px] text-emerald-700 hidden sm:inline">
+                  · ব্রাউজারে অটো-সেভড ✓ ({formatTimeBn(lastAutoSavedIso)})
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {reviewedCount < rows.length && (
+                <button
+                  type="button"
+                  onClick={() => setReviewedIds(new Set(rows.map((r) => r.docId)))}
+                  className="text-[11px] font-semibold text-teal-800 hover:underline"
+                >
+                  সব দেখা হয়েছে
+                </button>
+              )}
+              {reviewedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setReviewedIds(new Set())}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:underline"
+                >
+                  রিভিউ রিসেট
+                </button>
+              )}
             </div>
           </div>
 
@@ -2181,10 +2574,17 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 const audit = row.generated.audit;
                 const badge = AUDIT_BADGE[audit.status];
                 const isSaved = committedIds.has(row.docId);
+                const isReviewed = reviewedIds.has(row.docId);
                 return (
                   <tr
                     key={row.docId}
-                    className={isSaved ? 'bg-emerald-50/30 align-top' : 'hover:bg-slate-50/60 align-top'}
+                    className={
+                      isSaved
+                        ? 'bg-emerald-50/30 align-top'
+                        : isReviewed
+                          ? 'bg-teal-50/20 align-top'
+                          : 'hover:bg-slate-50/60 align-top'
+                    }
                   >
                     <td className="px-4 py-3 space-y-1.5 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 tabular-nums">
@@ -2201,6 +2601,21 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                           </span>
                         )}
                       </div>
+                      <label
+                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-semibold cursor-pointer select-none transition-colors ${
+                          isReviewed
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isReviewed}
+                          onChange={() => toggleReviewed(row.docId)}
+                          className="h-3 w-3 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                        />
+                        <span>দেখা হয়েছে</span>
+                      </label>
                       {audit.attempts > 1 && (
                         <p className="text-[10px] text-slate-500 inline-flex items-center gap-1">
                           <RefreshCw className="w-3 h-3" />
