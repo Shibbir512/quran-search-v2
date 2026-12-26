@@ -87,7 +87,8 @@ describe('A5PrintBatch (pure B&W pre-cut A5 landscape blueprint)', () => {
     expect(html).toContain('bottom-grid');
     expect(html).toContain('bottom-col-left');
     expect(html).toContain('bottom-col-right');
-    expect(html).toContain('খ. তাজবীদ সংক্রান্ত প্রশ্ন');
+    expect(html).toContain('খ. তাজবীদ');
+    expect(html).not.toContain('খ. তাজবীদ সংক্রান্ত প্রশ্ন');
     expect(html).toContain('গ. মাসায়েল');
     expect(html).not.toContain('দোয়া ও মাসআলা');
     expect(html).toContain('মান: ৫০');

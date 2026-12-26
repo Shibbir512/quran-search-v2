@@ -209,7 +209,7 @@ export const QuestionPaperPrintView: React.FC<QuestionPaperProps> = ({
               <div className="bottom-grid">
                 <div className="bottom-col-left">
                   <h2 className="oral-title sec-title-row">
-                    <span className="sec-title-left">খ. তাজবীদ সংক্রান্ত প্রশ্ন</span>
+                    <span className="sec-title-left">খ. তাজবীদ</span>
                     <span className="sec-title-marks">মান: ৫০</span>
                   </h2>
                   <ul className="tanjim-text-list">

@@ -176,7 +176,7 @@ const PaperSheetContent: React.FC<PaperSheetContentProps> = ({
       {tajweedItems.length > 0 && (
         <section className="print-break-inside-avoid mb-8">
           <h2 className="text-base font-bold text-slate-900 pb-1.5 border-b border-slate-200 mb-3">
-            খ. তাজবীদ সংক্রান্ত প্রশ্ন
+            খ. তাজবীদ
           </h2>
           <ol className="space-y-2 text-sm sm:text-base text-slate-800 list-decimal list-inside">
             {tajweedItems.map((item) => (
