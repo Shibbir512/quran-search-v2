@@ -51,8 +51,12 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
 
 ## 3. Three-Question Structure & Difficulty Progression
 1. **Question 1 (Segment 1 — Easy & Page-Start Rule):** Fluent, straightforward ayahs from Segment 1; avoid complex mutashabihat. Tests general memorization flow.
-   - **Q1 Page-Start Rule (HARD RULE):** Question 1 (`১ নং প্রশ্ন`) of EVERY exam paper MUST start at the **beginning of the Mushaf page** — specifically `startLine === 1` (or the very first ayah starting on that page when a Surah header/Bismillah occupies Lines `1–2`, e.g., Line `3`).
-   - **Exhaustion Fallback Only:** ONLY if all `startLine === 1` (or first-ayah-after-header) slots in the segment are exhausted by `maxReuse` limits may Q1 fall back to Lines `1–5` (top `Start` region). **Q1 MUST NEVER start on Lines `6–15`.**
+   - **Q1 Page-Start Rule (HARD RULE — Default):** When no question in the paper starts at the beginning of a Surah (`from_ayah === 1`), Question 1 (`১ নং প্রশ্ন`) MUST start at the **beginning of the Mushaf page** — specifically `startLine === 1` (or the very first ayah starting on that page when a Surah header/Bismillah occupies Lines `1–2`, e.g., Line `3`).
+   - **Exhaustion Fallback Only:** ONLY if all `startLine === 1` (or first-ayah-after-header) slots in the segment are exhausted by `maxReuse` limits may Q1 fall back to Lines `1–5` (top `Start` region). **Lines `6–15` are forbidden unless the Surah-Start Exemption applies below.**
+   - **Surah-Start Exemption (Policy v2.2 Refinement):** If **any** question in the 3-question paper (`Q1`, `Q2`, or `Q3`) starts from the beginning of a Surah (`from_ayah === 1`), **`Q1` is exempted from the page-start (`lines 1–5`) restriction** and may start on any Mushaf line (`1–15`):
+     - **Case A (`Q1` starts at `from_ayah === 1`):** `Q1` may start on any line `1–15`.
+     - **Case B (`Q2` or `Q3` starts at `from_ayah === 1`):** `Q1` may start on any line `1–15` (all other rules — `10–12` lines, `easy`, three-thirds, `>= 2`-page gap, `distinctRegions >= 2`, anti-duplication — remain strictly enforced).
+     - **Default Case (no `from_ayah === 1` in paper):** The strict `lines 1–5` page-start rule applies in full and violations remain **Red**.
 2. **Question 2 (Segment 2 — Mutashabihat Focus):** Must come from Segment 2 and include verified mutashabihat (same surah, different surah, or *alfaz-e-mutashabihat*).
 3. **Question 3 (Segment 3 — Overall Balance):** Must come from Segment 3, include verified mutashabihat (distinct from Q2), and balance total difficulty with Q1 & Q2 (e.g., `Easy → Medium → Hard` or `Easy → Hard → Medium`) while preserving strict chronological order (`Q1 < Q2 < Q3`).
 4. **Exact-Duplicate Start Guard & Surah-Start Rendered Prefix Rule (HARD RULE — Addendum to v2.2):**
@@ -82,7 +86,7 @@ Every 3-question exam paper MUST divide its assigned syllabus into **3 equal seq
     - **Start:** Lines `1–5`
     - **Middle:** Lines `6–10`
     - **End:** Lines `11–15`
-  - Because **Q1 always occupies the `Start` region** (Page-Start Rule), select **Q2 and Q3** from the **`Middle` (`Lines 6–10`) and `End` (`Lines 11–15`)** regions (`Start → Middle → End` or `Start → End → Middle`) to preserve intra-paper visual diversity.
+  - Because **Q1 normally occupies the `Start` region** (Page-Start Rule), select **Q2 and Q3** from the **`Middle` (`Lines 6–10`) and `End` (`Lines 11–15`)** regions (`Start → Middle → End` or `Start → End → Middle`) to preserve intra-paper visual diversity. When the **Surah-Start Exemption** applies (`from_ayah === 1` in any question), `Q1` may start on lines `1–15` while still preserving `distinctRegions >= 2` across the paper.
 - **Intra-Page Pool Diversity (Across the Question Pool on the Same Page):**
   - Read `minPool`, `slotMode`, `flexRange`, and `zones` strictly from `lockedPlan.blocks`.
   - Two questions starting on the same Mushaf page MUST NOT start in the same dynamic zone (`zones[z].startLine`–`zones[z].endLine`) unless that page explicitly uses its `flexRange` overflow.

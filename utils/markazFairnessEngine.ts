@@ -26,6 +26,7 @@ import {
   createSeededRng,
   getFirstAyahLineOnPage,
   isValidQ1PageStart,
+  paperHasSurahStart,
   type PolicyEngineContext,
   type RangeCandidate,
   type SelectedExamPaper,
@@ -748,6 +749,8 @@ function rankCandidatesForMarkaz(
     excludeMutIds?: Set<string>;
     excludeGroupIds?: Set<string>;
     allowQ1StartRegionFallback?: boolean;
+    /** Case B exemption: allow Q1 from lines 1–15 when Q2 or Q3 starts at Ayah 1. */
+    allowQ1AnyLine?: boolean;
     globalIndex?: ActiveGlobalIndex;
     intraRangeCounts?: Map<string, number>;
     lastPaperRangeSet?: Set<string>;
@@ -762,6 +765,7 @@ function rankCandidatesForMarkaz(
     excludeMutIds,
     excludeGroupIds,
     allowQ1StartRegionFallback = false,
+    allowQ1AnyLine = false,
     globalIndex,
     intraRangeCounts,
     lastPaperRangeSet,
@@ -790,7 +794,13 @@ function rankCandidatesForMarkaz(
         allowStartRegionFallback: false,
       });
       if (!strictOk) {
-        if (
+        if (c.from_ayah === 1) {
+          // Case A: Surah-start Q1 (from_ayah === 1) is exempt from page-start restriction (lines 1–15 allowed)
+          q1StrictPageStart = 0;
+        } else if (allowQ1AnyLine) {
+          // Case B: Paper has Q2 or Q3 starting at Ayah 1 -> Q1 allowed on lines 1–15
+          q1StrictPageStart = 1;
+        } else if (
           allowQ1StartRegionFallback &&
           isValidQ1PageStart(c.metrics.start_line, firstLine, {
             allowStartRegionFallback: true,
@@ -989,10 +999,7 @@ function computeEligibleSurahStartPoolCount(
       if (!isAllowedQuestionStart(c.surah_number, c.from_ayah)) continue;
       if (!isPageInRanges(c.metrics.start_page, divSegments.q1Ranges)) continue;
       if (c.hasComplexMutashabihat) continue;
-      const firstLine = pageFirstAyahLines.get(c.metrics.start_page) ?? 1;
-      if (!isValidQ1PageStart(c.metrics.start_line, firstLine, { allowStartRegionFallback: false })) {
-        continue;
-      }
+      // Case A exemption: Ayah-1 Q1 is eligible across all Mushaf lines 1–15
       distinctSurahs.add(c.surah_number);
     }
   }
@@ -1210,17 +1217,20 @@ export function auditMarkazPaper(
   });
 
   // Hard check 2: Q1 = easy (no Mutashabihat attached) & Q1 Page-Start Rule
+  // Policy v2.2 refinement: exempt Q1 from lines 1–5 when ANY question (Q1/Q2/Q3) starts at Ayah 1.
   if (q1.difficulty !== 'easy' || q1.mutashabihat.length > 0) {
     hardErrors.push('প্রশ্ন ১ অবশ্যই সহজ (জটিল মুতাশাবিহাতমুক্ত) হতে হবে।');
   }
+  const hasSurahStartInPaper = paperHasSurahStart(allQs);
   const q1FirstLine = auditContext.pageFirstAyahLines?.get(q1.online_page) ?? 1;
   if (
+    !hasSurahStartInPaper &&
     !isValidQ1PageStart(q1.start_line, q1FirstLine, {
       allowStartRegionFallback: auditContext.allowQ1StartRegionFallback ?? true,
     })
   ) {
     hardErrors.push(
-      `প্রশ্ন ১ পৃষ্ঠার শুরু থেকে হতে হবে (বর্তমান লাইন: ${q1.start_line}; অনুমোদিত লাইন ১–৫)।`
+      `প্রশ্ন ১ পৃষ্ঠার শুরু থেকে হতে হবে (বর্তমান লাইন: ${q1.start_line}; অনুমোদিত লাইন ১–৫; তবে কোনো প্রশ্নে সূরার শুরু/আয়াত ১ থাকলে এই শর্ত প্রযোজ্য নয়)।`
     );
   }
 
@@ -1628,6 +1638,8 @@ export function generateMarkazBatch(
         lastUsedSetIdxMap,
         currentSetIdx: setIdx,
       };
+      // Case B: when Q2 or Q3 is boosted to a Surah-start (from_ayah === 1), Q1 may come from lines 1–15
+      const q1ExemptByBoost = boostSlot === 'q2' || boostSlot === 'q3';
       let rankedQ1 = rankCandidatesForMarkaz(
         pool1,
         'q1',
@@ -1643,10 +1655,12 @@ export function generateMarkazBatch(
           allowedRanges: divSegments.q1Ranges,
           preferredRegions: new Set<PageRegion>(['start']),
           allowQ1StartRegionFallback: false,
+          allowQ1AnyLine: q1ExemptByBoost,
         }
       );
 
-      // If no unused strict first-line Q1 exists (or Tier-1/2 unused shifted Q1 exists on L1-5), allow Lines 1-5 fallback (NEVER 6-15)
+      // If no unused strict first-line Q1 exists (or Tier-1/2 unused shifted Q1 exists on L1-5, or Case B allows L1-15),
+      // allow Lines 1-5 fallback (or lines 1-15 when boosted Q2/Q3 starts at Ayah 1).
       if (
         rankedQ1.length === 0 ||
         rankedQ1[0].intraUsed > 0 ||
@@ -1665,8 +1679,11 @@ export function generateMarkazBatch(
           {
             ...baseRankOpts,
             allowedRanges: divSegments.q1Ranges,
-            preferredRegions: new Set<PageRegion>(['start']),
+            preferredRegions: q1ExemptByBoost
+              ? new Set<PageRegion>(['start', 'middle', 'end'])
+              : new Set<PageRegion>(['start']),
             allowQ1StartRegionFallback: true,
+            allowQ1AnyLine: q1ExemptByBoost,
           }
         );
         if (
@@ -1704,7 +1721,13 @@ export function generateMarkazBatch(
         if (!boostedQ1) return null;
         q1Cand = boostedQ1.candidate;
       } else {
-        const orderedQ1 = preferNonSurahStartInTier(rankedQ1, deferExtraSurahStarts);
+        const baseQ1Pool = q1ExemptByBoost
+          ? rankedQ1.filter((r) => r.candidate.from_ayah > 1)
+          : rankedQ1;
+        const orderedQ1 = preferNonSurahStartInTier(
+          baseQ1Pool.length > 0 ? baseQ1Pool : rankedQ1,
+          deferExtraSurahStarts
+        );
         q1Cand = orderedQ1[0].candidate;
       }
       if (q1Cand.from_ayah === 1) paperSurahStarts++;

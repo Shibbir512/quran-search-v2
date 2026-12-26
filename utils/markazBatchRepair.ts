@@ -18,6 +18,7 @@ import type {
 import {
   getFirstAyahLineOnPage,
   isValidQ1PageStart,
+  paperHasSurahStart,
   type PolicyEngineContext,
   type RangeCandidate,
   type SelectedQuestionItem,
@@ -195,6 +196,7 @@ function detectOffendingSlots(
 ): Array<0 | 1 | 2> {
   const [q1, q2, q3] = paper.selected.questions;
   const qs = [q1, q2, q3];
+  const hasSurahStart = paperHasSurahStart(qs);
   const offending = new Set<0 | 1 | 2>();
 
   qs.forEach((q, idx) => {
@@ -206,7 +208,10 @@ function detectOffendingSlots(
     }
     if (sIdx === 0) {
       const fl = pageFirstAyahLines.get(q.online_page) ?? 1;
-      if (!isValidQ1PageStart(q.start_line, fl, { allowStartRegionFallback: true })) {
+      if (
+        !hasSurahStart &&
+        !isValidQ1PageStart(q.start_line, fl, { allowStartRegionFallback: true })
+      ) {
         offending.add(0);
       }
     } else {
@@ -343,7 +348,14 @@ export function repairSingleMarkazPaper(
         if (slotIdx === 0) {
           if (c.hasComplexMutashabihat) continue;
           const fl = pageFirstAyahLines.get(c.metrics.start_page) ?? 1;
-          if (!isValidQ1PageStart(c.metrics.start_line, fl, { allowStartRegionFallback: true })) continue;
+          const exemptBySurahStart =
+            c.from_ayah === 1 || qs[1].from_ayah === 1 || qs[2].from_ayah === 1;
+          if (
+            !exemptBySurahStart &&
+            !isValidQ1PageStart(c.metrics.start_line, fl, { allowStartRegionFallback: true })
+          ) {
+            continue;
+          }
           if (qs[1].online_page - c.metrics.start_page < 2) continue;
         } else if (slotIdx === 1) {
           if (c.metrics.start_page - qs[0].online_page < 2) continue;
@@ -537,6 +549,24 @@ export function repairSingleMarkazPaper(
         bestScore = sc;
       }
       if (working.audit.status === 'green') return working;
+    }
+  }
+
+  // Pass 2: Safety net — if swapping Q2/Q3 removed the paper's only Surah-start (`from_ayah === 1`)
+  // and left a non-page-start Q1 violated, repair Q1 too so repair never leaks a Red Q1 violation.
+  const wQs = working.selected.questions;
+  const wQ1Fl = pageFirstAyahLines.get(wQs[0].online_page) ?? 1;
+  if (
+    !paperHasSurahStart(wQs) &&
+    !isValidQ1PageStart(wQs[0].start_line, wQ1Fl, { allowStartRegionFallback: true })
+  ) {
+    const fixedQ1 = trySwapSlot(working, 0);
+    if (fixedQ1) {
+      const sc = scorePaperAudit(fixedQ1);
+      if (sc < bestScore) {
+        bestCandidate = fixedQ1;
+        bestScore = sc;
+      }
     }
   }
 

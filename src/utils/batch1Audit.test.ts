@@ -1,7 +1,11 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createPolicyEngineContext, isValidQ1PageStart } from '../../utils/questionSelectionEngine';
+import {
+  createPolicyEngineContext,
+  isValidQ1PageStart,
+  paperHasSurahStart,
+} from '../../utils/questionSelectionEngine';
 import {
   auditMarkazPaper,
   canonicalMutashabihatGroupId,
@@ -114,8 +118,10 @@ describe('Batch 1 Audit Fixes (C1, C2, C3, C6, W1)', () => {
 
       for (const item of res.papers) {
         const [q1, q2, q3] = item.selected.questions;
-        // Policy v2.2 Q1 Page-Start Rule (Lines 1-5, never 6-15)
-        expect(isValidQ1PageStart(q1.start_line, 1, { allowStartRegionFallback: true })).toBe(true);
+        // Policy v2.2 Q1 Page-Start Rule (Lines 1-5 unless paper contains a Surah-start Ayah 1)
+        if (!paperHasSurahStart(item.selected.questions)) {
+          expect(isValidQ1PageStart(q1.start_line, 1, { allowStartRegionFallback: true })).toBe(true);
+        }
         // Ascending Three-Thirds order + >= 2 page gap
         expect(() =>
           assertPaperFollowsThreeThirdsAndOrder(

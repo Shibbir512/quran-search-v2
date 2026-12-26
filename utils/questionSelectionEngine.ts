@@ -234,12 +234,24 @@ export function getFirstAyahLineOnPage(page: { lines?: Array<{ line_number: numb
 }
 
 /**
+ * Returns true if any question in the paper begins from the start of a Surah (`from_ayah === 1`).
+ * Policy v2.2 refinement: when a paper contains at least one Surah-start question (Q1, Q2, or Q3),
+ * Q1 is exempted from the page-start (`lines 1–5`) restriction and may start on lines `1–15`.
+ */
+export function paperHasSurahStart(
+  questions: ReadonlyArray<{ from_ayah: number }>
+): boolean {
+  return questions.some((q) => q.from_ayah === 1);
+}
+
+/**
  * Policy v2.2 Q1 Page-Start Rule validator:
  * - Strict mode (default): Q1 MUST start at `firstAyahLineOnPage` (Line 1, or the
  *   first ayah after a Surah header/Bismillah on that page).
  * - Fallback mode (`allowStartRegionFallback: true`): allowed ONLY when strict
  *   page-start slots are exhausted by maxReuse limits; accepts Lines 1–5 only.
- * - Lines 6–15 are NEVER valid for Q1.
+ * - Lines 6–15 are NEVER valid for Q1 unless the paper contains a Surah-start
+ *   (`from_ayah === 1`) question (`paperHasSurahStart(questions) === true`).
  */
 export function isValidQ1PageStart(
   startLine: number,
@@ -726,10 +738,11 @@ export function selectExamPaper(
       (!activeSegment || isPageInRanges(c.metrics.start_page, activeSegment.q3Ranges))
   );
 
-  // Q1 (Easy + Policy v2.2 Page-Start Rule):
-  // Prefer zero-mutashabihat starting at Line 1 (or first ayah after Surah header/Bismillah on that page).
-  // ONLY if all strict page-start slots are exhausted may Q1 fall back to Lines 1–5 (top Start region).
-  // Lines 6–15 are NEVER permitted for Q1.
+  // Q1 (Easy + Policy v2.2 Page-Start Rule with Surah-start exemption):
+  // Default: prefer zero-mutashabihat starting at Line 1 (or first ayah after Surah header/Bismillah).
+  // Fallback: Lines 1–5 only when strict page-start slots are exhausted.
+  // Case A: Q1 itself starting at `from_ayah === 1` is exempt (lines 1–15 allowed).
+  // Case B: When Q2 or Q3 starts at `from_ayah === 1`, Q1 may be chosen from lines 1–15.
   const firstLineForCandidate = (c: RangeCandidate) =>
     getFirstAyahLineOnPage(context.mushafIndex.pagesByNumber.get(c.metrics.start_page));
 
@@ -761,6 +774,17 @@ export function selectExamPaper(
         allowStartRegionFallback: true,
       })
   );
+  // Case A: Surah-start Q1 candidates (from_ayah === 1) allowed on lines 1–15
+  const q1SurahStartEasy = q1PoolAll.filter(
+    (c) => c.from_ayah === 1 && c.inDecadeMutashabihat.length === 0
+  );
+  const q1SurahStartMild = q1PoolAll.filter(
+    (c) => c.from_ayah === 1 && !c.hasComplexMutashabihat
+  );
+  // Case B: Easy Q1 candidates across lines 1–15 (used only when Q2 or Q3 has from_ayah === 1)
+  const q1ExemptEasy = q1PoolAll.filter((c) => c.inDecadeMutashabihat.length === 0);
+  const q1ExemptMild = q1PoolAll.filter((c) => !c.hasComplexMutashabihat);
+  const q1ExemptPool = q1ExemptEasy.length > 0 ? q1ExemptEasy : q1ExemptMild;
 
   let q1Candidates: RangeCandidate[];
   if (q1EasyStrict.length > 0) {
@@ -774,11 +798,28 @@ export function selectExamPaper(
   } else if (q1MildFallback.length > 0) {
     q1Candidates = q1MildFallback;
     warnings.push('Q1 fell back to Start region (Lines 1–5) with mild mutashabihat due to exhausted strict slots.');
+  } else if (q1SurahStartEasy.length > 0) {
+    q1Candidates = q1SurahStartEasy;
+  } else if (q1SurahStartMild.length > 0) {
+    q1Candidates = q1SurahStartMild;
+  } else if (q1ExemptPool.length > 0) {
+    // Allow only if combo assembly pairs with a Q2/Q3 Surah-start (from_ayah === 1)
+    q1Candidates = q1ExemptPool;
   } else {
     throw new PolicyEngineError(
       'NO_Q1_CANDIDATES',
-      `No eligible Q1 (Easy, Page-Start / Lines 1–5, 10–12 lines) candidates found in decade ${q1Decade}.`
+      `No eligible Q1 (Easy, Page-Start / Lines 1–5 or Surah-Start exemption, 10–12 lines) candidates found in decade ${q1Decade}.`
     );
+  }
+
+  // Merge Case A Surah-start Q1 candidates (lines 6–15) into q1Candidates so they remain selectable
+  const q1CandidateIds = new Set(q1Candidates.map((c) => c.id));
+  const extraSurahStarts = q1SurahStartEasy.length > 0 ? q1SurahStartEasy : q1SurahStartMild;
+  for (const c of extraSurahStarts) {
+    if (!q1CandidateIds.has(c.id)) {
+      q1Candidates = [...q1Candidates, c];
+      q1CandidateIds.add(c.id);
+    }
   }
 
   // Q2 (Mutashabihat Focus): must have >= 1 in-decade mutashabihat strictly in the middle, never on boundaries
@@ -842,6 +883,20 @@ export function selectExamPaper(
   const q1Top = rankPoolWithDiversity(q1Candidates, shortlistCap);
   const q2Top = rankPoolWithDiversity(q2Candidates, shortlistCap);
   const q3Top = rankPoolWithDiversity(q3Candidates, shortlistCap);
+  const q1TopIds = new Set(q1Top.map((x) => x.c.id));
+  const q1ExemptExtras = rankPoolWithDiversity(q1ExemptPool, Math.min(shortlistCap, 15)).filter(
+    (x) => !q1TopIds.has(x.c.id)
+  );
+  const q1PageStartOk = new Map<string, boolean>();
+  const isQ1CandPageStart = (c: RangeCandidate) => {
+    const cached = q1PageStartOk.get(c.id);
+    if (cached !== undefined) return cached;
+    const ok = isValidQ1PageStart(c.metrics.start_line, firstLineForCandidate(c), {
+      allowStartRegionFallback: true,
+    });
+    q1PageStartOk.set(c.id, ok);
+    return ok;
+  };
 
   let bestCombo: {
     q1: RangeCandidate;
@@ -853,97 +908,132 @@ export function selectExamPaper(
     diversityCount: number;
   } | null = null;
 
-  for (const { c: q1, rep: rep1 } of q1Top) {
-    for (const { c: q2, rep: rep2 } of q2Top) {
-      if (rangesOverlap(q1, q2)) continue;
-      if (enforcePageSpacing && hasPageCollision(q1, q2)) continue;
-      if (activeSegment && q2.metrics.start_page - q1.metrics.start_page < 2) continue;
+  const evaluateCombo = (
+    q1: RangeCandidate,
+    rep1: number,
+    q2: RangeCandidate,
+    rep2: number,
+    q3: RangeCandidate,
+    rep3: number,
+    q2MutIds: Set<string>,
+    q2Diff: DifficultyLevel
+  ): typeof bestCombo => {
+    const hasSurahStart = q1.from_ayah === 1 || q2.from_ayah === 1 || q3.from_ayah === 1;
+    // Strict default rule: when NO question in the paper starts at Ayah 1, Q1 MUST be page-start (lines 1–5)
+    if (!hasSurahStart && !isQ1CandPageStart(q1)) return null;
+
+    if (rangesOverlap(q1, q2) || rangesOverlap(q1, q3) || rangesOverlap(q2, q3)) return null;
+    if (
+      enforcePageSpacing &&
+      (hasPageCollision(q1, q2) || hasPageCollision(q1, q3) || hasPageCollision(q2, q3))
+    ) {
+      return null;
+    }
+    if (
+      activeSegment &&
+      (q2.metrics.start_page - q1.metrics.start_page < 2 ||
+        q3.metrics.start_page - q2.metrics.start_page < 2)
+    ) {
+      return null;
+    }
+    if (
+      enforceZeroPairOverlap &&
+      (historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q2.id)) ||
+        historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q3.id)) ||
+        historyIndex.pairSignatures.has(canonicalPairKey(q2.id, q3.id)))
+    ) {
+      return null;
+    }
+
+    // Distinct mutashabihat from Q2 (POLICY.md Section 3)
+    if (q3.middleMutashabihat.some((m) => q2MutIds.has(m.id))) return null;
+
+    // Policy v2.2 Region diversity: prefer 3 distinct regions; strongly keep Start -> Middle -> End
+    const r1 = q1.metrics.start_region;
+    const r2 = q2.metrics.start_region;
+    const r3 = q3.metrics.start_region;
+    const diversityCount =
+      r1 === r2 && r2 === r3 ? 1 : r1 !== r2 && r2 !== r3 && r1 !== r3 ? 3 : 2;
+    const isIdealStartMiddleEnd =
+      r1 === 'start' &&
+      ((r2 === 'middle' && r3 === 'end') || (r2 === 'end' && r3 === 'middle'));
+    const diversityBonus = isIdealStartMiddleEnd
+      ? -1000
+      : diversityCount === 3
+      ? -800
+      : diversityCount === 2
+      ? -200
+      : 0;
+
+    // Difficulty balance: Q1 is 'easy'; Q2 & Q3 aim for complementary ('medium' + 'hard')
+    const q3Diff: DifficultyLevel = q3.difficulty === 'easy' ? 'medium' : q3.difficulty;
+    const isBalancedPair = q2Diff !== q3Diff;
+    const balanceBonus = isBalancedPair ? -400 : 0;
+
+    // Intra-page dynamic zone & flexRange penalty read strictly from lockedPlan.blocks
+    let zonePenalty = 0;
+    if (options.blockPlansByDecade && options.pageZoneUsage) {
+      const checkZone = (cand: RangeCandidate) => {
+        const bp = options.blockPlansByDecade![cand.metrics.decade];
+        if (!bp || bp.zones.length === 0) return 0;
+        const zone = bp.zones.find(
+          (z) => cand.metrics.start_line >= z.startLine && cand.metrics.start_line <= z.endLine
+        );
+        const usage = options.pageZoneUsage!.get(cand.metrics.start_page);
+        if (!usage) return 0;
+        let p = 0;
+        if (usage.count >= bp.flexRange[1]) p += 5000;
+        else if (bp.slotMode > 0 && usage.count >= bp.slotMode) p += 60;
+        if (zone && usage.usedZones.has(zone.id)) p += 250;
+        return p;
+      };
+      zonePenalty = checkZone(q1) + checkZone(q2) + checkZone(q3);
+    }
+
+    const totalScore =
+      rep1 + rep2 + rep3 + diversityBonus + balanceBonus + zonePenalty + rng() * 0.25;
+
+    return {
+      q1,
+      q2,
+      q3,
+      totalScore,
+      q2Diff,
+      q3Diff,
+      diversityCount,
+    };
+  };
+
+  for (const { c: q2, rep: rep2 } of q2Top) {
+    const q2MutIds = new Set(q2.middleMutashabihat.map((m) => m.id));
+    const q2Diff: DifficultyLevel = q2.difficulty === 'easy' ? 'medium' : q2.difficulty;
+
+    for (const { c: q3, rep: rep3 } of q3Top) {
+      if (rangesOverlap(q2, q3)) continue;
+      if (enforcePageSpacing && hasPageCollision(q2, q3)) continue;
+      if (activeSegment && q3.metrics.start_page - q2.metrics.start_page < 2) continue;
       if (
         enforceZeroPairOverlap &&
-        historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q2.id))
+        historyIndex.pairSignatures.has(canonicalPairKey(q2.id, q3.id))
       ) {
         continue;
       }
+      if (q3.middleMutashabihat.some((m) => q2MutIds.has(m.id))) continue;
 
-      const q2MutIds = new Set(q2.middleMutashabihat.map((m) => m.id));
-      const q2Diff: DifficultyLevel = q2.difficulty === 'easy' ? 'medium' : q2.difficulty;
-
-      for (const { c: q3, rep: rep3 } of q3Top) {
-        if (rangesOverlap(q1, q3) || rangesOverlap(q2, q3)) continue;
-        if (enforcePageSpacing && (hasPageCollision(q1, q3) || hasPageCollision(q2, q3))) {
-          continue;
+      for (const { c: q1, rep: rep1 } of q1Top) {
+        const candidate = evaluateCombo(q1, rep1, q2, rep2, q3, rep3, q2MutIds, q2Diff);
+        if (candidate && (!bestCombo || candidate.totalScore < bestCombo.totalScore)) {
+          bestCombo = candidate;
         }
-        if (activeSegment && q3.metrics.start_page - q2.metrics.start_page < 2) continue;
-        if (
-          enforceZeroPairOverlap &&
-          (historyIndex.pairSignatures.has(canonicalPairKey(q1.id, q3.id)) ||
-            historyIndex.pairSignatures.has(canonicalPairKey(q2.id, q3.id)))
-        ) {
-          continue;
-        }
+      }
 
-        // Distinct mutashabihat from Q2 (POLICY.md Section 3)
-        const sharesMutashabihat = q3.middleMutashabihat.some((m) =>
-          q2MutIds.has(m.id)
-        );
-        if (sharesMutashabihat) continue;
-
-        // Policy v2.2 Region diversity: Q1 is always Start (1–5); strongly prefer Q2/Q3
-        // from Middle (6–10) and End (11–15) -> Start -> Middle -> End or Start -> End -> Middle
-        const r1 = q1.metrics.start_region;
-        const r2 = q2.metrics.start_region;
-        const r3 = q3.metrics.start_region;
-        const diversityCount =
-          r1 === r2 && r2 === r3 ? 1 : r1 !== r2 && r2 !== r3 && r1 !== r3 ? 3 : 2;
-        const isIdealStartMiddleEnd =
-          r1 === 'start' &&
-          ((r2 === 'middle' && r3 === 'end') || (r2 === 'end' && r3 === 'middle'));
-        const diversityBonus = isIdealStartMiddleEnd
-          ? -1000
-          : diversityCount === 3
-          ? -800
-          : diversityCount === 2
-          ? -200
-          : 0;
-
-        // Difficulty balance: Q1 is 'easy'; Q2 & Q3 aim for complementary ('medium' + 'hard')
-        const q3Diff: DifficultyLevel = q3.difficulty === 'easy' ? 'medium' : q3.difficulty;
-        const isBalancedPair = q2Diff !== q3Diff;
-        const balanceBonus = isBalancedPair ? -400 : 0;
-
-        // Intra-page dynamic zone & flexRange penalty read strictly from lockedPlan.blocks
-        let zonePenalty = 0;
-        if (options.blockPlansByDecade && options.pageZoneUsage) {
-          const checkZone = (cand: RangeCandidate) => {
-            const bp = options.blockPlansByDecade![cand.metrics.decade];
-            if (!bp || bp.zones.length === 0) return 0;
-            const zone = bp.zones.find(
-              (z) => cand.metrics.start_line >= z.startLine && cand.metrics.start_line <= z.endLine
-            );
-            const usage = options.pageZoneUsage!.get(cand.metrics.start_page);
-            if (!usage) return 0;
-            let p = 0;
-            if (usage.count >= bp.flexRange[1]) p += 5000;
-            else if (bp.slotMode > 0 && usage.count >= bp.slotMode) p += 60;
-            if (zone && usage.usedZones.has(zone.id)) p += 250;
-            return p;
-          };
-          zonePenalty = checkZone(q1) + checkZone(q2) + checkZone(q3);
-        }
-
-        const totalScore =
-          rep1 + rep2 + rep3 + diversityBonus + balanceBonus + zonePenalty + rng() * 0.25;
-
-        if (!bestCombo || totalScore < bestCombo.totalScore) {
-          bestCombo = {
-            q1,
-            q2,
-            q3,
-            totalScore,
-            q2Diff,
-            q3Diff,
-            diversityCount,
-          };
+      // Case B: when Q2 or Q3 starts at Ayah 1, also allow Q1 from lines 1–15
+      if (q2.from_ayah === 1 || q3.from_ayah === 1) {
+        for (const { c: q1, rep: rep1 } of q1ExemptExtras) {
+          const candidate = evaluateCombo(q1, rep1, q2, rep2, q3, rep3, q2MutIds, q2Diff);
+          if (candidate && (!bestCombo || candidate.totalScore < bestCombo.totalScore)) {
+            bestCombo = candidate;
+          }
         }
       }
     }
@@ -976,12 +1066,14 @@ export function selectExamPaper(
     q3Item,
   ];
 
-  // Enforce Policy v2.2 Q1 Page-Start Rule before returning
-  assertValidQ1PageStart(
-    q1Item.start_line,
-    getFirstAyahLineOnPage(context.mushafIndex.pagesByNumber.get(q1Item.online_page)),
-    { allowStartRegionFallback: true }
-  );
+  // Enforce Policy v2.2 Q1 Page-Start Rule before returning (exempt when any question starts at Ayah 1)
+  if (!paperHasSurahStart(questions)) {
+    assertValidQ1PageStart(
+      q1Item.start_line,
+      getFirstAyahLineOnPage(context.mushafIndex.pagesByNumber.get(q1Item.online_page)),
+      { allowStartRegionFallback: true }
+    );
+  }
 
   if (resolvedDivision && options.segmentsMap) {
     assertPaperFollowsThreeThirdsAndOrder(

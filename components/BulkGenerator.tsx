@@ -1511,13 +1511,18 @@ const BulkGenerator: React.FC<BulkGeneratorProps> = ({
       const printPage = parsed.printPage ?? Number(q.page) ?? 0;
       const onlinePage = q.onlinePage ?? (printPage > 1 ? printPage - 1 : printPage);
       const startLine = q.startLine ?? existing.meta.historyRecords[qIdx]?.start_line ?? 1;
-      return { q, onlinePage, printPage, startLine };
+      const fromAyah = parsed.fromAyah ?? existing.meta.historyRecords[qIdx]?.from_ayah ?? 0;
+      return { q, onlinePage, printPage, startLine, fromAyah };
     });
 
     if (parsedQs.length === 3) {
-      if (!isValidQ1PageStart(parsedQs[0].startLine, 1, { allowStartRegionFallback: true })) {
+      const hasSurahStart = parsedQs.some((p) => p.fromAyah === 1);
+      if (
+        !hasSurahStart &&
+        !isValidQ1PageStart(parsedQs[0].startLine, 1, { allowStartRegionFallback: true })
+      ) {
         setGenError(
-          `Policy v2.2 ত্রুটি: সেট #${toBanglaDigits(editingItemIndex + 1)}-এর ১ নং প্রশ্ন পৃষ্ঠার শুরু থেকে (লাইন ১–৫) হতে হবে।`
+          `Policy v2.2 ত্রুটি: সেট #${toBanglaDigits(editingItemIndex + 1)}-এর ১ নং প্রশ্ন পৃষ্ঠার শুরু থেকে (লাইন ১–৫) হতে হবে (তবে কোনো প্রশ্নে সূরার শুরু/আয়াত ১ থাকলে এই শর্ত প্রযোজ্য নয়)।`
         );
         return;
       }
