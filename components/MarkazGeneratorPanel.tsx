@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -40,7 +40,7 @@ import {
   buildBatchTopReusedRanges,
   canonicalMutashabihatGroupId,
   estimateZeroDuplicateCapacity,
-  generateMarkazBatch,
+  generateMarkazBatchAsync,
   paraGroupToDivisionKey,
   toBaseDecadeMode,
   type AuditStatus,
@@ -48,6 +48,7 @@ import {
   type MarkazAuditScorecard,
   type MarkazGeneratedPaper,
   type MarkazParaGroup,
+  type ZeroDuplicateCapacityEstimate,
 } from '../utils/markazFairnessEngine';
 import {
   repairAllRedPapers,
@@ -183,6 +184,221 @@ const DIFF_BN: Record<string, string> = {
   hard: 'কঠিন',
 };
 
+const P10_GROUP_OPTIONS = PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'দশ পারা');
+const P20_GROUP_OPTIONS = PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'বিশ পারা');
+const P30_GROUP_OPTIONS = PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'ত্রিশ পারা');
+
+interface MarkazPreviewRowProps {
+  row: MarkazDraftRow;
+  isSaved: boolean;
+  isReviewed: boolean;
+  isBusy: boolean;
+  qa0?: TrimQaResult;
+  qa1?: TrimQaResult;
+  qa2?: TrimQaResult;
+  onToggleReviewed: (docId: string) => void;
+  onRepairRow: (rowIndex: number) => void;
+  onEditRow: (rowIndex: number) => void;
+  onApplyQaCut: (rangeKey: string) => void;
+}
+
+/**
+ * Memoized preview table row with `content-visibility: auto` so switching top-level
+ * dropdowns (Zone, Markaz, Para Group, Set Count) never re-renders 25–100 Arabic rows.
+ */
+const MarkazPreviewRow = React.memo<MarkazPreviewRowProps>(({
+  row,
+  isSaved,
+  isReviewed,
+  isBusy,
+  qa0,
+  qa1,
+  qa2,
+  onToggleReviewed,
+  onRepairRow,
+  onEditRow,
+  onApplyQaCut,
+}) => {
+  const audit = row.generated.audit;
+  const badge = AUDIT_BADGE[audit.status];
+  const qaByIdx = [qa0, qa1, qa2];
+
+  return (
+    <tr
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '170px' }}
+      className={
+        isSaved
+          ? 'bg-emerald-50/30 align-top'
+          : isReviewed
+            ? 'bg-teal-50/20 align-top'
+            : 'hover:bg-slate-50/60 align-top'
+      }
+    >
+      <td className="px-4 py-3 space-y-1.5 whitespace-nowrap">
+        <div className="flex items-center gap-1.5 tabular-nums">
+          <span className="font-bold text-slate-900">#{toBanglaDigits(row.index + 1)}</span>
+          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge.cls}`}>
+            {badge.label}
+          </span>
+          {isSaved && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-semibold">
+              <CheckCircle2 className="w-3 h-3" />
+              সেভড
+            </span>
+          )}
+        </div>
+        <label
+          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-semibold cursor-pointer select-none transition-colors ${
+            isReviewed
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={isReviewed}
+            onChange={() => onToggleReviewed(row.docId)}
+            className="h-3 w-3 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+          />
+          <span>দেখা হয়েছে</span>
+        </label>
+        {audit.attempts > 1 && (
+          <p className="text-[10px] text-slate-500 inline-flex items-center gap-1">
+            <RefreshCw className="w-3 h-3" />
+            {toBanglaDigits(audit.attempts)} চেষ্টা
+          </p>
+        )}
+        {audit.hardErrors.map((e, i) => (
+          <p key={i} className="text-[10px] text-red-700 max-w-[180px] whitespace-normal">
+            • {e}
+          </p>
+        ))}
+        {audit.softWarnings.map((w, i) => (
+          <p key={i} className="text-[10px] text-amber-800 max-w-[180px] whitespace-normal">
+            • {w}
+          </p>
+        ))}
+        {(audit.infoNotes || []).map((note, i) => (
+          <p key={`info_${i}`} className="text-[10px] text-sky-700 max-w-[180px] whitespace-normal">
+            • {note}
+          </p>
+        ))}
+      </td>
+
+      {row.generated.selected.questions.map((q, qIdx) => {
+        const sInfo = getSurahByNumber(q.surah_number);
+        const sName = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(q.surah_number)}`;
+        const qText = row.paper.quranQuestions[qIdx]?.text || '';
+        const isShiftedBadge = Boolean(audit.shiftedQuestionIndices?.includes(qIdx));
+        const printPageNum = q.print_page ?? q.online_page + 1;
+        const paraInfo =
+          getHafeziParaPage(printPageNum) ?? getHafeziParaPageFromOnline(q.online_page);
+        const rKey = `${row.docId}_q${qIdx}`;
+        const qaRes = qaByIdx[qIdx];
+        const hasSuggestion = Boolean(
+          qaRes &&
+            qaRes.suggestedStartEndIndex !== null &&
+            qaRes.suggestedEndStartIndex !== null
+        );
+        return (
+          <td key={qIdx} className="px-4 py-3 space-y-1.5">
+            <p className="font-semibold text-slate-800 tabular-nums">
+              {sName} ({toBanglaDigits(q.surah_number)}:{toBanglaDigits(q.ayat_range_label)})
+            </p>
+            <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
+              {paraInfo && (
+                <span className="bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
+                  পারা {toBanglaDigits(paraInfo.para)} · পৃষ্ঠা {toBanglaDigits(paraInfo.pageInPara)}
+                </span>
+              )}
+              <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                মোট {toBanglaDigits(q.print_page ?? q.online_page)}
+              </span>
+              <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                লাইন {toBanglaDigits(q.start_line)} থেকে · {toBanglaDigits(q.line_count)} লাইন
+              </span>
+              <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                {REGION_BN[q.start_region]}
+              </span>
+              <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                {DIFF_BN[q.difficulty]}
+              </span>
+              {isShiftedBadge && (
+                <span className="bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded font-medium">
+                  অন্য মারকায থেকে শিফটেড
+                </span>
+              )}
+            </div>
+            <p
+              dir="rtl"
+              className="font-arabic text-base leading-[1.9] text-slate-900 bg-slate-50/70 p-2 rounded-lg border border-slate-100"
+              style={{ letterSpacing: 0 }}
+            >
+              {qText}
+            </p>
+            {qaRes && (
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] bg-white border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`font-semibold px-1.5 py-0.5 rounded-full ${
+                      qaRes.status === 'flagged'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {qaRes.status === 'flagged' ? 'সংশোধন প্রস্তাবিত' : 'ঠিক আছে'}
+                  </span>
+                  {qaRes.reasonBn && <span className="text-slate-600">{qaRes.reasonBn}</span>}
+                </div>
+                {qaRes.status === 'flagged' && hasSuggestion && (
+                  <button
+                    type="button"
+                    onClick={() => onApplyQaCut(rKey)}
+                    disabled={isSaved}
+                    className="font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 border border-teal-200 px-2 py-0.5 rounded-md whitespace-nowrap"
+                  >
+                    প্রস্তাবিত কাট প্রয়োগ করুন
+                  </button>
+                )}
+              </div>
+            )}
+          </td>
+        );
+      })}
+
+      <td className="px-4 py-3 text-right whitespace-nowrap space-y-1.5">
+        {audit.status !== 'green' && (
+          <button
+            type="button"
+            onClick={() => onRepairRow(row.index)}
+            disabled={isBusy || isSaved}
+            className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border disabled:opacity-40 ${
+              audit.status === 'red'
+                ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Wrench className="w-3 h-3" />
+            <span>ঠিক করুন</span>
+          </button>
+        )}
+        <div>
+          <button
+            type="button"
+            onClick={() => onEditRow(row.index)}
+            disabled={isBusy || isSaved}
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-300 px-2.5 py-1.5 rounded-lg"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>সম্পাদনা</span>
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+MarkazPreviewRow.displayName = 'MarkazPreviewRow';
+
 function sanitizePdfToken(text: string): string {
   const ascii = text
     .trim()
@@ -303,19 +519,33 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     [effectiveActivePapers]
   );
 
-  // Pre-computed zero-duplicate capacity estimate for selected paraGroup
-  const capacityEstimate = useMemo(() => {
-    try {
-      const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
-        verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
-        targetMinLines: 10,
-        targetMaxLines: 12,
-      });
-      return estimateZeroDuplicateCapacity(ctx, paraGroup);
-    } catch {
-      return null;
-    }
+  // Deferred capacity estimate so dropdown closes in <1 frame before background telemetry runs
+  const [capacityEstimate, setCapacityEstimate] =
+    useState<ZeroDuplicateCapacityEstimate | null>(null);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      try {
+        const ctx = createPolicyEngineContext(mushafDataset, mutashabihatDataset, {
+          verificationPolicy: allowSampleLines ? 'allow_sample' : 'verified_only',
+          targetMinLines: 10,
+          targetMaxLines: 12,
+        });
+        if (active) setCapacityEstimate(estimateZeroDuplicateCapacity(ctx, paraGroup));
+      } catch {
+        if (active) setCapacityEstimate(null);
+      }
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [mushafDataset, mutashabihatDataset, allowSampleLines, paraGroup]);
+
+  const isCustomMarkaz = useMemo(
+    () => !flatMadrasas.some((m) => m.code === markazCode),
+    [flatMadrasas, markazCode]
+  );
 
   // 1-click PDF export state
   const [pdfProgress, setPdfProgress] = useState<BatchPdfProgress | null>(null);
@@ -680,7 +910,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       );
       await new Promise((r) => setTimeout(r, 0));
 
-      const result = generateMarkazBatch(
+      const result = await generateMarkazBatchAsync(
         ctx,
         {
           markazCode: markazCode.trim(),
@@ -696,7 +926,15 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           activePapers: effectiveActivePapers,
           globalIndex,
         },
-        usageStats
+        usageStats,
+        {
+          yieldEvery: 2,
+          onProgress: (done, total) => {
+            setProgressText(
+              `${markazName} — ${toBanglaDigits(done)} / ${toBanglaDigits(total)} টি প্রশ্নপত্র তৈরি হচ্ছে...`
+            );
+          },
+        }
       );
 
       // Fetch unique surahs with retry pass
@@ -1447,14 +1685,32 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   );
   const unreviewedCount = Math.max(0, rows.length - reviewedCount);
 
-  const toggleReviewed = (docId: string) => {
+  // Keep latest handlers in refs so memoized preview rows never bust React.memo on unrelated changes
+  const toggleReviewed = useCallback((docId: string) => {
     setReviewedIds((prev) => {
       const next = new Set(prev);
       if (next.has(docId)) next.delete(docId);
       else next.add(docId);
       return next;
     });
+  }, []);
+
+  const repairSingleRowRef = useRef<(idx: number) => void>(() => {});
+  const openEditorRef = useRef<(idx: number) => void>(() => {});
+  const applyQaCutRef = useRef<(key: string) => void>(() => {});
+  repairSingleRowRef.current = (idx: number) => {
+    void handleRepairSingleRow(idx);
   };
+  openEditorRef.current = (idx: number) => {
+    openEditor(idx);
+  };
+  applyQaCutRef.current = (key: string) => {
+    handleApplyQaCut(key);
+  };
+
+  const stableRepairRow = useCallback((idx: number) => repairSingleRowRef.current(idx), []);
+  const stableOpenEditor = useCallback((idx: number) => openEditorRef.current(idx), []);
+  const stableApplyQaCut = useCallback((key: string) => applyQaCutRef.current(key), []);
 
   const visibleRows = useMemo(() => {
     if (auditFilter === 'all') return rows;
@@ -1945,7 +2201,8 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             <select
               value={selectedZone}
               onChange={(e) => handleZoneChange(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              disabled={generating || saving || repairing}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:opacity-60"
             >
               {markazData.map((z) => (
                 <option key={z.name} value={z.name}>
@@ -1958,16 +2215,17 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">তালিকা থেকে মারকায</label>
             <select
-              value={flatMadrasas.some((m) => m.code === markazCode) ? markazCode : ''}
+              value={isCustomMarkaz ? '' : markazCode}
               onChange={(e) => handleSelectMadrasa(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              disabled={generating || saving || repairing}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:opacity-60"
             >
               {zoneMadrasas.map((m) => (
                 <option key={m.code} value={m.code}>
                   {m.code} - {m.name}
                 </option>
               ))}
-              {!flatMadrasas.some((m) => m.code === markazCode) && (
+              {isCustomMarkaz && (
                 <option value="">কাস্টম মারকায</option>
               )}
             </select>
@@ -2002,24 +2260,25 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
             <select
               value={paraGroup}
               onChange={(e) => setParaGroup(e.target.value as MarkazParaGroup)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              disabled={generating || saving || repairing}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:opacity-60"
             >
               <optgroup label="দশ পারা">
-                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'দশ পারা').map((opt) => (
+                {P10_GROUP_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </optgroup>
               <optgroup label="বিশ পারা">
-                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'বিশ পারা').map((opt) => (
+                {P20_GROUP_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </optgroup>
               <optgroup label="ত্রিশ পারা">
-                {PARA_GROUP_OPTIONS.filter((o) => o.marhala === 'ত্রিশ পারা').map((opt) => (
+                {P30_GROUP_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -2570,191 +2829,22 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleRows.map((row) => {
-                const audit = row.generated.audit;
-                const badge = AUDIT_BADGE[audit.status];
-                const isSaved = committedIds.has(row.docId);
-                const isReviewed = reviewedIds.has(row.docId);
-                return (
-                  <tr
-                    key={row.docId}
-                    className={
-                      isSaved
-                        ? 'bg-emerald-50/30 align-top'
-                        : isReviewed
-                          ? 'bg-teal-50/20 align-top'
-                          : 'hover:bg-slate-50/60 align-top'
-                    }
-                  >
-                    <td className="px-4 py-3 space-y-1.5 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5 tabular-nums">
-                        <span className="font-bold text-slate-900">
-                          #{toBanglaDigits(row.index + 1)}
-                        </span>
-                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                        {isSaved && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-semibold">
-                            <CheckCircle2 className="w-3 h-3" />
-                            সেভড
-                          </span>
-                        )}
-                      </div>
-                      <label
-                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-semibold cursor-pointer select-none transition-colors ${
-                          isReviewed
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isReviewed}
-                          onChange={() => toggleReviewed(row.docId)}
-                          className="h-3 w-3 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                        />
-                        <span>দেখা হয়েছে</span>
-                      </label>
-                      {audit.attempts > 1 && (
-                        <p className="text-[10px] text-slate-500 inline-flex items-center gap-1">
-                          <RefreshCw className="w-3 h-3" />
-                          {toBanglaDigits(audit.attempts)} চেষ্টা
-                        </p>
-                      )}
-                      {audit.hardErrors.map((e, i) => (
-                        <p key={i} className="text-[10px] text-red-700 max-w-[180px] whitespace-normal">
-                          • {e}
-                        </p>
-                      ))}
-                      {audit.softWarnings.map((w, i) => (
-                        <p key={i} className="text-[10px] text-amber-800 max-w-[180px] whitespace-normal">
-                          • {w}
-                        </p>
-                      ))}
-                      {(audit.infoNotes || []).map((note, i) => (
-                        <p key={`info_${i}`} className="text-[10px] text-sky-700 max-w-[180px] whitespace-normal">
-                          • {note}
-                        </p>
-                      ))}
-                    </td>
-
-                    {row.generated.selected.questions.map((q, qIdx) => {
-                      const sInfo = getSurahByNumber(q.surah_number);
-                      const sName = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(q.surah_number)}`;
-                      const qText = row.paper.quranQuestions[qIdx]?.text || '';
-                      const isShiftedBadge = Boolean(audit.shiftedQuestionIndices?.includes(qIdx));
-                      const printPageNum = q.print_page ?? q.online_page + 1;
-                      const paraInfo =
-                        getHafeziParaPage(printPageNum) ??
-                        getHafeziParaPageFromOnline(q.online_page);
-                      return (
-                        <td key={qIdx} className="px-4 py-3 space-y-1.5">
-                          <p className="font-semibold text-slate-800 tabular-nums">
-                            {sName} ({toBanglaDigits(q.surah_number)}:{toBanglaDigits(q.ayat_range_label)})
-                          </p>
-                          <div className="flex flex-wrap gap-1 text-[10px] tabular-nums">
-                            {paraInfo && (
-                              <span className="bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded font-semibold">
-                                পারা {toBanglaDigits(paraInfo.para)} · পৃষ্ঠা {toBanglaDigits(paraInfo.pageInPara)}
-                              </span>
-                            )}
-                            <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-                              মোট {toBanglaDigits(q.print_page ?? q.online_page)}
-                            </span>
-                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                              লাইন {toBanglaDigits(q.start_line)} থেকে · {toBanglaDigits(q.line_count)} লাইন
-                            </span>
-                            <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-                              {REGION_BN[q.start_region]}
-                            </span>
-                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                              {DIFF_BN[q.difficulty]}
-                            </span>
-                            {isShiftedBadge && (
-                              <span className="bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded font-medium">
-                                অন্য মারকায থেকে শিফটেড
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            dir="rtl"
-                            className="font-arabic text-base leading-[1.9] text-slate-900 bg-slate-50/70 p-2 rounded-lg border border-slate-100"
-                            style={{ letterSpacing: 0 }}
-                          >
-                            {qText}
-                          </p>
-                          {(() => {
-                            const rKey = `${row.docId}_q${qIdx}`;
-                            const qaRes = qaResults[rKey];
-                            if (!qaRes) return null;
-                            const hasSuggestion =
-                              qaRes.suggestedStartEndIndex !== null &&
-                              qaRes.suggestedEndStartIndex !== null;
-                            return (
-                              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] bg-white border-slate-200">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span
-                                    className={`font-semibold px-1.5 py-0.5 rounded-full ${
-                                      qaRes.status === 'flagged'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : 'bg-emerald-100 text-emerald-800'
-                                    }`}
-                                  >
-                                    {qaRes.status === 'flagged' ? 'সংশোধন প্রস্তাবিত' : 'ঠিক আছে'}
-                                  </span>
-                                  {qaRes.reasonBn && (
-                                    <span className="text-slate-600">{qaRes.reasonBn}</span>
-                                  )}
-                                </div>
-                                {qaRes.status === 'flagged' && hasSuggestion && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleApplyQaCut(rKey)}
-                                    disabled={isSaved}
-                                    className="font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 border border-teal-200 px-2 py-0.5 rounded-md whitespace-nowrap"
-                                  >
-                                    প্রস্তাবিত কাট প্রয়োগ করুন
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </td>
-                      );
-                    })}
-
-                    <td className="px-4 py-3 text-right whitespace-nowrap space-y-1.5">
-                      {audit.status !== 'green' && (
-                        <button
-                          type="button"
-                          onClick={() => handleRepairSingleRow(row.index)}
-                          disabled={repairing || saving || isSaved}
-                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border disabled:opacity-40 ${
-                            audit.status === 'red'
-                              ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                              : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                          }`}
-                        >
-                          <Wrench className="w-3 h-3" />
-                          <span>ঠিক করুন</span>
-                        </button>
-                      )}
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => openEditor(row.index)}
-                          disabled={saving || isSaved}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-300 px-2.5 py-1.5 rounded-lg"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>সম্পাদনা</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {visibleRows.map((row) => (
+                <MarkazPreviewRow
+                  key={row.docId}
+                  row={row}
+                  isSaved={committedIds.has(row.docId)}
+                  isReviewed={reviewedIds.has(row.docId)}
+                  isBusy={repairing || saving || generating}
+                  qa0={qaResults[`${row.docId}_q0`]}
+                  qa1={qaResults[`${row.docId}_q1`]}
+                  qa2={qaResults[`${row.docId}_q2`]}
+                  onToggleReviewed={toggleReviewed}
+                  onRepairRow={stableRepairRow}
+                  onEditRow={stableOpenEditor}
+                  onApplyQaCut={stableApplyQaCut}
+                />
+              ))}
             </tbody>
           </table>
         </div>

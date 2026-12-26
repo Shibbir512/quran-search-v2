@@ -437,32 +437,92 @@ export function buildDecadeCandidates(
         continue;
       }
 
+      // Incremental line/page tracking across contiguous ayahs (matches calculateAyahRangeLines identically
+      // while avoiding O(N^2) Set allocations and skipping off-decade surahs immediately).
+      const uniqueLines = new Set<string>();
+      const pagesSet = new Set<number>();
+      type OccItem = {
+        page_number: number;
+        print_page?: number;
+        line_number: number;
+        juz_number: number;
+        decade: DecadeId;
+        region: PageRegion;
+      };
+      let firstOcc: OccItem | null = null;
+      let lastOcc: OccItem | null = null;
+      let decadeValidSoFar = true;
+
       for (let j = i; j < ayahs.length; j++) {
         const toAyah = ayahs[j];
         // Require contiguous ayah numbering (also halts at 88:26 clamping boundary)
         if (j > i && ayahs[j] !== ayahs[j - 1] + 1) break;
 
-        const metrics = calculateAyahRangeLines(index, surahNumber, fromAyah, toAyah);
-        if (!metrics) break;
+        const occs = index.ayahOccurrences.get(`${surahNumber}:${toAyah}`);
+        if (!occs || occs.length === 0) break;
 
-        if (metrics.decade !== targetDecade) continue;
+        for (const occ of occs) {
+          uniqueLines.add(`${occ.page_number}:${occ.line_number}`);
+          pagesSet.add(occ.page_number);
 
-        // Check every covered page belongs to the same decade and meets verification rules
-        const pagesValid = metrics.pages_covered.every((pNum) => {
-          const p = index.pagesByNumber.get(pNum);
-          if (!p) return false;
-          if ((p.decade || getDecadeForJuz(p.juz_number)) !== targetDecade) return false;
-          return isPageEligible(index, pNum, verificationPolicy);
-        });
-        if (!pagesValid) continue;
+          if (
+            !firstOcc ||
+            occ.page_number < firstOcc.page_number ||
+            (occ.page_number === firstOcc.page_number && occ.line_number < firstOcc.line_number)
+          ) {
+            firstOcc = occ;
+          }
 
-        if (metrics.line_count > maxLines) {
+          if (
+            !lastOcc ||
+            occ.page_number > lastOcc.page_number ||
+            (occ.page_number === lastOcc.page_number && occ.line_number > lastOcc.line_number)
+          ) {
+            lastOcc = occ;
+          }
+
+          const p = index.pagesByNumber.get(occ.page_number);
+          if (
+            !p ||
+            (p.decade || getDecadeForJuz(p.juz_number)) !== targetDecade ||
+            !isPageEligible(index, occ.page_number, verificationPolicy)
+          ) {
+            decadeValidSoFar = false;
+          }
+        }
+
+        if (!firstOcc || !lastOcc) break;
+        if (firstOcc.decade !== targetDecade) break;
+        if (!decadeValidSoFar) break;
+
+        if (uniqueLines.size > maxLines) {
           // Since adding more ayahs only increases or maintains line_count, stop extending from i
           break;
         }
-        if (metrics.line_count < minLines) {
+        if (uniqueLines.size < minLines) {
           continue;
         }
+
+        const pagesCovered = Array.from(pagesSet).sort((a, b) => a - b);
+        const metrics = {
+          surah_number: surahNumber,
+          from_ayah: fromAyah,
+          to_ayah: toAyah,
+          start_page: firstOcc.page_number,
+          end_page: lastOcc.page_number,
+          start_print_page:
+            firstOcc.print_page ?? index.pagesByNumber.get(firstOcc.page_number)?.print_page,
+          end_print_page:
+            lastOcc.print_page ?? index.pagesByNumber.get(lastOcc.page_number)?.print_page,
+          start_line: firstOcc.line_number,
+          end_line: lastOcc.line_number,
+          line_count: uniqueLines.size,
+          start_region: firstOcc.region,
+          juz_number: firstOcc.juz_number,
+          decade: firstOcc.decade,
+          crosses_page: firstOcc.page_number !== lastOcc.page_number,
+          pages_covered: pagesCovered,
+        };
 
         const inDecadeMutashabihat: MutashabihatEntry[] = [];
         const middleMutashabihat: MutashabihatEntry[] = [];
@@ -627,6 +687,11 @@ export interface PolicyEngineContext {
  * Pre-computes all valid decade candidates once so generating 3,000 papers
  * executes in milliseconds without rebuilding candidate lists per paper.
  */
+const policyContextCache = new WeakMap<
+  MushafDataset,
+  WeakMap<MutashabihatDataset, Map<string, PolicyEngineContext>>
+>();
+
 export function createPolicyEngineContext(
   mushafDataset: MushafDataset,
   mutashabihatDataset: MutashabihatDataset,
@@ -639,6 +704,19 @@ export function createPolicyEngineContext(
   } = {}
 ): PolicyEngineContext {
   const verificationPolicy = options.verificationPolicy ?? 'verified_only';
+  const minLines = options.targetMinLines ?? 10;
+  const maxLines = options.targetMaxLines ?? 12;
+  const enforceCanonical = options.enforceCanonicalBoundaries ?? true;
+  const eligibleKey = options.eligibleRange
+    ? `${options.eligibleRange.startPage}-${options.eligibleRange.endPageStrict}-${options.eligibleRange.endSurahMax}:${options.eligibleRange.endAyahMax}`
+    : 'canonical';
+  const cacheKey = `${verificationPolicy}|${minLines}|${maxLines}|${enforceCanonical}|${eligibleKey}`;
+
+  let byMut = policyContextCache.get(mushafDataset);
+  const cachedByKey = byMut?.get(mutashabihatDataset)?.get(cacheKey);
+  if (cachedByKey) {
+    return cachedByKey;
+  }
 
   if (verificationPolicy === 'verified_only') {
     const hasVerifiedPages = mushafDataset.pages.some(
@@ -671,12 +749,25 @@ export function createPolicyEngineContext(
     );
   });
 
-  return {
+  const built: PolicyEngineContext = {
     mushafIndex,
     mutashabihatDataset,
     eligibleRange,
     candidatesByDecade,
   };
+
+  if (!byMut) {
+    byMut = new WeakMap();
+    policyContextCache.set(mushafDataset, byMut);
+  }
+  let byKey = byMut.get(mutashabihatDataset);
+  if (!byKey) {
+    byKey = new Map();
+    byMut.set(mutashabihatDataset, byKey);
+  }
+  byKey.set(cacheKey, built);
+
+  return built;
 }
 
 /**

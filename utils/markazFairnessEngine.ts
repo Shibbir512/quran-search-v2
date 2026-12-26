@@ -440,15 +440,26 @@ function classifyGlobalSpanRelation(
   return allShifted ? 'shifted_1_2' : 'overlap_or_exact';
 }
 
+const capacityEstimateCache = new WeakMap<
+  PolicyEngineContext,
+  Map<string, ZeroDuplicateCapacityEstimate>
+>();
+
 /**
  * Estimates the recommended zero-duplicate max set count for a given division
  * by counting disjoint non-overlapping eligible passages in Q1, Q2, and Q3 segments.
+ * Cached per `(context, paraGroup, eligibleRange)` so dropdown switches return in <1ms.
  */
 export function estimateZeroDuplicateCapacity(
   context: PolicyEngineContext,
   paraGroup: MarkazParaGroup,
   eligibleRange: EligibleRangeConfig = DEFAULT_ELIGIBLE_RANGE
 ): ZeroDuplicateCapacityEstimate {
+  const capKey = `${paraGroup}|${eligibleRange.startPage}-${eligibleRange.endPageStrict}-${eligibleRange.endSurahMax}:${eligibleRange.endAyahMax}`;
+  let byKey = capacityEstimateCache.get(context);
+  const hit = byKey?.get(capKey);
+  if (hit) return hit;
+
   const divisionKey = paraGroupToDivisionKey(paraGroup);
   const seg = buildAllDivisionSegments(eligibleRange)[divisionKey];
   const pageFirstAyahLines = buildPageFirstAyahLines(context);
@@ -546,7 +557,7 @@ export function estimateZeroDuplicateCapacity(
       ? `৬০–${toBn(Math.min(100, recommendedMax))} সেট`
       : `~${toBn(Math.max(1, recommendedMax - 5))}–${toBn(recommendedMax)} সেট`;
 
-  return {
+  const result: ZeroDuplicateCapacityEstimate = {
     q1StrictCount,
     q1TotalCount,
     q2Count,
@@ -554,6 +565,12 @@ export function estimateZeroDuplicateCapacity(
     recommendedMax,
     recommendedLabel,
   };
+  if (!byKey) {
+    byKey = new Map();
+    capacityEstimateCache.set(context, byKey);
+  }
+  byKey.set(capKey, result);
+  return result;
 }
 
 /**
@@ -1554,11 +1571,11 @@ function buildScorecard(
  * - Policy v2.2 enforcement: Q1 page-start, Three-Thirds ascending order, >= 2 page gap,
  *   strictly interior Mutashabihat, and strict 'red' classification on any violation.
  */
-export function generateMarkazBatch(
+function createMarkazBatchRunner(
   context: PolicyEngineContext,
   options: MarkazGenerationOptions,
   usageStats: QuestionUsageStats = emptyUsageStats()
-): MarkazGenerationResult {
+): { safeSetCount: number; runStep: (setIdx: number) => void; finalize: () => MarkazGenerationResult } {
   const safeSetCount = Math.min(100, Math.max(1, Math.floor(options.setCount)));
   const maxAttempts = Math.min(5, Math.max(1, options.maxRegenerateAttempts ?? 3));
   const markazId = (options.markazCode || options.markazName || 'markaz').trim();
@@ -1610,7 +1627,7 @@ export function generateMarkazBatch(
   const surahStartGlobalUsage = buildSurahStartGlobalUsage(usageStats, previousMarkazId);
   let surahStartBacktrackCount = 0;
 
-  for (let setIdx = 0; setIdx < safeSetCount; setIdx++) {
+  const runStep = (setIdx: number) => {
     const [d1, d2, d3] = getDecadesForModeAndSet(options.paraGroup, setIdx);
     const pool1 = context.candidatesByDecade.get(d1) || [];
     const pool2 = context.candidatesByDecade.get(d2) || [];
@@ -2244,8 +2261,9 @@ export function generateMarkazBatch(
         usedGroupsInMarkaz.add(gId);
       }
     }
-  }
+  };
 
+  const finalize = (): MarkazGenerationResult => {
   // Build Surah-Start telemetry directly from final generated papers
   const selectedRefs: string[] = [];
   const distinctSelectedSurahs = new Set<number>();
@@ -2300,4 +2318,46 @@ export function generateMarkazBatch(
     markazSeed,
     surahStartStats,
   };
+  };
+
+  return { safeSetCount, runStep, finalize };
+}
+
+export function generateMarkazBatch(
+  context: PolicyEngineContext,
+  options: MarkazGenerationOptions,
+  usageStats: QuestionUsageStats = emptyUsageStats()
+): MarkazGenerationResult {
+  const runner = createMarkazBatchRunner(context, options, usageStats);
+  for (let setIdx = 0; setIdx < runner.safeSetCount; setIdx++) {
+    runner.runStep(setIdx);
+  }
+  return runner.finalize();
+}
+
+/**
+ * Non-blocking async variant of `generateMarkazBatch` that yields back to the browser
+ * event loop every `yieldEvery` sets (default 2) so dropdowns, animations, and progress
+ * counters stay responsive during 25–100 set generation. Output is byte-for-byte identical.
+ */
+export async function generateMarkazBatchAsync(
+  context: PolicyEngineContext,
+  options: MarkazGenerationOptions,
+  usageStats: QuestionUsageStats = emptyUsageStats(),
+  callbacks?: {
+    onProgress?: (done: number, total: number) => void;
+    yieldEvery?: number;
+  }
+): Promise<MarkazGenerationResult> {
+  const runner = createMarkazBatchRunner(context, options, usageStats);
+  const yieldEvery = Math.max(1, callbacks?.yieldEvery ?? 2);
+  for (let setIdx = 0; setIdx < runner.safeSetCount; setIdx++) {
+    runner.runStep(setIdx);
+    const done = setIdx + 1;
+    callbacks?.onProgress?.(done, runner.safeSetCount);
+    if (done < runner.safeSetCount && done % yieldEvery === 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  return runner.finalize();
 }
