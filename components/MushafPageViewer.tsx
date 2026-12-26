@@ -16,9 +16,22 @@ import {
   getCachedSurahVerses,
   type SurahAyahText,
 } from '../utils/quranApiService';
-import { getSurahByNumber, surahList, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
+import { getSurahByNumber, parseBanglaOrEnglishInt, toBanglaDigits } from '../utils/surahData';
+import {
+  detectSurahAyahShorthand,
+  parseSurahAyahRangeInput,
+  resolvePrintPageForSurahAyah,
+} from '../utils/surahAyahInputParser';
+import { SurahQuickInput } from './SurahQuickInput';
 import { smartTrimArabicAyahsWithMeta } from '../utils/arabicTrim';
-import { getHafeziParaPage, getHafeziParaPageFromOnline } from '../utils/mushafDataStore';
+import {
+  HAFEZI_PARA_PAGE_RANGES,
+  getHafeziParaPage,
+  getHafeziParaPageFromOnline,
+  getHafeziPrintPageFromPara,
+  getHafeziTotalPagesInPara,
+} from '../utils/mushafDataStore';
+import { NumericComboInput, type NumericComboOption } from './NumericComboInput';
 import type { MushafDataset, MushafPage } from '../utils/mushafTypes';
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
@@ -158,6 +171,10 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
 
   const [activeSlot, setActiveSlot] = useState<'start' | 'end'>('start');
   const [showLineNumbers, setShowLineNumbers] = useState<boolean>(true);
+  // Quick Surah + Ayah range jump state
+  const [quickSurah, setQuickSurah] = useState<number | null>(null);
+  const [quickAyahRange, setQuickAyahRange] = useState<string>('');
+  const [quickJumpError, setQuickJumpError] = useState<string | null>(null);
   const [startSelection, setStartSelection] = useState<WordSelectionRange | null>(() =>
     derivedInitialRange ? toFullAyahWordRange(derivedInitialRange.start) : null
   );
@@ -679,12 +696,96 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
     }
   };
 
+  const handleQuickSurahAyahGo = (overrideSurah?: number | null, overrideRange?: string) => {
+    const targetSurah = overrideSurah !== undefined ? overrideSurah : (quickSurah ?? uniqueSurahs[0] ?? 1);
+    const rangeRaw = (overrideRange !== undefined ? overrideRange : quickAyahRange).trim();
+    setQuickJumpError(null);
+
+    // If no ayah range is provided, jump smoothly to the first page of that Surah
+    if (!rangeRaw) {
+      if (!targetSurah || targetSurah < 1 || targetSurah > 114) {
+        setQuickJumpError('সূরা নম্বর ১ থেকে ১১৪-এর মধ্যে হতে হবে।');
+        return;
+      }
+      setQuickSurah(targetSurah);
+      handleSurahJump(targetSurah);
+      return;
+    }
+
+    const parsed = parseSurahAyahRangeInput(String(targetSurah || ''), rangeRaw);
+    if (!parsed.ok) {
+      setQuickJumpError(parsed.errorBn);
+      return;
+    }
+
+    const { surah, fromAyah, toAyah } = parsed.value;
+    setQuickSurah(surah);
+    setQuickAyahRange(fromAyah === toAyah ? `${fromAyah}` : `${fromAyah}-${toAyah}`);
+
+    const targetPrintPage =
+      resolvePrintPageForSurahAyah(surah, fromAyah) ??
+      findSurahStartPrintPage(mushafDataset, surah);
+    if (targetPrintPage !== null) {
+      setNavPrintPage(targetPrintPage);
+    }
+
+    // Automatically select the requested Surah:fromAyah..toAyah range
+    setAnchor(null);
+    setStartSelection({
+      start: { surah, ayah: fromAyah, wordIndex: 0 },
+      end: { surah, ayah: toAyah, wordIndex: 9999 },
+    });
+    setEndSelection(null);
+    setActiveSlot('start');
+  };
+
   const handleJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = parseInt(toEnglishDigits(jumpInput).trim(), 10);
-    if (!Number.isFinite(num)) return;
+    const num = parseBanglaOrEnglishInt(jumpInput);
+    if (num === null) return;
     const clamped = Math.min(maxPrintPage, Math.max(minPrintPage, num));
     setNavPrintPage(clamped);
+  };
+
+  const paraComboOptions: NumericComboOption[] = useMemo(
+    () =>
+      HAFEZI_PARA_PAGE_RANGES.map((r) => ({
+        value: r.para,
+        label: `পারা ${toBanglaDigits(r.para)}`,
+        sublabel: `${toBanglaDigits(r.endPrint - r.startPrint + 1)} পৃঃ`,
+      })),
+    []
+  );
+
+  const activeParaNum = currentParaPageInfo?.para ?? resolvedPage?.juz_number ?? 1;
+  const activePageInPara = currentParaPageInfo?.pageInPara ?? 1;
+  const activeParaTotalPages = getHafeziTotalPagesInPara(activeParaNum) || 20;
+
+  const pageInParaComboOptions: NumericComboOption[] = useMemo(() => {
+    const range = HAFEZI_PARA_PAGE_RANGES[activeParaNum - 1];
+    if (!range) return [];
+    const total = range.endPrint - range.startPrint + 1;
+    return Array.from({ length: total }, (_, idx) => {
+      const pip = idx + 1;
+      const printPage = range.startPrint + idx;
+      return {
+        value: pip,
+        label: `পৃষ্ঠা ${toBanglaDigits(pip)}`,
+        sublabel: `মোট ${toBanglaDigits(printPage)}`,
+      };
+    });
+  }, [activeParaNum]);
+
+  const handleParaJump = (nextPara: number | null) => {
+    if (!nextPara) return;
+    const pp = getHafeziPrintPageFromPara(nextPara, 1);
+    if (pp !== null) setNavPrintPage(pp);
+  };
+
+  const handlePageInParaJump = (nextPip: number | null) => {
+    if (!nextPip) return;
+    const pp = getHafeziPrintPageFromPara(activeParaNum, nextPip);
+    if (pp !== null) setNavPrintPage(pp);
   };
 
   const getSurahNameBn = (num: number) => getSurahByNumber(num)?.nameBn || `সূরা ${toBanglaDigits(num)}`;
@@ -713,31 +814,110 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
             <span className="truncate">{surahNamesLabel || '১৫-লাইন ইন্দোপাক মুসহাফ'}</span>
           </div>
           <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-            পৃষ্ঠা <strong className="text-slate-800">{toBanglaDigits(currentPrintPage)}</strong> · পারা{' '}
-            <strong className="text-teal-800">
-              {toBanglaDigits(currentParaPageInfo?.para ?? resolvedPage.juz_number)}
-            </strong>
-            {currentParaPageInfo && (
-              <> (পৃঃ {toBanglaDigits(currentParaPageInfo.pageInPara)})</>
-            )}
+            পারা{' '}
+            <strong className="text-teal-800">{toBanglaDigits(activeParaNum)}</strong> · পৃষ্ঠা{' '}
+            <strong className="text-teal-800">{toBanglaDigits(activePageInPara)}</strong>{' '}
+            <span className="text-slate-500">
+              (মুদ্রিত পৃষ্ঠা <strong className="text-slate-800">{toBanglaDigits(currentPrintPage)}</strong>)
+            </span>
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {extraHeaderAction}
-          <select
-            value={uniqueSurahs[0] ?? 1}
-            onChange={(e) => handleSurahJump(Number(e.target.value))}
-            aria-label="সূরা পরিবর্তন করুন"
-            title="সূরা নির্বাচন করে সরাসরি সেই সূরার শুরুতে যান"
-            className="max-w-[165px] px-2 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+          <div className="inline-flex items-center gap-1" title="পারা (১–৩০) লিখে বা তালিকা থেকে নির্বাচন করুন">
+            <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">পারা</span>
+            <NumericComboInput
+              value={activeParaNum}
+              min={1}
+              max={30}
+              options={paraComboOptions}
+              onChange={handleParaJump}
+              onEnterCommit={handleParaJump}
+              ariaLabel="পারা"
+              rangeHintPrefix="পারা"
+              size="sm"
+              widthClass="w-[62px]"
+            />
+          </div>
+          <div
+            className="inline-flex items-center gap-1"
+            title={`পারার পৃষ্ঠা (১–${toBanglaDigits(activeParaTotalPages)}) লিখে বা তালিকা থেকে নির্বাচন করুন`}
           >
-            {surahList.map((s) => (
-              <option key={s.number} value={s.number}>
-                {toBanglaDigits(s.number)}. {s.nameBn}
-              </option>
-            ))}
-          </select>
+            <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">পৃষ্ঠা</span>
+            <NumericComboInput
+              value={activePageInPara}
+              min={1}
+              max={activeParaTotalPages}
+              options={pageInParaComboOptions}
+              onChange={handlePageInParaJump}
+              onEnterCommit={handlePageInParaJump}
+              ariaLabel="পারার পৃষ্ঠা"
+              rangeHintPrefix="পৃষ্ঠা"
+              size="sm"
+              widthClass="w-[62px]"
+            />
+          </div>
+          <div className="inline-flex items-center gap-1" title="সূরা নং (১–১১৪) বা নাম লিখুন অথবা তালিকা থেকে সিলেক্ট করুন">
+            <SurahQuickInput
+              value={quickSurah ?? (uniqueSurahs[0] ?? 1)}
+              onChange={(num) => {
+                setQuickSurah(num);
+                setQuickJumpError(null);
+              }}
+              onShorthandDetected={(sh) => {
+                setQuickSurah(sh.surah);
+                setQuickAyahRange(
+                  sh.fromAyah === sh.toAyah ? `${sh.fromAyah}` : `${sh.fromAyah}-${sh.toAyah}`
+                );
+                setQuickJumpError(null);
+              }}
+              onEnterCommit={(surahNum) => handleQuickSurahAyahGo(surahNum)}
+              placeholder="সূরা"
+              ariaLabel="সূরা পরিবর্তন করুন"
+              size="sm"
+              widthClass="w-[148px]"
+            />
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleQuickSurahAyahGo();
+            }}
+            className="inline-flex items-center gap-1"
+            title="আয়াত রেঞ্জ লিখুন (যেমন ২২০-২২২, ২৫৫ বা ২:২২০-২২২) এবং Enter বা আনুন চাপুন"
+          >
+            <input
+              type="text"
+              value={quickAyahRange}
+              onChange={(e) => {
+                const val = e.target.value;
+                setQuickJumpError(null);
+                const sh = detectSurahAyahShorthand(val);
+                if (sh) {
+                  setQuickSurah(sh.surah);
+                  setQuickAyahRange(
+                    sh.fromAyah === sh.toAyah ? `${sh.fromAyah}` : `${sh.fromAyah}-${sh.toAyah}`
+                  );
+                } else {
+                  setQuickAyahRange(val);
+                }
+              }}
+              placeholder="২২০-২২২"
+              aria-label="আয়াত রেঞ্জ"
+              className={`w-[78px] px-2 py-1.5 text-xs bg-white border rounded-lg tabular-nums focus:outline-none focus:ring-2 ${
+                quickJumpError
+                  ? 'border-red-400 focus:ring-red-400/50'
+                  : 'border-slate-300 focus:ring-teal-600'
+              }`}
+            />
+            <button
+              type="submit"
+              className="px-2.5 py-1.5 text-xs font-semibold bg-[#0F5C7A] hover:bg-teal-800 text-white rounded-lg transition-colors whitespace-nowrap"
+            >
+              আনুন
+            </button>
+          </form>
           <form onSubmit={handleJumpSubmit} className="inline-flex items-center gap-1">
             <button
               type="button"
@@ -771,6 +951,16 @@ export const MushafPageViewer: React.FC<MushafPageViewerProps> = ({
           </form>
         </div>
       </div>
+
+      {/* Inline Quick Jump Error Strip */}
+      {quickJumpError && (
+        <div className="px-3.5 py-1.5 bg-red-50 border-b border-red-200 text-[11px] font-medium text-red-700 flex items-center justify-between gap-2">
+          <span>{quickJumpError}</span>
+          <button type="button" onClick={() => setQuickJumpError(null)} aria-label="ত্রুটি বন্ধ করুন">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* View Mode Tabs + Selection Status Bar */}
       <div className="px-3.5 py-2 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">

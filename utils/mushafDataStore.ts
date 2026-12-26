@@ -190,6 +190,25 @@ export function getHafeziPrintPageFromPara(para: number, pageInPara: number): nu
   return r.startPrint + pageInPara - 1;
 }
 
+/**
+ * Returns total pages in a given Hafezi Para (1..30), or 0 for invalid Para numbers.
+ */
+export function getHafeziTotalPagesInPara(para: number): number {
+  if (!Number.isInteger(para) || para < 1 || para > 30) return 0;
+  const r = HAFEZI_PARA_PAGE_RANGES[para - 1];
+  return r.endPrint - r.startPrint + 1;
+}
+
+/**
+ * Clamps a candidate `pageInPara` into `[1, totalPagesInPara]` for a valid Para (1..30).
+ * Returns `null` if the Para is invalid or `pageInPara` is null.
+ */
+export function clampPageInPara(para: number, pageInPara: number | null): number | null {
+  const total = getHafeziTotalPagesInPara(para);
+  if (total <= 0 || pageInPara === null || !Number.isFinite(pageInPara)) return null;
+  return Math.min(total, Math.max(1, Math.floor(pageInPara)));
+}
+
 export interface ValidationResult<T> {
   valid: boolean;
   errors: string[];

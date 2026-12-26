@@ -133,3 +133,14 @@ export const toBanglaDigits = (value: string | number): string => {
 export const toEnglishDigits = (str: string): string => {
   return str.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
 };
+
+/**
+ * Parses a non-negative integer containing either Bengali (`০-৯`) or
+ * English (`0-9`) numerals. Returns `null` for empty, decimal, or invalid text.
+ */
+export const parseBanglaOrEnglishInt = (raw: string): number | null => {
+  const normalized = toEnglishDigits(String(raw ?? '')).trim();
+  if (!/^\d+$/.test(normalized)) return null;
+  const num = parseInt(normalized, 10);
+  return Number.isFinite(num) ? num : null;
+};

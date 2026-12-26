@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   HAFEZI_PARA_PAGE_RANGES,
+  clampPageInPara,
   getHafeziParaPage,
   getHafeziParaPageFromOnline,
   getHafeziPrintPageFromPara,
+  getHafeziTotalPagesInPara,
 } from '../../utils/mushafDataStore';
+import { parseBanglaOrEnglishInt } from '../../utils/surahData';
 import type { MushafDataset } from '../../utils/mushafTypes';
 
 describe('Single-source Hafezi Para/Page reverse lookup (610-page standard)', () => {
@@ -76,5 +79,39 @@ describe('Single-source Hafezi Para/Page reverse lookup (610-page standard)', ()
     expect(getHafeziParaPageFromOnline(611)).toBeNull();
     expect(getHafeziPrintPageFromPara(0, 1)).toBeNull();
     expect(getHafeziPrintPageFromPara(31, 1)).toBeNull();
+  });
+
+  it('parses Bengali and English numerals cleanly and clamps page-in-Para across Para 1, 7, 29, 30', () => {
+    expect(parseBanglaOrEnglishInt('৭')).toBe(7);
+    expect(parseBanglaOrEnglishInt('25')).toBe(25);
+    expect(parseBanglaOrEnglishInt('১৯')).toBe(19);
+    expect(parseBanglaOrEnglishInt(' ০৮ ')).toBe(8);
+    expect(parseBanglaOrEnglishInt('')).toBeNull();
+    expect(parseBanglaOrEnglishInt('abc')).toBeNull();
+    expect(parseBanglaOrEnglishInt('7.5')).toBeNull();
+    expect(parseBanglaOrEnglishInt('-3')).toBeNull();
+
+    expect(getHafeziTotalPagesInPara(1)).toBe(21);
+    expect(getHafeziTotalPagesInPara(7)).toBe(20);
+    expect(getHafeziTotalPagesInPara(29)).toBe(24);
+    expect(getHafeziTotalPagesInPara(30)).toBe(25);
+    expect(getHafeziTotalPagesInPara(0)).toBe(0);
+
+    expect(clampPageInPara(1, 25)).toBe(21);
+    expect(clampPageInPara(7, 25)).toBe(20);
+    expect(clampPageInPara(29, 25)).toBe(24);
+    expect(clampPageInPara(30, 30)).toBe(25);
+    expect(clampPageInPara(7, 0)).toBe(1);
+    expect(clampPageInPara(7, null)).toBeNull();
+
+    // 3-way sync check: (Para + PageInPara) -> printPage -> (Para + PageInPara)
+    const para7Page19Print = getHafeziPrintPageFromPara(7, 19);
+    expect(para7Page19Print).toBe(141);
+    expect(getHafeziParaPage(para7Page19Print!)).toMatchObject({
+      para: 7,
+      pageInPara: 19,
+      onlinePage: 140,
+      printPage: 141,
+    });
   });
 });

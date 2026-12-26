@@ -1,8 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { X, Search, CheckSquare, Square, Loader2, BookOpen, Scissors } from 'lucide-react';
-import { juzPages, findPageForVerse, getPageVerseRanges, getJuzForPage, toPrintPageNumber } from '../utils/quranData';
-import { getVerifiedPageRecord, loadActiveMushafDataset } from '../utils/mushafDataStore';
+import { findPageForVerse, getPageVerseRanges, getJuzForPage, toPrintPageNumber } from '../utils/quranData';
+import {
+  HAFEZI_PARA_PAGE_RANGES,
+  clampPageInPara,
+  getHafeziPrintPageFromPara,
+  getHafeziTotalPagesInPara,
+  getVerifiedPageRecord,
+  loadActiveMushafDataset,
+} from '../utils/mushafDataStore';
 import { surahList, getSurahByNumber, toBanglaDigits, toEnglishDigits } from '../utils/surahData';
+import {
+  detectSurahAyahShorthand,
+  parseSurahAyahRangeInput,
+} from '../utils/surahAyahInputParser';
+import { NumericComboInput, type NumericComboOption } from './NumericComboInput';
+import { SurahQuickInput } from './SurahQuickInput';
 import { normalizeArabicWordWhitespace, smartTrimArabicAyahs } from '../utils/arabicTrim';
 import { fetchSurahVerses } from '../utils/quranApiService';
 import type { MushafDataset } from '../utils/mushafTypes';
@@ -27,14 +40,61 @@ const verseKey = (v: Verse) => `${v.surah}:${v.ayah}`;
 const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetched }) => {
   const [mode, setMode] = useState<SearchMode>('page');
 
-  // Hafezi 15-line Page Search States
-  const [selectedJuz, setSelectedJuz] = useState<string>('');
-  const [selectedPage, setSelectedPage] = useState<string>('');
-  const [pagesInJuz, setPagesInJuz] = useState<{ value: number; text: string; summary: string }[]>([]);
+  // Hafezi 15-line Page Search States (single source of truth via mushafDataStore)
+  const [selectedPara, setSelectedPara] = useState<number | null>(null);
+  const [selectedPageInPara, setSelectedPageInPara] = useState<number | null>(null);
+
+  const selectedJuz = selectedPara ? String(selectedPara) : '';
+  const selectedPage = useMemo(() => {
+    if (!selectedPara || !selectedPageInPara) return '';
+    const printPage = getHafeziPrintPageFromPara(selectedPara, selectedPageInPara);
+    return printPage ? String(printPage - 1) : '';
+  }, [selectedPara, selectedPageInPara]);
+
+  const paraOptions: NumericComboOption[] = useMemo(
+    () =>
+      HAFEZI_PARA_PAGE_RANGES.map((r) => ({
+        value: r.para,
+        label: `পারা ${toBanglaDigits(r.para)}`,
+        sublabel: `${toBanglaDigits(r.endPrint - r.startPrint + 1)} পৃঃ`,
+      })),
+    []
+  );
+
+  const maxPagesInSelectedPara = selectedPara ? getHafeziTotalPagesInPara(selectedPara) : 20;
+
+  const pageInParaOptions: NumericComboOption[] = useMemo(() => {
+    if (!selectedPara) return [];
+    const range = HAFEZI_PARA_PAGE_RANGES[selectedPara - 1];
+    if (!range) return [];
+    const total = range.endPrint - range.startPrint + 1;
+    return Array.from({ length: total }, (_, idx) => {
+      const pip = idx + 1;
+      const printPage = range.startPrint + idx;
+      return {
+        value: pip,
+        label: `পৃষ্ঠা ${toBanglaDigits(pip)}`,
+        sublabel: `মোট ${toBanglaDigits(printPage)}`,
+      };
+    });
+  }, [selectedPara]);
+
+  const handleParaChange = (nextPara: number | null) => {
+    setSelectedPara(nextPara);
+    if (!nextPara) {
+      setSelectedPageInPara(null);
+      return;
+    }
+    setSelectedPageInPara((prev) =>
+      prev !== null ? clampPageInPara(nextPara, prev) : null
+    );
+  };
 
   // Surah / Ayat Search States
   const [selectedSurah, setSelectedSurah] = useState<string>('2');
-  const [inputAyat, setInputAyat] = useState<string>('1-5');
+  const [fromAyahInput, setFromAyahInput] = useState<string>('1');
+  const [toAyahInput, setToAyahInput] = useState<string>('5');
+  const [surahValidationError, setSurahValidationError] = useState<string | null>(null);
 
   // Shared States
   const [fetchedVerses, setFetchedVerses] = useState<Verse[]>([]);
@@ -61,49 +121,13 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
     };
   }, []);
 
-  // Populate exact 15-line Hafezi pages for chosen Juz
-  useEffect(() => {
-    if (!selectedJuz) {
-      setPagesInJuz([]);
-      setSelectedPage('');
-      return;
-    }
-
-    const juzNum = parseInt(selectedJuz, 10);
-    let absolutePage = 1;
-    for (let j = 1; j < juzNum; j++) {
-      absolutePage += juzPages[j] || 20;
-    }
-
-    const maxPages = juzPages[juzNum] || 20;
-    const options = [];
-    for (let i = 1; i <= maxPages; i++) {
-      const pageNum = absolutePage + i - 1;
-      const segments = getPageVerseRanges(pageNum);
-      const summary =
-        segments.length > 0
-          ? segments
-              .map((seg) => {
-                const sInfo = getSurahByNumber(seg.surah);
-                const sLabel = sInfo ? sInfo.nameBn : `সূরা ${toBanglaDigits(seg.surah)}`;
-                return `${sLabel} ${toBanglaDigits(seg.fromAyah)}-${toBanglaDigits(seg.toAyah)}`;
-              })
-              .slice(0, 2)
-              .join(', ') + (segments.length > 2 ? '…' : '')
-          : '';
-      options.push({
-        value: pageNum,
-        text: `পৃষ্ঠা ${toBanglaDigits(i)} (প্রিন্ট পৃষ্ঠা: ${toBanglaDigits(toPrintPageNumber(pageNum))})`,
-        summary,
-      });
-    }
-    setPagesInJuz(options);
-    setSelectedPage('');
-  }, [selectedJuz]);
-
-  const handleFetch = async () => {
+  const handleFetch = async (
+    overrideOnlinePage?: string,
+    overrideSurahRange?: { surah: number; fromAyah: number; toAyah: number }
+  ) => {
     setLoading(true);
     setError(null);
+    setSurahValidationError(null);
     setFetchedVerses([]);
     setSelectedKeys(new Set());
     setDetectedPage('');
@@ -111,15 +135,32 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
 
     try {
       if (mode === 'page') {
-        if (!selectedPage) {
+        const targetOnline = overrideOnlinePage ?? selectedPage;
+        if (!targetOnline) {
           throw new Error('অনুগ্রহ করে পারা এবং পৃষ্ঠা নির্বাচন করুন।');
         }
-        await fetchExactHafeziPage(selectedPage);
+        await fetchExactHafeziPage(targetOnline);
       } else {
-        if (!selectedSurah || !inputAyat.trim()) {
-          throw new Error('অনুগ্রহ করে সূরা ও আয়াত নম্বর প্রদান করুন।');
+        if (overrideSurahRange) {
+          setSelectedSurah(String(overrideSurahRange.surah));
+          setFromAyahInput(String(overrideSurahRange.fromAyah));
+          setToAyahInput(String(overrideSurahRange.toAyah));
+          await fetchBySurahAyat(
+            String(overrideSurahRange.surah),
+            `${overrideSurahRange.fromAyah}-${overrideSurahRange.toAyah}`
+          );
+          return;
         }
-        await fetchBySurahAyat(selectedSurah, inputAyat);
+        const parsed = parseSurahAyahRangeInput(selectedSurah, fromAyahInput, toAyahInput);
+        if (!parsed.ok) {
+          setSurahValidationError(parsed.errorBn);
+          return;
+        }
+        const { surah, fromAyah, toAyah } = parsed.value;
+        setSelectedSurah(String(surah));
+        setFromAyahInput(String(fromAyah));
+        setToAyahInput(String(toAyah));
+        await fetchBySurahAyat(String(surah), `${fromAyah}-${toAyah}`);
       }
     } catch (err: any) {
       console.error('Error fetching verses:', err);
@@ -425,43 +466,57 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                 <div className="sm:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">পারা</label>
-                  <select
-                    value={selectedJuz}
-                    onChange={(e) => setSelectedJuz(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  >
-                    <option value="">পারা সিলেক্ট করুন</option>
-                    {Array.from({ length: 30 }, (_, i) => i + 1).map((juz) => (
-                      <option key={juz} value={juz}>
-                        {toBanglaDigits(juz)} তম পারা
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    পারা (১–৩০)
+                  </label>
+                  <NumericComboInput
+                    value={selectedPara}
+                    min={1}
+                    max={30}
+                    options={paraOptions}
+                    onChange={handleParaChange}
+                    placeholder="যেমন: ৭ বা 7"
+                    ariaLabel="পারা"
+                    rangeHintPrefix="পারা"
+                    size="md"
+                  />
                 </div>
 
                 <div className="sm:col-span-5">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    হাফেজী পৃষ্ঠা
+                    হাফেজী পৃষ্ঠা{' '}
+                    {selectedPara && (
+                      <span className="font-normal text-slate-500 tabular-nums">
+                        (১–{toBanglaDigits(maxPagesInSelectedPara)})
+                      </span>
+                    )}
                   </label>
-                  <select
-                    value={selectedPage}
-                    onChange={(e) => setSelectedPage(e.target.value)}
-                    disabled={!selectedJuz}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-400"
-                  >
-                    <option value="">পৃষ্ঠা সিলেক্ট করুন</option>
-                    {pagesInJuz.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.text}
-                      </option>
-                    ))}
-                  </select>
+                  <NumericComboInput
+                    value={selectedPageInPara}
+                    min={1}
+                    max={maxPagesInSelectedPara}
+                    options={pageInParaOptions}
+                    disabled={!selectedPara}
+                    onChange={setSelectedPageInPara}
+                    onEnterCommit={(pip) => {
+                      if (!selectedPara) return;
+                      const pp = getHafeziPrintPageFromPara(selectedPara, pip);
+                      if (pp) void handleFetch(String(pp - 1));
+                    }}
+                    placeholder={
+                      selectedPara
+                        ? `১–${toBanglaDigits(maxPagesInSelectedPara)} লিখুন বা সিলেক্ট করুন`
+                        : 'আগে পারা সিলেক্ট করুন'
+                    }
+                    ariaLabel="হাফেজী পৃষ্ঠা"
+                    rangeHintPrefix="পৃষ্ঠা"
+                    size="md"
+                  />
                 </div>
 
                 <div className="sm:col-span-3">
                   <button
-                    onClick={handleFetch}
+                    onClick={() => void handleFetch()}
                     disabled={!selectedPage || loading}
                     className="w-full inline-flex items-center justify-center gap-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors whitespace-nowrap"
                   >
@@ -490,50 +545,124 @@ const QuranSearchTool: React.FC<QuranSearchToolProps> = ({ onClose, onDataFetche
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                 <div className="sm:col-span-5">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    সূরা নির্বাচন করুন
+                    সূরা (১–১১৪ বা নাম)
                   </label>
-                  <select
-                    value={selectedSurah}
-                    onChange={(e) => setSelectedSurah(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  >
-                    {surahList.map((s) => (
-                      <option key={s.number} value={s.number}>
-                        {toBanglaDigits(s.number)}. {s.nameBn} ({s.nameAr})
-                      </option>
-                    ))}
-                  </select>
+                  <SurahQuickInput
+                    value={parseInt(selectedSurah, 10) || null}
+                    onChange={(num) => {
+                      setSelectedSurah(num ? String(num) : '');
+                      setSurahValidationError(null);
+                    }}
+                    onShorthandDetected={(sh) => {
+                      setSelectedSurah(String(sh.surah));
+                      setFromAyahInput(String(sh.fromAyah));
+                      setToAyahInput(String(sh.toAyah));
+                      setSurahValidationError(null);
+                    }}
+                    onEnterCommit={(surahNum) => {
+                      const sh = detectSurahAyahShorthand(fromAyahInput);
+                      if (sh) {
+                        void handleFetch(undefined, sh);
+                      } else if (fromAyahInput.trim()) {
+                        const parsed = parseSurahAyahRangeInput(
+                          String(surahNum),
+                          fromAyahInput,
+                          toAyahInput
+                        );
+                        if (!parsed.ok) {
+                          setSurahValidationError(parsed.errorBn);
+                        } else {
+                          void handleFetch(undefined, parsed.value);
+                        }
+                      }
+                    }}
+                    placeholder="যেমন: ২, বাক্বারাহ বা ২:২২০-২২২"
+                    ariaLabel="সূরা নির্বাচন করুন"
+                    size="md"
+                  />
                 </div>
 
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    আয়াত নং{' '}
+                    শুরু আয়াত
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={fromAyahInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSurahValidationError(null);
+                      const sh = detectSurahAyahShorthand(val);
+                      if (sh) {
+                        setSelectedSurah(String(sh.surah));
+                        setFromAyahInput(String(sh.fromAyah));
+                        setToAyahInput(String(sh.toAyah));
+                      } else {
+                        setFromAyahInput(val);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFetch();
+                      }
+                    }}
+                    placeholder="২২০"
+                    aria-label="শুরু আয়াত"
+                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    শেষ আয়াত
                     {activeSurahInfo && (
-                      <span className="font-normal text-slate-500">
-                        (মোট {toBanglaDigits(activeSurahInfo.ayahCount)})
+                      <span className="font-normal text-slate-500 text-[10px] ml-1">
+                        (/{toBanglaDigits(activeSurahInfo.ayahCount)})
                       </span>
                     )}
                   </label>
                   <input
                     type="text"
-                    value={inputAyat}
-                    onChange={(e) => setInputAyat(e.target.value)}
-                    placeholder="যেমন: ১-৫ বা ১,৩,৭"
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    inputMode="numeric"
+                    value={toAyahInput}
+                    onChange={(e) => {
+                      setSurahValidationError(null);
+                      setToAyahInput(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFetch();
+                      }
+                    }}
+                    placeholder="২২২"
+                    aria-label="শেষ আয়াত"
+                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
 
                 <div className="sm:col-span-3">
                   <button
-                    onClick={handleFetch}
-                    disabled={!selectedSurah || !inputAyat.trim() || loading}
-                    className="w-full inline-flex items-center justify-center gap-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors whitespace-nowrap"
+                    type="button"
+                    onClick={() => void handleFetch()}
+                    disabled={!selectedSurah || !fromAyahInput.trim() || loading}
+                    className="w-full inline-flex items-center justify-center gap-2 bg-[#0F5C7A] hover:bg-teal-800 disabled:bg-slate-300 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors whitespace-nowrap"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-                    <span>{loading ? 'লোড...' : 'আয়াত খুঁজুন'}</span>
+                    <span>{loading ? 'লোড...' : 'আনুন'}</span>
                   </button>
                 </div>
               </div>
+              {surahValidationError && (
+                <p className="text-xs font-medium text-red-600">{surahValidationError}</p>
+              )}
+              <p className="text-[11px] text-slate-500">
+                টিপস: সরাসরি <span className="font-semibold text-slate-700">2:220-222</span> বা{' '}
+                <span className="font-semibold text-slate-700">২:২২০–২২২</span> পেস্ট করে{' '}
+                <span className="font-semibold text-slate-700">Enter</span> চাপুন। শেষ আয়াত ফাঁকা রাখলে শুধু একক আয়াত আনবে।
+              </p>
             </div>
           )}
 
