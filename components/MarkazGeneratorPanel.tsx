@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Scissors,
   ShieldCheck,
+  Shuffle,
   Sparkles,
   Trash2,
   Undo2,
@@ -39,8 +40,11 @@ import {
   buildActiveGlobalIndex,
   buildBatchTopReusedRanges,
   canonicalMutashabihatGroupId,
+  computeOrderSpreadMetrics,
+  createAntiClusterSeed,
   estimateZeroDuplicateCapacity,
   generateMarkazBatchAsync,
+  orderPapersAntiCluster,
   paraGroupToDivisionKey,
   toBaseDecadeMode,
   type AuditStatus,
@@ -464,6 +468,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
   const activeDraftCreatedAtRef = useRef<string>('');
   const draftOwnerLoadedRef = useRef<string>('');
   const suppressAutoSaveRef = useRef<boolean>(false);
+  const shuffleCounterRef = useRef<number>(1);
   // W6: Track failed surahs for targeted retry without wiping manual edits
   const [failedSurahsList, setFailedSurahsList] = useState<number[]>([]);
   const [retryingSurahs, setRetryingSurahs] = useState(false);
@@ -1053,7 +1058,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       });
 
       const finalScorecard = {
-        ...recomputeScorecard(builtRows, usageStats),
+        ...recomputeScorecard(
+          builtRows,
+          usageStats,
+          result.auditScorecard.slotParaCoverage,
+          result.auditScorecard.slotTargetGaps
+        ),
         surahStartStats: result.surahStartStats,
       };
       const newCreatedAt = new Date().toISOString();
@@ -1215,7 +1225,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       );
       setRows(nextRows);
       const nextScore = {
-        ...recomputeScorecard(nextRows, usageStats),
+        ...recomputeScorecard(
+          nextRows,
+          usageStats,
+          scorecard?.slotParaCoverage,
+          scorecard?.slotTargetGaps
+        ),
         surahStartStats: scorecard?.surahStartStats,
       };
       setScorecard(nextScore);
@@ -1259,7 +1274,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       );
       setRows(nextRows);
       setScorecard({
-        ...recomputeScorecard(nextRows, usageStats),
+        ...recomputeScorecard(
+          nextRows,
+          usageStats,
+          scorecard?.slotParaCoverage,
+          scorecard?.slotTargetGaps
+        ),
         surahStartStats: scorecard?.surahStartStats,
       });
       setRepairBanner({
@@ -1310,7 +1330,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       const nextRows = await rebuildRowsFromGeneratedPapers(nextGens, new Set([rowIndex]));
       setRows(nextRows);
       const nextScore = {
-        ...recomputeScorecard(nextRows, usageStats),
+        ...recomputeScorecard(
+          nextRows,
+          usageStats,
+          scorecard?.slotParaCoverage,
+          scorecard?.slotTargetGaps
+        ),
         surahStartStats: scorecard?.surahStartStats,
       };
       setScorecard(nextScore);
@@ -1336,7 +1361,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       .map((r, newIdx) => ({ ...r, index: newIdx }));
     setRows(kept);
     const nextScore = {
-      ...recomputeScorecard(kept, usageStats),
+      ...recomputeScorecard(
+        kept,
+        usageStats,
+        scorecard?.slotParaCoverage,
+        scorecard?.slotTargetGaps
+      ),
       surahStartStats: scorecard?.surahStartStats,
     };
     setScorecard(nextScore);
@@ -1734,7 +1764,12 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     setEditPrevTexts({});
   };
 
-  const recomputeScorecard = (nextRows: MarkazDraftRow[], _stats: QuestionUsageStats): MarkazAuditScorecard => {
+  const recomputeScorecard = (
+    nextRows: MarkazDraftRow[],
+    _stats: QuestionUsageStats,
+    baseCoverage?: [string, string, string],
+    baseTargetGaps?: [number, number, number]
+  ): MarkazAuditScorecard => {
     const seenRanges = new Set<string>();
     const seenSpans: AyahSpanRef[] = [];
     const seenGroups = new Set<string>();
@@ -1748,6 +1783,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
     let crossMarkazOverlapCount = 0;
     const regionDistribution = { start: 0, middle: 0, end: 0 };
     const difficultyBalance = { easy: 0, medium: 0, hard: 0 };
+    const slotParas: [Set<number>, Set<number>, Set<number>] = [new Set(), new Set(), new Set()];
     for (const r of nextRows) {
       if (r.generated.audit.status === 'green') greenCount++;
       else if (r.generated.audit.status === 'yellow') yellowCount++;
@@ -1755,7 +1791,7 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       shiftedVariantCount += r.generated.audit.shiftedVariantCount ?? 0;
       crossMarkazExactReuseCount += r.generated.audit.crossMarkazExactReuseCount ?? 0;
       crossMarkazOverlapCount += r.generated.audit.crossMarkazOverlapCount ?? 0;
-      for (const q of r.generated.selected.questions) {
+      r.generated.selected.questions.forEach((q, qIdx) => {
         const key = `${q.surah_number}:${q.from_ayah}-${q.to_ayah}`;
         if (seenRanges.has(key) || seenSpans.some((s) => s.surah_number === q.surah_number && s.from_ayah <= q.to_ayah && q.from_ayah <= s.to_ayah)) {
           intraMarkazDuplicates++;
@@ -1765,12 +1801,42 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
         }
         regionDistribution[q.start_region] = (regionDistribution[q.start_region] ?? 0) + 1;
         difficultyBalance[q.difficulty] = (difficultyBalance[q.difficulty] ?? 0) + 1;
-      }
+        if (qIdx < 3) {
+          const pp = q.print_page ?? q.online_page + 1;
+          const pInfo = getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+          if (pInfo?.para) slotParas[qIdx].add(pInfo.para);
+        }
+      });
       for (const gId of r.generated.audit.chosenCanonicalGroupIds) {
         if (seenGroups.has(gId)) intraMarkazMutDuplicates++;
         else seenGroups.add(gId);
       }
     }
+    const formatCov = (slotIdx: 0 | 1 | 2): string => {
+      const denom = baseCoverage?.[slotIdx]?.split('/')[1];
+      return denom ? `${slotParas[slotIdx].size}/${denom}` : `${slotParas[slotIdx].size}`;
+    };
+    const slotParaCoverage: [string, string, string] = [
+      formatCov(0),
+      formatCov(1),
+      formatCov(2),
+    ];
+    const spreadMetrics = computeOrderSpreadMetrics(
+      nextRows.map((r) => ({
+        slots: r.generated.selected.questions.map((q) => {
+          const pp = q.print_page ?? q.online_page + 1;
+          const pInfo = getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+          return {
+            printPage: pp,
+            onlinePage: q.online_page,
+            para: pInfo?.para ?? 0,
+            surah: q.surah_number,
+            fromAyah: q.from_ayah,
+          };
+        }),
+        hasSurahStart: r.generated.selected.questions.some((q) => q.from_ayah === 1),
+      }))
+    );
     const totalQs = Math.max(1, nextRows.length * 3);
     return {
       totalSets: nextRows.length,
@@ -1799,7 +1865,63 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
       shiftedVariantCount,
       crossMarkazExactReuseCount,
       crossMarkazOverlapCount,
+      slotParaCoverage,
+      consecutiveAdjacentPairs: spreadMetrics.consecutiveAdjacentPairs,
+      sequential3Runs: spreadMetrics.sequential3Runs,
+      minConsecutiveSlotGap: spreadMetrics.minConsecutiveSlotGap,
+      medianConsecutiveSlotGap: spreadMetrics.medianConsecutiveSlotGap,
+      slotTargetGaps: baseTargetGaps,
     };
+  };
+
+  const handleReshuffleRows = () => {
+    if (rows.length <= 2 || editingIdx !== null || repairing || saving || generating) return;
+    shuffleCounterRef.current += 1;
+    const freshSeed =
+      (createAntiClusterSeed(
+        `${batchId || markazCode}:${Date.now()}:${shuffleCounterRef.current}`
+      ) ^
+        Math.imul(shuffleCounterRef.current, 0x9e3779b9)) >>>
+      0;
+    const reordered = orderPapersAntiCluster(
+      rows,
+      (r) => ({
+        slots: r.generated.selected.questions.map((q) => {
+          const pp = q.print_page ?? q.online_page + 1;
+          const pInfo = getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+          return {
+            printPage: pp,
+            onlinePage: q.online_page,
+            para: pInfo?.para ?? 0,
+            surah: q.surah_number,
+            fromAyah: q.from_ayah,
+          };
+        }),
+        difficultyPair: `${r.generated.selected.questions[1]?.difficulty ?? ''}+${r.generated.selected.questions[2]?.difficulty ?? ''}`,
+        hasSurahStart: r.generated.selected.questions.some((q) => q.from_ayah === 1),
+      }),
+      freshSeed
+    ).map((r, idx) => ({ ...r, index: idx }));
+    setRows(reordered);
+    setScorecard((prev) => ({
+      ...recomputeScorecard(
+        reordered,
+        usageStats,
+        prev?.slotParaCoverage,
+        prev?.slotTargetGaps
+      ),
+      surahStartStats: prev?.surahStartStats,
+    }));
+    setQaTokenLookup((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const next: typeof prev = {};
+      for (const [k, v] of Object.entries(prev)) {
+        const m = /^(.+)_q\d+$/.exec(k);
+        const foundIdx = m ? reordered.findIndex((r) => r.docId === m[1]) : -1;
+        next[k] = foundIdx >= 0 ? { ...v, itemIndex: foundIdx } : v;
+      }
+      return next;
+    });
   };
 
   // W3: Re-run full Policy v2.2 audit and refresh scorecard/usage stats after every manual edit
@@ -1907,7 +2029,15 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
 
     const nextRows = rows.map((r, i) => (i === editingIdx ? updatedRow : r));
     setRows(nextRows);
-    setScorecard(recomputeScorecard(nextRows, usageStats));
+    setScorecard((prev) => ({
+      ...recomputeScorecard(
+        nextRows,
+        usageStats,
+        prev?.slotParaCoverage,
+        prev?.slotTargetGaps
+      ),
+      surahStartStats: prev?.surahStartStats,
+    }));
     // W8: Save checkpoint on draft edit (keyed by batchId)
     if (batchId) {
       void saveBulkCheckpoint({
@@ -2596,6 +2726,36 @@ export const MarkazGeneratorPanel: React.FC<MarkazGeneratorPanelProps> = ({
                 </p>
               )}
             </div>
+          </div>
+
+          {/* Anti-Cluster Spread Telemetry + Re-Shuffle Action */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 tabular-nums">
+              {scorecard.slotParaCoverage && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-medium">
+                  পারা কভারেজ: Q1 ({toBanglaDigits(scorecard.slotParaCoverage[0])}) · Q2 ({toBanglaDigits(scorecard.slotParaCoverage[1])}) · Q3 ({toBanglaDigits(scorecard.slotParaCoverage[2])})
+                </span>
+              )}
+              <span
+                title={`ন্যূনতম একই-স্লট ব্যবধান: ${toBanglaDigits(scorecard.minConsecutiveSlotGap ?? 0)} পৃষ্ঠা · মধ্যম: ${toBanglaDigits(scorecard.medianConsecutiveSlotGap ?? 0)} পৃষ্ঠা · ৩+ ধারাবাহিক রান: ${toBanglaDigits(scorecard.sequential3Runs ?? 0)}`}
+                className={`inline-flex items-center px-2.5 py-1 rounded-full border font-medium ${
+                  (scorecard.consecutiveAdjacentPairs ?? 0) === 0
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                পরপর ক্রমিক পেইজ: {toBanglaDigits(scorecard.consecutiveAdjacentPairs ?? 0)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleReshuffleRows}
+              disabled={rows.length <= 2 || editingIdx !== null || repairing || saving || generating}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors whitespace-nowrap"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>ক্রম এলোমেলো করুন</span>
+            </button>
           </div>
 
           {scorecard.surahStartStats && (

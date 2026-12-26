@@ -4,6 +4,7 @@ import { PrintPortal } from './PrintPortal';
 import { TANJIM_LOGO_DATA_URI, waitForPrintAssets } from '../utils/printAssets';
 import { validatePapersBeforePrint } from '../../utils/printValidation';
 import type { BatchPdfProgress } from '../../utils/batchPdfService';
+import { orderSavedPapersForPrint } from '../../utils/paperAntiCluster';
 
 export type DivisionKey =
   | 'p10_b1'
@@ -109,6 +110,8 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
   const [printError, setPrintError] = useState<string | null>(null);
   const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
   const [printChunkSize, setPrintChunkSize] = useState<50 | 100>(50);
+  const [shufflePrintOrder, setShufflePrintOrder] = useState<boolean>(true);
+  const [printShuffleSeed, setPrintShuffleSeed] = useState<number>(20261226);
   const [pendingPrintChunks, setPendingPrintChunks] = useState<{
     label: string;
     chunks: GeneratedExamPaper[][];
@@ -156,14 +159,17 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
       if (filterMode === 'printed') return Boolean(p.isPrinted);
       return true;
     });
-    return [...filtered].sort((a, b) => {
+    const sorted = [...filtered].sort((a, b) => {
       const mDiff = a.markaz.localeCompare(b.markaz, 'bn');
       if (mDiff !== 0) return mDiff;
       const dDiff = DIVISION_META[a.division].order - DIVISION_META[b.division].order;
       if (dDiff !== 0) return dDiff;
       return a.serialNo - b.serialNo;
     });
-  }, [allPapers, filterMode]);
+    return shufflePrintOrder
+      ? orderSavedPapersForPrint(sorted, printShuffleSeed)
+      : sorted;
+  }, [allPapers, filterMode, shufflePrintOrder, printShuffleSeed]);
 
   // ৩. পারা গ্রুপ অনুযায়ী ৭টি বিভাগের নির্ধারিত ক্রমে গ্রুপিং
   const groupedPapers = useMemo(() => {
@@ -175,18 +181,23 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
     }
     return Array.from(map.entries())
       .sort(([a], [b]) => DIVISION_META[a].order - DIVISION_META[b].order)
-      .map(([division, papers]) => ({
-        division,
-        label: DIVISION_META[division].label,
-        papers: [...papers].sort((a, b) => {
+      .map(([division, papers]) => {
+        const sorted = [...papers].sort((a, b) => {
           if (selectedMarkazId === ALL_MARKAZES_ID) {
             const mDiff = a.markaz.localeCompare(b.markaz, 'bn');
             if (mDiff !== 0) return mDiff;
           }
           return a.serialNo - b.serialNo;
-        }),
-      }));
-  }, [markazPapers, selectedMarkazId]);
+        });
+        return {
+          division,
+          label: DIVISION_META[division].label,
+          papers: shufflePrintOrder
+            ? orderSavedPapersForPrint(sorted, printShuffleSeed)
+            : sorted,
+        };
+      });
+  }, [markazPapers, selectedMarkazId, shufflePrintOrder, printShuffleSeed]);
 
   // মারকায বদলালে সিলেকশন রিসেট করা
   const handleMarkazChange = (newId: string) => {
@@ -426,6 +437,32 @@ export const MarkazPrintSection: React.FC<MarkazPrintSectionProps> = ({
                   {label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* অ্যান্টি-ক্লাস্টার প্রিন্ট শাফেল অপশন */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={shufflePrintOrder}
+                onChange={(e) => setShufflePrintOrder(e.target.checked)}
+                className="h-4 w-4 cursor-pointer accent-[#0F5C7A]"
+              />
+              <span>প্রিন্টের ক্রম এলোমেলো করুন (অ্যান্টি-ক্লাস্টার)</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-slate-500">
+                প্রতিটি মারকায ও পারা গ্রুপের ভেতরে আলাদাভাবে ক্রম সাজাবে — মারকায মিশবে না
+              </span>
+              <button
+                type="button"
+                disabled={!shufflePrintOrder}
+                onClick={() => setPrintShuffleSeed((s) => ((s + 0x9e3779b9) >>> 0) || 1)}
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                নতুন ক্রম
+              </button>
             </div>
           </div>
 

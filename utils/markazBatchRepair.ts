@@ -32,7 +32,11 @@ import {
   isPageInRanges,
 } from '../src/lib/divisionSegments';
 import { isAllowedQuestionStart } from './duplicateStartGuard';
-import { getVerifiedPageRecord } from './mushafDataStore';
+import {
+  getHafeziParaPage,
+  getHafeziParaPageFromOnline,
+  getVerifiedPageRecord,
+} from './mushafDataStore';
 import {
   auditMarkazPaper,
   buildPaperSignatureFromQuestions,
@@ -326,7 +330,11 @@ export function repairSingleMarkazPaper(
   let bestCandidate: MarkazGeneratedPaper | null = null;
   let bestScore = origScore;
 
-  const trySwapSlot = (basePaper: MarkazGeneratedPaper, slotIdx: 0 | 1 | 2): MarkazGeneratedPaper | null => {
+  const trySwapSlot = (
+    basePaper: MarkazGeneratedPaper,
+    slotIdx: 0 | 1 | 2,
+    forceStrictQ1PageStart = false
+  ): MarkazGeneratedPaper | null => {
     const qs = basePaper.selected.questions;
     const otherInPaper = qs.filter((_, i) => i !== slotIdx);
     const otherMutIds = new Set<string>();
@@ -349,7 +357,8 @@ export function repairSingleMarkazPaper(
           if (c.hasComplexMutashabihat) continue;
           const fl = pageFirstAyahLines.get(c.metrics.start_page) ?? 1;
           const exemptBySurahStart =
-            c.from_ayah === 1 || qs[1].from_ayah === 1 || qs[2].from_ayah === 1;
+            !forceStrictQ1PageStart &&
+            (c.from_ayah === 1 || qs[1].from_ayah === 1 || qs[2].from_ayah === 1);
           if (
             !exemptBySurahStart &&
             !isValidQ1PageStart(c.metrics.start_line, fl, { allowStartRegionFallback: true })
@@ -402,6 +411,49 @@ export function repairSingleMarkazPaper(
 
     if (pool.length === 0) return null;
 
+    // Collect intra-Markaz same-slot page & Para distribution + immediate neighbors
+    const otherSlotPages: number[] = [];
+    const otherSlotParaCounts = new Map<number, number>();
+    for (let j = 0; j < allPapers.length; j++) {
+      if (j === paperIndex) continue;
+      const q = allPapers[j]?.selected.questions[slotIdx];
+      if (!q) continue;
+      const op = q.online_page;
+      otherSlotPages.push(op);
+      const pp = q.print_page ?? op + 1;
+      const para =
+        getHafeziParaPage(pp)?.para ?? getHafeziParaPageFromOnline(op)?.para ?? 0;
+      if (para > 0) {
+        otherSlotParaCounts.set(para, (otherSlotParaCounts.get(para) ?? 0) + 1);
+      }
+    }
+    const neighborPages: number[] = [];
+    if (paperIndex > 0 && allPapers[paperIndex - 1]) {
+      neighborPages.push(allPapers[paperIndex - 1].selected.questions[slotIdx].online_page);
+    }
+    if (paperIndex + 1 < allPapers.length && allPapers[paperIndex + 1]) {
+      neighborPages.push(allPapers[paperIndex + 1].selected.questions[slotIdx].online_page);
+    }
+    const getCandPara = (c: RangeCandidate): number => {
+      const pp = c.metrics.start_page + 1;
+      return (
+        getHafeziParaPage(pp)?.para ??
+        getHafeziParaPageFromOnline(c.metrics.start_page)?.para ??
+        0
+      );
+    };
+    const isNearNeighbor = (page: number): number =>
+      neighborPages.some((np) => Math.abs(page - np) <= 2) ? 1 : 0;
+    const minDistToUsedSlot = (page: number): number => {
+      if (otherSlotPages.length === 0) return 999;
+      let min = Infinity;
+      for (let k = 0; k < otherSlotPages.length; k++) {
+        const d = Math.abs(page - otherSlotPages[k]);
+        if (d < min) min = d;
+      }
+      return min;
+    };
+
     // Sort candidates: Tier 1 (unused batch & global) -> Tier 2 (1-2 line shifted) -> Tier 3 (least-used)
     pool.sort((a, b) => {
       const aIntra = otherState.usedRanges.has(a.id) || hasAnySpanOverlap(a, otherState.usedSpans) ? 1 : 0;
@@ -434,6 +486,19 @@ export function repairSingleMarkazPaper(
       const aNewReg = otherRegs.has(a.metrics.start_region) ? 1 : 0;
       const bNewReg = otherRegs.has(b.metrics.start_region) ? 1 : 0;
       if (aNewReg !== bNewReg) return aNewReg - bNewReg;
+
+      // Soft anti-cluster alignment: avoid immediate neighbors, balance Para share, maximize slot page gap
+      const aNear = isNearNeighbor(a.metrics.start_page);
+      const bNear = isNearNeighbor(b.metrics.start_page);
+      if (aNear !== bNear) return aNear - bNear;
+
+      const aPara = otherSlotParaCounts.get(getCandPara(a)) ?? 0;
+      const bPara = otherSlotParaCounts.get(getCandPara(b)) ?? 0;
+      if (aPara !== bPara) return aPara - bPara;
+
+      const aDist = minDistToUsedSlot(a.metrics.start_page);
+      const bDist = minDistToUsedSlot(b.metrics.start_page);
+      if (aDist !== bDist) return bDist - aDist;
 
       return (usageStats.ranges[a.id]?.totalCount ?? 0) - (usageStats.ranges[b.id]?.totalCount ?? 0);
     });
@@ -527,10 +592,10 @@ export function repairSingleMarkazPaper(
       // STRICT non-regression guard for Yellow mode: NEVER allow turning Yellow into Red!
       if (options.mode === 'yellow' && candidatePaper.audit.status === 'red') continue;
 
-      if (score < localBestScore) {
+      if (score < localBestScore || (forceStrictQ1PageStart && localBest === null)) {
         localBest = candidatePaper;
         localBestScore = score;
-        if (candidatePaper.audit.status === 'green') return localBest;
+        if (!forceStrictQ1PageStart && candidatePaper.audit.status === 'green') return localBest;
       }
     }
 
@@ -560,11 +625,33 @@ export function repairSingleMarkazPaper(
     !paperHasSurahStart(wQs) &&
     !isValidQ1PageStart(wQs[0].start_line, wQ1Fl, { allowStartRegionFallback: true })
   ) {
-    const fixedQ1 = trySwapSlot(working, 0);
+    const fixedQ1 = trySwapSlot(working, 0, true);
     if (fixedQ1) {
       const sc = scorePaperAudit(fixedQ1);
       if (sc < bestScore) {
         bestCandidate = fixedQ1;
+        bestScore = sc;
+      }
+    }
+  } else if (
+    options.mode === 'red' &&
+    bestCandidate === null &&
+    offendingSlots.some((s) => s > 0) &&
+    !isValidQ1PageStart(wQs[0].start_line, wQ1Fl, { allowStartRegionFallback: true })
+  ) {
+    // Pass 2b: Q1 was only exempted by the colliding Q2/Q3's Ayah-1 start.
+    // Force Q1 back to a valid page-start first, then repair the colliding Q2/Q3 slot(s).
+    const q1First = trySwapSlot(working, 0, true);
+    if (q1First) {
+      let combo = q1First;
+      for (const sIdx of offendingSlots) {
+        if (sIdx === 0) continue;
+        const fixedSlot = trySwapSlot(combo, sIdx);
+        if (fixedSlot) combo = fixedSlot;
+      }
+      const sc = scorePaperAudit(combo);
+      if (sc < bestScore) {
+        bestCandidate = combo;
         bestScore = sc;
       }
     }

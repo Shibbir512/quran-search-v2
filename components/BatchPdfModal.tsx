@@ -25,6 +25,7 @@ import {
   type BatchPdfProgress,
 } from '../utils/batchPdfService';
 import { toBanglaDigits } from '../utils/surahData';
+import { orderSavedPapersForPrint } from '../utils/paperAntiCluster';
 
 interface BatchPdfModalProps {
   papers: Array<PrintablePaperLike | PaperInput>;
@@ -45,6 +46,8 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
   const [chunkMode, setChunkMode] = useState<BatchChunkMode>('fixed');
   const [chunkSize, setChunkSize] = useState<number>(100);
   const [selectedPrintChunkIdx, setSelectedPrintChunkIdx] = useState<number>(0);
+  const [shufflePrintOrder, setShufflePrintOrder] = useState<boolean>(true);
+  const [printShuffleSeed, setPrintShuffleSeed] = useState<number>(20261226);
 
   const [progress, setProgress] = useState<BatchPdfProgress | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -111,10 +114,13 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
         (!filterMarhala || p.marhala === filterMarhala) &&
         (!filterParaGroup || p.paraGroup === filterParaGroup)
     );
+    const ordered = shufflePrintOrder
+      ? orderSavedPapersForPrint(matched, printShuffleSeed)
+      : matched;
     const safeCopies = Math.max(1, Math.min(200, Math.floor(copiesPerPaper || 1)));
-    if (safeCopies === 1) return matched;
+    if (safeCopies === 1) return ordered;
     const expanded: Array<PrintablePaperLike | PaperInput> = [];
-    for (const p of matched) {
+    for (const p of ordered) {
       for (let c = 0; c < safeCopies; c++) {
         expanded.push({
           ...p,
@@ -123,7 +129,16 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
       }
     }
     return expanded;
-  }, [papers, filterMarkaz, filterMadrasa, filterMarhala, filterParaGroup, copiesPerPaper]);
+  }, [
+    papers,
+    filterMarkaz,
+    filterMadrasa,
+    filterMarhala,
+    filterParaGroup,
+    copiesPerPaper,
+    shufflePrintOrder,
+    printShuffleSeed,
+  ]);
 
   const exportChunks = useMemo(
     () =>
@@ -441,6 +456,38 @@ const BatchPdfModal: React.FC<BatchPdfModalProps> = ({
                   <option value={50}>৫০টি / PDF (সবচেয়ে নিরাপদ)</option>
                   <option value={100}>১০০টি / PDF</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={shufflePrintOrder}
+                  onChange={(e) => {
+                    setShufflePrintOrder(e.target.checked);
+                    setSelectedPrintChunkIdx(0);
+                  }}
+                  disabled={isExporting}
+                  className="h-4 w-4 cursor-pointer accent-teal-700"
+                />
+                <span>প্রিন্টের ক্রম এলোমেলো করুন (অ্যান্টি-ক্লাস্টার)</span>
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-500">
+                  প্রতিটি মারকায ও পারা গ্রুপের ভেতরে আলাদাভাবে ক্রম সাজাবে — মারকায মিশবে না
+                </span>
+                <button
+                  type="button"
+                  disabled={isExporting || !shufflePrintOrder}
+                  onClick={() => {
+                    setPrintShuffleSeed((s) => ((s + 0x9e3779b9) >>> 0) || 1);
+                    setSelectedPrintChunkIdx(0);
+                  }}
+                  className="rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                >
+                  নতুন ক্রম
+                </button>
               </div>
             </div>
 

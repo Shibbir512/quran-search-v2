@@ -44,7 +44,30 @@ import {
   type DivisionThirds,
   type PageRange,
 } from '../src/lib/divisionSegments';
-import { getVerifiedPageRecord } from './mushafDataStore';
+import {
+  getHafeziParaPage,
+  getHafeziParaPageFromOnline,
+  getVerifiedPageRecord,
+} from './mushafDataStore';
+import {
+  computeOrderSpreadMetrics,
+  createAntiClusterSeed,
+  orderPapersAntiCluster,
+  orderSavedPapersForPrint,
+  type AntiClusterPaperMeta,
+  type AntiClusterSlotMeta,
+  type OrderSpreadMetrics,
+} from './paperAntiCluster';
+
+export {
+  computeOrderSpreadMetrics,
+  createAntiClusterSeed,
+  orderPapersAntiCluster,
+  orderSavedPapersForPrint,
+  type AntiClusterPaperMeta,
+  type AntiClusterSlotMeta,
+  type OrderSpreadMetrics,
+};
 import { isAllowedQuestionStart } from './duplicateStartGuard';
 import {
   emptyUsageStats,
@@ -139,6 +162,16 @@ export interface MarkazAuditScorecard {
   crossMarkazExactReuseCount?: number;
   crossMarkazOverlapCount?: number;
   crossMarkazComboDuplicates?: number;
+  /** Distinct Para coverage per slot, e.g. ["4/4", "4/4", "4/4"] */
+  slotParaCoverage?: [string, string, string];
+  /** Consecutive same-slot pairs within <= 2 Mushaf pages after anti-cluster ordering */
+  consecutiveAdjacentPairs?: number;
+  /** 3-paper monotonic sequential page runs on any slot */
+  sequential3Runs?: number;
+  minConsecutiveSlotGap?: number;
+  medianConsecutiveSlotGap?: number;
+  /** Eligible page count & target adaptive gap per slot */
+  slotTargetGaps?: [number, number, number];
 }
 
 export type MarkazParaGroup = DecadeMode | 'p20_12' | 'p20_23' | 'p20_13';
@@ -747,6 +780,41 @@ interface RankedCandidate {
   globalRangeCount: number;
   globalMutCount: number;
   q1StrictPageStart: number; // 0 = strict first line on page, 1 = fallback Lines 1-5
+  /** 0 = uncovered Para (0), 1 = min usage < ideal, 2 = < ideal, 3 = >= ideal */
+  paraBucket: number;
+  /** 0 = >= baseTargetGap, 1 = >= baseTargetGap-1, 2 = >= 2, 3 = 1, 4 = 0 */
+  gapBucket: number;
+  /** Minimum distance (in sorted eligible Mushaf page rank) to any already-used page in this slot */
+  minSlotGap: number;
+}
+
+function getCandidatePara(c: RangeCandidate): number {
+  const pp = c.metrics.start_print_page ?? c.metrics.start_page + 1;
+  return (
+    getHafeziParaPage(pp)?.para ??
+    getHafeziParaPageFromOnline(c.metrics.start_page)?.para ??
+    0
+  );
+}
+
+function minRankDistanceToUsed(
+  page: number,
+  usedPages: number[] | undefined,
+  rankMap: Map<number, number> | undefined
+): number {
+  if (!usedPages || usedPages.length === 0) return 9999;
+  const pRank = rankMap?.get(page);
+  let best = Infinity;
+  for (let i = 0; i < usedPages.length; i++) {
+    const u = usedPages[i];
+    const d =
+      pRank !== undefined && rankMap?.has(u)
+        ? Math.abs(pRank - rankMap.get(u)!)
+        : Math.abs(page - u);
+    if (d < best) best = d;
+    if (best === 0) return 0;
+  }
+  return best === Infinity ? 9999 : best;
 }
 
 function rankCandidatesForMarkaz(
@@ -773,6 +841,13 @@ function rankCandidatesForMarkaz(
     lastPaperRangeSet?: Set<string>;
     lastUsedSetIdxMap?: Map<string, number>;
     currentSetIdx?: number;
+    /** Stratified Para distribution & adaptive same-slot page gap (soft fairness tiers) */
+    slotParaUsage?: Map<number, number>;
+    slotEligParas?: Set<number>;
+    slotParaIdeal?: number;
+    slotUsedPages?: number[];
+    slotPageRankMap?: Map<number, number>;
+    slotTargetGap?: number;
   } = {}
 ): RankedCandidate[] {
   const {
@@ -788,7 +863,24 @@ function rankCandidatesForMarkaz(
     lastPaperRangeSet,
     lastUsedSetIdxMap,
     currentSetIdx = 0,
+    slotParaUsage,
+    slotEligParas,
+    slotParaIdeal = 999,
+    slotUsedPages,
+    slotPageRankMap,
+    slotTargetGap = 2,
   } = options;
+
+  // Compute current minimum Para usage across eligible Paras for this slot
+  let minParaUsage = 0;
+  if (slotParaUsage && slotEligParas && slotEligParas.size > 0) {
+    minParaUsage = Infinity;
+    for (const para of slotEligParas) {
+      const cnt = slotParaUsage.get(para) ?? 0;
+      if (cnt < minParaUsage) minParaUsage = cnt;
+    }
+    if (!Number.isFinite(minParaUsage)) minParaUsage = 0;
+  }
 
   const ranked: RankedCandidate[] = [];
 
@@ -874,6 +966,38 @@ function rankCandidatesForMarkaz(
           ? 0
           : 1;
 
+    // Stratified Para coverage bucket (0 = uncovered Para, 1 = min usage < ideal, 2 = < ideal, 3 = >= ideal)
+    const cPara = getCandidatePara(c);
+    const paraCnt = slotParaUsage ? (slotParaUsage.get(cPara) ?? 0) : 0;
+    const paraBucket = !slotParaUsage
+      ? 0
+      : paraCnt === 0
+        ? 0
+        : paraCnt < slotParaIdeal && paraCnt === minParaUsage
+          ? 1
+          : paraCnt < slotParaIdeal
+            ? 2
+            : 3;
+
+    // Adaptive intra-Markaz same-slot page gap bucket (non-contiguous safe via sorted eligible page rank)
+    const minSlotGap = minRankDistanceToUsed(
+      c.metrics.start_page,
+      slotUsedPages,
+      slotPageRankMap
+    );
+    const gapBucket =
+      !slotUsedPages || slotUsedPages.length === 0
+        ? 0
+        : minSlotGap >= slotTargetGap
+          ? 0
+          : minSlotGap >= Math.max(2, slotTargetGap - 1)
+            ? 1
+            : minSlotGap >= 2
+              ? 2
+              : minSlotGap === 1
+                ? 3
+                : 4;
+
     ranked.push({
       candidate: c,
       tie: rng(),
@@ -888,6 +1012,9 @@ function rankCandidatesForMarkaz(
       globalRangeCount,
       globalMutCount,
       q1StrictPageStart,
+      paraBucket,
+      gapBucket,
+      minSlotGap,
     });
   }
 
@@ -937,6 +1064,16 @@ function rankCandidatesForMarkaz(
       return a.q1StrictPageStart - b.q1StrictPageStart;
     }
 
+    // Stratified Para distribution: cover every eligible Para (3+ / 6+ / 10) first and balance share
+    if (a.paraBucket !== b.paraBucket) {
+      return a.paraBucket - b.paraBucket;
+    }
+
+    // Adaptive intra-Markaz same-slot page gap (tiered soft preference; steepest drop on <=1 page)
+    if (a.gapBucket !== b.gapBucket) {
+      return a.gapBucket - b.gapBucket;
+    }
+
     // Soft preference for Q1 having zero in-decade mutashabihat (tie-breaker only)
     if (role === 'q1') {
       const aHasInDec = a.candidate.inDecadeMutashabihat.length > 0 ? 1 : 0;
@@ -944,11 +1081,16 @@ function rankCandidatesForMarkaz(
       if (aHasInDec !== bHasInDec) return aHasInDec - bHasInDec;
     }
 
-    // Region diversity preference strictly as tie-breaker within equal totalCount tier
+    // Region diversity preference strictly as tie-breaker within equal totalCount/para/gap tier
     if (preferredRegions && preferredRegions.size > 0) {
       const aPref = preferredRegions.has(a.candidate.metrics.start_region) ? 0 : 1;
       const bPref = preferredRegions.has(b.candidate.metrics.start_region) ? 0 : 1;
       if (aPref !== bPref) return aPref - bPref;
+    }
+
+    // Prefer wider distance from already-used pages in the same slot within equal tier
+    if (a.minSlotGap !== b.minSlotGap) {
+      return b.minSlotGap - a.minSlotGap;
     }
 
     // Deterministic seeded tie-breaker per markazCode
@@ -1609,6 +1751,81 @@ function createMarkazBatchRunner(
   let lastPaperRangeSet = new Set<string>();
   const generatedPapers: MarkazGeneratedPaper[] = [];
 
+  // Full-slot eligible Paras & sorted distinct Mushaf pages for stratified Para coverage
+  // and non-contiguous-safe adaptive same-slot page gap (works for 10, 20 incl. p20_13, and 30-Para).
+  const slotRangeLists: [PageRange[], PageRange[], PageRange[]] = [
+    divSegments.q1Ranges,
+    divSegments.q2Ranges,
+    divSegments.q3Ranges,
+  ];
+  const slotDecadeSets = ((): [DecadeId[], DecadeId[], DecadeId[]] => {
+    switch (options.paraGroup) {
+      case '1-10':
+        return [['1-10'], ['1-10'], ['1-10']];
+      case '11-20':
+        return [['11-20'], ['11-20'], ['11-20']];
+      case '21-30':
+        return [['21-30'], ['21-30'], ['21-30']];
+      case 'p20_12':
+        return [['1-10'], ['1-10', '11-20'], ['11-20']];
+      case 'p20_23':
+        return [['11-20'], ['11-20', '21-30'], ['21-30']];
+      case 'p20_13':
+        return [['1-10'], ['1-10', '21-30'], ['21-30']];
+      case 'all_three':
+      default:
+        return [['1-10'], ['11-20'], ['21-30']];
+    }
+  })();
+
+  const slotEligParas: [Set<number>, Set<number>, Set<number>] = [new Set(), new Set(), new Set()];
+  const slotPageSets: [Set<number>, Set<number>, Set<number>] = [new Set(), new Set(), new Set()];
+  for (let s = 0; s < 3; s++) {
+    for (const dec of slotDecadeSets[s]) {
+      for (const c of context.candidatesByDecade.get(dec) || []) {
+        if (c.metrics.line_count < 10 || c.metrics.line_count > 12) continue;
+        if (!isAllowedQuestionStart(c.surah_number, c.from_ayah)) continue;
+        if (!isPageInRanges(c.metrics.start_page, slotRangeLists[s])) continue;
+        if (s === 0 && c.hasComplexMutashabihat) continue;
+        if (
+          s > 0 &&
+          !c.middleMutashabihat.some((m) => m.primary_ayah > c.from_ayah && m.primary_ayah < c.to_ayah)
+        ) {
+          continue;
+        }
+        slotPageSets[s].add(c.metrics.start_page);
+        const para = getCandidatePara(c);
+        if (para > 0) slotEligParas[s].add(para);
+      }
+    }
+  }
+  const slotPageRankMaps: [Map<number, number>, Map<number, number>, Map<number, number>] = [
+    new Map(),
+    new Map(),
+    new Map(),
+  ];
+  const slotTargetGaps: [number, number, number] = [2, 2, 2];
+  for (let s = 0; s < 3; s++) {
+    const sortedPages = Array.from(slotPageSets[s]).sort((a, b) => a - b);
+    sortedPages.forEach((pg, idx) => slotPageRankMaps[s].set(pg, idx));
+    const distinctCount = sortedPages.length;
+    slotTargetGaps[s] = Math.max(
+      2,
+      Math.min(8, Math.floor(distinctCount / Math.max(1, safeSetCount)))
+    );
+  }
+  const slotParaIdeals: [number, number, number] = [
+    Math.ceil(safeSetCount / Math.max(1, slotEligParas[0].size)),
+    Math.ceil(safeSetCount / Math.max(1, slotEligParas[1].size)),
+    Math.ceil(safeSetCount / Math.max(1, slotEligParas[2].size)),
+  ];
+  const slotParaUsage: [Map<number, number>, Map<number, number>, Map<number, number>] = [
+    new Map(),
+    new Map(),
+    new Map(),
+  ];
+  const slotUsedPages: [number[], number[], number[]] = [[], [], []];
+
   // Soft Surah-Start Quota (best-effort, subordinate to all Policy v2.2 hard rules)
   const rawMin = Math.max(0, Math.floor(options.surahStartQuota?.targetMin ?? 2));
   const rawMax = Math.max(rawMin, Math.floor(options.surahStartQuota?.targetMax ?? 3));
@@ -1655,6 +1872,14 @@ function createMarkazBatchRunner(
         lastUsedSetIdxMap,
         currentSetIdx: setIdx,
       };
+      const slotSpreadOpts = (sIdx: 0 | 1 | 2) => ({
+        slotParaUsage: slotParaUsage[sIdx],
+        slotEligParas: slotEligParas[sIdx],
+        slotParaIdeal: slotParaIdeals[sIdx],
+        slotUsedPages: slotUsedPages[sIdx],
+        slotPageRankMap: slotPageRankMaps[sIdx],
+        slotTargetGap: slotTargetGaps[sIdx],
+      });
       // Case B: when Q2 or Q3 is boosted to a Surah-start (from_ayah === 1), Q1 may come from lines 1–15
       const q1ExemptByBoost = boostSlot === 'q2' || boostSlot === 'q3';
       let rankedQ1 = rankCandidatesForMarkaz(
@@ -1669,6 +1894,7 @@ function createMarkazBatchRunner(
         rng,
         {
           ...baseRankOpts,
+          ...slotSpreadOpts(0),
           allowedRanges: divSegments.q1Ranges,
           preferredRegions: new Set<PageRegion>(['start']),
           allowQ1StartRegionFallback: false,
@@ -1695,6 +1921,7 @@ function createMarkazBatchRunner(
           rng,
           {
             ...baseRankOpts,
+            ...slotSpreadOpts(0),
             allowedRanges: divSegments.q1Ranges,
             preferredRegions: q1ExemptByBoost
               ? new Set<PageRegion>(['start', 'middle', 'end'])
@@ -1764,6 +1991,7 @@ function createMarkazBatchRunner(
         rng,
         {
           ...baseRankOpts,
+          ...slotSpreadOpts(1),
           allowedRanges: divSegments.q2Ranges,
           preferredRegions: remainingForQ2,
         }
@@ -1879,6 +2107,7 @@ function createMarkazBatchRunner(
         rng,
         {
           ...baseRankOpts,
+          ...slotSpreadOpts(2),
           allowedRanges: divSegments.q3Ranges,
           preferredRegions:
             remainingForQ3.size > 0 ? remainingForQ3 : new Set<PageRegion>(['middle', 'end']),
@@ -2244,7 +2473,7 @@ function createMarkazBatchRunner(
       generatedPaperSignatures.add(
         buildPaperSignatureFromQuestions(bestResult.selected.questions)
       );
-      for (const q of bestResult.selected.questions) {
+      bestResult.selected.questions.forEach((q, sIdx) => {
         usedSpansInMarkaz.push({
           surah_number: q.surah_number,
           from_ayah: q.from_ayah,
@@ -2253,7 +2482,16 @@ function createMarkazBatchRunner(
         if (q.from_ayah === 1) {
           usedSurahStartsInMarkaz.add(q.surah_number);
         }
-      }
+        if (sIdx < 3) {
+          slotUsedPages[sIdx].push(q.online_page);
+          const pp = q.print_page ?? q.online_page + 1;
+          const pInfo =
+            getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+          if (pInfo) {
+            slotParaUsage[sIdx].set(pInfo.para, (slotParaUsage[sIdx].get(pInfo.para) ?? 0) + 1);
+          }
+        }
+      });
       for (const mId of bestResult.usageRef.mutashabihatIds) {
         usedMutsInMarkaz.add(mId);
       }
@@ -2264,10 +2502,53 @@ function createMarkazBatchRunner(
   };
 
   const finalize = (): MarkazGenerationResult => {
+  // Anti-cluster ordering across the batch before returning (pure; never mutates content or audit verdicts)
+  const orderedPapers = orderPapersAntiCluster(
+    generatedPapers,
+    (p): AntiClusterPaperMeta => ({
+      slots: p.selected.questions.map((q) => {
+        const pp = q.print_page ?? q.online_page + 1;
+        const pInfo = getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+        return {
+          printPage: pp,
+          onlinePage: q.online_page,
+          para: pInfo?.para ?? 0,
+          surah: q.surah_number,
+          fromAyah: q.from_ayah,
+        };
+      }),
+      difficultyPair: `${p.selected.questions[1].difficulty}+${p.selected.questions[2].difficulty}`,
+      hasSurahStart: p.selected.questions.some((q) => q.from_ayah === 1),
+    }),
+    (markazSeed ^ 0x9e3779b9) >>> 0
+  ).map((p, idx) => ({ ...p, setIndex: idx }));
+
+  const slotParaCoverage: [string, string, string] = [
+    `${slotParaUsage[0].size}/${Math.max(1, slotEligParas[0].size)}`,
+    `${slotParaUsage[1].size}/${Math.max(1, slotEligParas[1].size)}`,
+    `${slotParaUsage[2].size}/${Math.max(1, slotEligParas[2].size)}`,
+  ];
+  const spreadMetrics = computeOrderSpreadMetrics(
+    orderedPapers.map((p) => ({
+      slots: p.selected.questions.map((q) => {
+        const pp = q.print_page ?? q.online_page + 1;
+        const pInfo = getHafeziParaPage(pp) ?? getHafeziParaPageFromOnline(q.online_page);
+        return {
+          printPage: pp,
+          onlinePage: q.online_page,
+          para: pInfo?.para ?? 0,
+          surah: q.surah_number,
+          fromAyah: q.from_ayah,
+        };
+      }),
+      hasSurahStart: p.selected.questions.some((q) => q.from_ayah === 1),
+    }))
+  );
+
   // Build Surah-Start telemetry directly from final generated papers
   const selectedRefs: string[] = [];
   const distinctSelectedSurahs = new Set<number>();
-  for (const p of generatedPapers) {
+  for (const p of orderedPapers) {
     p.selected.questions.forEach((q, qIdx) => {
       if (q.from_ayah === 1) {
         distinctSelectedSurahs.add(q.surah_number);
@@ -2304,15 +2585,21 @@ function createMarkazBatchRunner(
   const nextUsageStatsPreview = incrementUsageStats(
     usageStats,
     markazId,
-    generatedPapers.map((p) => p.usageRef)
+    orderedPapers.map((p) => p.usageRef)
   );
   const auditScorecard: MarkazAuditScorecard = {
-    ...buildScorecard(generatedPapers, usageStats, globalIndex),
+    ...buildScorecard(orderedPapers, usageStats, globalIndex),
     surahStartStats,
+    slotParaCoverage,
+    consecutiveAdjacentPairs: spreadMetrics.consecutiveAdjacentPairs,
+    sequential3Runs: spreadMetrics.sequential3Runs,
+    minConsecutiveSlotGap: spreadMetrics.minConsecutiveSlotGap,
+    medianConsecutiveSlotGap: spreadMetrics.medianConsecutiveSlotGap,
+    slotTargetGaps,
   };
 
   return {
-    papers: generatedPapers,
+    papers: orderedPapers,
     auditScorecard,
     nextUsageStatsPreview,
     markazSeed,

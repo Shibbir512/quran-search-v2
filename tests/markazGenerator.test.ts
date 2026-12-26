@@ -353,21 +353,22 @@ describe('Markaz-First Deterministic Generator & Safety Guards', () => {
       expect(res.auditScorecard.intraMarkazDuplicates).toBe(0);
       expect(res.auditScorecard.redCount).toBe(0);
 
-      res.papers.forEach((p, idx) => {
+      let ratio21 = 0;
+      let ratio12 = 0;
+      res.papers.forEach((p) => {
         const decs = p.selected.questions.map((q) => q.decade);
         expect(decs.every((d) => tc.allowed.has(d))).toBe(true);
         const [firstDec, secondDec] = Array.from(tc.allowed);
         const firstCount = decs.filter((d) => d === firstDec).length;
         const secondCount = decs.filter((d) => d === secondDec).length;
-        if (idx % 2 === 0) {
-          expect(firstCount).toBe(2);
-          expect(secondCount).toBe(1);
-        } else {
-          expect(firstCount).toBe(1);
-          expect(secondCount).toBe(2);
-        }
+        if (firstCount === 2 && secondCount === 1) ratio21++;
+        else if (firstCount === 1 && secondCount === 2) ratio12++;
+        else throw new Error(`Unexpected decade balance ${firstCount}:${secondCount}`);
         expect(p.selected.history_records[0].marhala).toBe('বিশ পারা');
       });
+      // Exact 50/50 balance preserved across the batch after anti-cluster reordering
+      expect(ratio21).toBe(5);
+      expect(ratio12).toBe(5);
     }
   });
 
